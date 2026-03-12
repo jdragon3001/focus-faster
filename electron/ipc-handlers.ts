@@ -1,7 +1,7 @@
 import { ipcMain, BrowserWindow } from 'electron';
 import { getState, updateState, broadcastState } from './state';
 import * as db from './db';
-import { analyzeTranscript, generateSessionSummary } from './claude';
+import { analyzeTranscript, generateSessionSummary, parseNewTaskTranscript } from './claude';
 import type { OverlayMode } from '../src/shared/types';
 import OpenAI from 'openai';
 import * as fs from 'fs';
@@ -11,8 +11,12 @@ import { randomUUID } from 'crypto';
 
 function broadcastDataChanged(type: string, taskId: string): void {
   BrowserWindow.getAllWindows().forEach(win => {
-    if (!win.isDestroyed()) {
-      win.webContents.send('data-changed', { type, taskId });
+    try {
+      if (!win.isDestroyed() && !win.webContents.isDestroyed()) {
+        win.webContents.send('data-changed', { type, taskId });
+      }
+    } catch {
+      // Window or webContents destroyed mid-iteration — safe to ignore
     }
   });
 }
@@ -148,12 +152,12 @@ export function registerIpcHandlers(): void {
     const sessionId = state.activeSession?.id;
 
     if (!taskId || !sessionId) {
-      return { transcript: null, logEntry: null, error: 'No active task or session' };
+      return { transcript: null, logEntry: null, error: 'No active task. Press \u2325N to create one.' };
     }
 
     // 2. Check for API key early
     if (!process.env.OPENAI_API_KEY) {
-      return { transcript: null, logEntry: null, error: 'OPENAI_API_KEY is not set' };
+      return { transcript: null, logEntry: null, error: 'Voice transcription not configured. Add your OpenAI API key to the .env file.' };
     }
 
     // 3. Set transcribing state
@@ -172,6 +176,11 @@ export function registerIpcHandlers(): void {
         model: 'whisper-1',
         file: fs.createReadStream(tempFilePath),
       });
+
+      // Check for empty transcription
+      if (!transcription.text || transcription.text.trim().length < 3) {
+        return { transcript: null, logEntry: null, error: 'No speech detected. Try again.' };
+      }
 
       // 6. Save log entry to database
       const logEntry = db.createLogEntry(taskId, sessionId, transcription.text);
@@ -200,12 +209,14 @@ export function registerIpcHandlers(): void {
             const substep = substeps.find(s => s.id === substepId);
             if (substep && !substep.completed) {
               BrowserWindow.getAllWindows().forEach(win => {
-                if (!win.isDestroyed()) {
-                  win.webContents.send('completion-suggestion', {
-                    substepId: substep.id,
-                    substepText: substep.text,
-                  });
-                }
+                try {
+                  if (!win.isDestroyed() && !win.webContents.isDestroyed()) {
+                    win.webContents.send('completion-suggestion', {
+                      substepId: substep.id,
+                      substepText: substep.text,
+                    });
+                  }
+                } catch { /* destroyed */ }
               });
             }
           }
@@ -214,11 +225,13 @@ export function registerIpcHandlers(): void {
         // Send substep suggestions to renderers
         if (analysis.suggested_substeps.length > 0) {
           BrowserWindow.getAllWindows().forEach(win => {
-            if (!win.isDestroyed()) {
-              win.webContents.send('substep-suggestions', {
-                suggestions: analysis.suggested_substeps,
-              });
-            }
+            try {
+              if (!win.isDestroyed() && !win.webContents.isDestroyed()) {
+                win.webContents.send('substep-suggestions', {
+                  suggestions: analysis.suggested_substeps,
+                });
+              }
+            } catch { /* destroyed */ }
           });
         }
 
@@ -232,7 +245,12 @@ export function registerIpcHandlers(): void {
       return { transcript: transcription.text, logEntry };
     } catch (error) {
       console.error('[whisper] Transcription failed:', error);
-      return { transcript: null, logEntry: null, error: 'Transcription failed' };
+      const message = error instanceof Error && error.message.includes('401')
+        ? 'Invalid OpenAI API key. Check your .env file.'
+        : error instanceof Error && error.message.includes('fetch')
+        ? 'Network error. Check your internet connection.'
+        : 'Transcription failed. Please try again.';
+      return { transcript: null, logEntry: null, error: message };
     } finally {
       // Always clean up temp file and reset transcribing state
       updateState({ isTranscribing: false });
@@ -243,6 +261,70 @@ export function registerIpcHandlers(): void {
       } catch {
         // Ignore cleanup errors
       }
+    }
+  });
+
+  // ─── New Task from Voice ─────────────────────────────────────────
+
+  ipcMain.handle('submit-new-task-audio', async (_event, audioBuffer: ArrayBuffer) => {
+    if (!process.env.OPENAI_API_KEY) {
+      return { error: 'Voice transcription not configured. Add your OpenAI API key to the .env file.' };
+    }
+
+    updateState({ isTranscribing: true });
+    const tempFilePath = path.join(os.tmpdir(), `focus-audio-${randomUUID()}.webm`);
+
+    try {
+      const buffer = Buffer.from(audioBuffer);
+      fs.writeFileSync(tempFilePath, buffer);
+
+      const openai = getOpenAI();
+      const transcription = await openai.audio.transcriptions.create({
+        model: 'whisper-1',
+        file: fs.createReadStream(tempFilePath),
+      });
+
+      if (!transcription.text || transcription.text.trim().length < 3) {
+        return { error: 'No speech detected. Please describe your task and try again.' };
+      }
+
+      // Parse with Claude to extract title + substeps
+      const parsed = await parseNewTaskTranscript(transcription.text);
+
+      if (!parsed) {
+        // Fallback: use raw transcript as title
+        const task = db.createTask(transcription.text.slice(0, 80));
+        const session = db.createSession(task.id);
+        updateState({ tasks: db.getAllTasks(), currentTaskId: task.id, activeSession: session });
+        return { task, transcript: transcription.text };
+      }
+
+      // Create the task
+      const task = db.createTask(parsed.title);
+      const session = db.createSession(task.id);
+
+      // Create substeps
+      for (const stepText of parsed.substeps) {
+        db.createSubstep(task.id, stepText);
+      }
+
+      updateState({ tasks: db.getAllTasks(), currentTaskId: task.id, activeSession: session });
+      broadcastDataChanged('substeps', task.id);
+
+      return { task, substeps: parsed.substeps, transcript: transcription.text };
+    } catch (error) {
+      console.error('[new-task] Failed:', error);
+      const message = error instanceof Error && error.message.includes('401')
+        ? 'Invalid OpenAI API key. Check your .env file.'
+        : error instanceof Error && error.message.includes('fetch')
+        ? 'Network error. Check your internet connection.'
+        : 'Failed to create task from voice. Please try again.';
+      return { error: message };
+    } finally {
+      updateState({ isTranscribing: false });
+      try {
+        if (fs.existsSync(tempFilePath)) fs.unlinkSync(tempFilePath);
+      } catch { /* ignore */ }
     }
   });
 

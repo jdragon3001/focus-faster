@@ -85,6 +85,10 @@ export const ipc = {
     return window.electronAPI.submitAudio(audioBuffer);
   },
 
+  submitNewTaskAudio(audioBuffer: ArrayBuffer): Promise<{ task?: Task; substeps?: string[]; transcript?: string; error?: string }> {
+    return window.electronAPI.submitNewTaskAudio(audioBuffer);
+  },
+
   // ─── Log Entries ──────────────────────────────────────────────────
 
   saveLogEntry(taskId: string, sessionId: string, transcript: string): Promise<LogEntry | null> {
@@ -118,8 +122,16 @@ export const ipc = {
     return window.electronAPI.onStopRecording(callback);
   },
 
+  onAutoRecord(callback: () => void): () => void {
+    return window.electronAPI.onAutoRecord(callback);
+  },
+
   onDataChanged(callback: (data: { type: string; taskId: string }) => void): () => void {
     return window.electronAPI.onDataChanged(callback);
+  },
+
+  showOverlay(mode: string): Promise<void> {
+    return window.electronAPI.showOverlay(mode);
   },
 
   setRecording(recording: boolean): Promise<void> {

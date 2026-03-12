@@ -1,194 +1,183 @@
-import { useState, useRef, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { ipc } from '../lib/ipc';
+import { startRecording, stopRecording } from '../lib/audio';
+
+
+type State = 'recording' | 'processing' | 'done' | 'error';
 
 export function NewTaskMode() {
-  const [title, setTitle] = useState('');
-  const [stepInput, setStepInput] = useState('');
-  const [steps, setSteps] = useState<string[]>([]);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const titleRef = useRef<HTMLInputElement>(null);
+  const [state, setState] = useState<State>('recording');
+  const [taskTitle, setTaskTitle] = useState('');
+  const [substeps, setSubsteps] = useState<string[]>([]);
+  const [error, setError] = useState('');
+  const startedRef = useRef(false);
 
+  // Auto-start recording on mount
   useEffect(() => {
-    titleRef.current?.focus();
+    if (startedRef.current) return;
+    startedRef.current = true;
+
+    startRecording()
+      .then(() => {
+        ipc.setRecording(true);
+        setState('recording');
+      })
+      .catch((err) => {
+        setError(err instanceof Error ? err.message : 'Mic access failed');
+        setState('error');
+      });
   }, []);
 
-  const addStep = useCallback(() => {
-    const trimmed = stepInput.trim();
-    if (trimmed) {
-      setSteps((prev) => [...prev, trimmed]);
-      setStepInput('');
-    }
-  }, [stepInput]);
-
-  const removeStep = useCallback((index: number) => {
-    setSteps((prev) => prev.filter((_, i) => i !== index));
-  }, []);
-
-  const handleStepKeyDown = useCallback(
-    (e: React.KeyboardEvent) => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        addStep();
+  // Listen for stop-recording from main (shortcut toggle)
+  useEffect(() => {
+    const unsub = ipc.onStopRecording(() => {
+      if (state === 'recording') {
+        handleStop();
       }
-    },
-    [addStep]
-  );
+    });
+    return unsub;
+  }, [state]);
 
-  const handleSubmit = useCallback(async () => {
-    const trimmedTitle = title.trim();
-    if (!trimmedTitle || isSubmitting) return;
-
-    setIsSubmitting(true);
-
+  const handleCancel = useCallback(async () => {
     try {
-      const task = await ipc.createTask(trimmedTitle);
-      if (!task) {
-        setIsSubmitting(false);
+      await ipc.setRecording(false);
+      await stopRecording();
+    } catch { /* ignore */ }
+    ipc.setOverlayMode('hidden');
+  }, []);
+
+  const handleRetry = useCallback(async () => {
+    setError('');
+    setState('recording');
+    startedRef.current = false;
+    try {
+      await startRecording();
+      await ipc.setRecording(true);
+      setState('recording');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Mic access failed');
+      setState('error');
+    }
+  }, []);
+
+  const handleStop = useCallback(async () => {
+    try {
+      await ipc.setRecording(false);
+      const buffer = await stopRecording();
+      setState('processing');
+
+      const result = await ipc.submitNewTaskAudio(buffer);
+
+      if (result.error) {
+        setError(result.error);
+        setState('error');
         return;
       }
 
-      await ipc.startSession(task.id);
+      if (result.task) {
+        setTaskTitle(result.task.title ?? '');
+        setSubsteps(result.substeps ?? []);
+        setState('done');
 
-      for (const stepText of steps) {
-        await ipc.createSubstep(task.id, stepText);
+        // Switch to task view after brief flash
+        setTimeout(() => {
+          ipc.setOverlayMode('task');
+        }, 2500);
       }
-
-      await ipc.setCurrentTask(task.id);
-      await ipc.setOverlayMode('task');
-    } catch {
-      setIsSubmitting(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed');
+      setState('error');
     }
-  }, [title, steps, isSubmitting]);
+  }, []);
 
-  const handleTitleKeyDown = useCallback(
-    (e: React.KeyboardEvent) => {
-      if (e.key === 'Enter' && e.metaKey) {
-        e.preventDefault();
-        handleSubmit();
-      }
-    },
-    [handleSubmit]
-  );
+  if (state === 'error') {
+    return (
+      <div className="flex flex-col items-center justify-center py-6 px-6 text-center gap-2">
+        <p className="text-[12px]" style={{ color: '#f87171' }}>{error}</p>
+        <div className="flex gap-2 mt-1">
+          <button
+            onClick={() => ipc.setOverlayMode('hidden')}
+            className="text-[11px] cursor-pointer bg-transparent border-none px-3 py-1"
+            style={{ color: '#666' }}
+          >
+            Dismiss
+          </button>
+          <button
+            onClick={handleRetry}
+            className="text-[11px] cursor-pointer bg-transparent border-none px-3 py-1"
+            style={{ color: '#aaa' }}
+          >
+            Try Again
+          </button>
+        </div>
+      </div>
+    );
+  }
 
-  return (
-    <div className="flex flex-col gap-0 p-4">
-      {/* Header */}
-      <h2 className="text-sm font-semibold mb-3" style={{ color: '#e2e8f0' }}>
-        New Task
-      </h2>
-
-      <div className="mb-3" style={{ borderTop: '1px solid rgba(255,255,255,0.06)' }} />
-
-      {/* Title input */}
-      <input
-        ref={titleRef}
-        type="text"
-        value={title}
-        onChange={(e) => setTitle(e.target.value)}
-        onKeyDown={handleTitleKeyDown}
-        placeholder="What are you working on?"
-        className="w-full px-3 py-2.5 rounded-lg text-sm outline-none transition-all duration-200"
-        style={{
-          background: 'rgba(255,255,255,0.05)',
-          color: '#e2e8f0',
-          border: '1px solid rgba(255,255,255,0.1)',
-          caretColor: '#7dd3fc',
-        }}
-        onFocus={(e) => {
-          e.currentTarget.style.borderColor = 'rgba(125, 211, 252, 0.4)';
-        }}
-        onBlur={(e) => {
-          e.currentTarget.style.borderColor = 'rgba(255,255,255,0.1)';
-        }}
-      />
-
-      {/* Substeps */}
-      <div className="mt-4">
-        <p className="text-xs mb-2" style={{ color: '#64748b' }}>
-          Sub-steps (optional)
+  if (state === 'recording') {
+    return (
+      <div className="flex flex-col items-center justify-center py-6 px-6 gap-3">
+        <p className="text-[13px] font-medium" style={{ color: '#ddd' }}>
+          What are you working on?
         </p>
+        <div className="flex items-center gap-2">
+          <span className="w-2 h-2 rounded-full animate-pulse" style={{ background: '#f87171' }} />
+          <span className="text-[11px]" style={{ color: '#999' }}>Listening...</span>
+        </div>
+        <div className="flex gap-2 mt-1">
+          <button
+            onClick={handleCancel}
+            className="px-4 py-1.5 rounded-lg text-[12px] transition-opacity hover:opacity-80 cursor-pointer"
+            style={{ background: 'transparent', color: '#666', border: 'none' }}
+          >
+            Cancel
+          </button>
+          <button
+            onClick={handleStop}
+            className="px-4 py-1.5 rounded-lg text-[12px] font-medium transition-opacity hover:opacity-80 cursor-pointer"
+            style={{ background: 'rgba(255, 255, 255, 0.06)', color: '#aaa', border: 'none' }}
+          >
+            Done
+          </button>
+        </div>
+      </div>
+    );
+  }
 
-        {/* Step input */}
-        <input
-          type="text"
-          value={stepInput}
-          onChange={(e) => setStepInput(e.target.value)}
-          onKeyDown={handleStepKeyDown}
-          placeholder="Add a step..."
-          className="w-full px-3 py-2 rounded-lg text-sm outline-none transition-all duration-200"
-          style={{
-            background: 'rgba(255,255,255,0.05)',
-            color: '#e2e8f0',
-            border: '1px solid rgba(255,255,255,0.1)',
-            caretColor: '#7dd3fc',
-          }}
-          onFocus={(e) => {
-            e.currentTarget.style.borderColor = 'rgba(125, 211, 252, 0.4)';
-          }}
-          onBlur={(e) => {
-            e.currentTarget.style.borderColor = 'rgba(255,255,255,0.1)';
-          }}
+  if (state === 'processing') {
+    return (
+      <div className="flex flex-col items-center justify-center py-6 px-6 gap-2">
+        <div
+          className="w-4 h-4 rounded-full border-2 border-t-transparent animate-spin"
+          style={{ borderColor: '#888', borderTopColor: 'transparent' }}
         />
-
-        {/* Step list */}
-        {steps.length > 0 && (
-          <div className="mt-2 flex flex-col gap-1">
-            {steps.map((step, i) => (
-              <div
-                key={i}
-                className="flex items-center justify-between px-3 py-1.5 rounded-md group"
-                style={{ background: 'rgba(255,255,255,0.03)' }}
-              >
-                <div className="flex items-center gap-2">
-                  <span className="w-1 h-1 rounded-full" style={{ background: '#64748b' }} />
-                  <span className="text-xs" style={{ color: '#94a3b8' }}>
-                    {step}
-                  </span>
-                </div>
-                <button
-                  onClick={() => removeStep(i)}
-                  className="opacity-0 group-hover:opacity-100 transition-opacity text-xs cursor-pointer bg-transparent border-none px-1"
-                  style={{ color: '#64748b' }}
-                  onMouseEnter={(e) => { e.currentTarget.style.color = '#fda4af'; }}
-                  onMouseLeave={(e) => { e.currentTarget.style.color = '#64748b'; }}
-                >
-                  {'\u00D7'}
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
+        <p className="text-[11px]" style={{ color: '#888' }}>Creating task...</p>
       </div>
+    );
+  }
 
-      {/* Submit button */}
-      <div className="mt-4">
-        <div className="mb-3" style={{ borderTop: '1px solid rgba(255,255,255,0.06)' }} />
-        <button
-          onClick={handleSubmit}
-          disabled={!title.trim() || isSubmitting}
-          className="w-full py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer"
-          style={{
-            background: title.trim()
-              ? 'rgba(125, 211, 252, 0.15)'
-              : 'rgba(255,255,255,0.03)',
-            color: title.trim() ? '#7dd3fc' : '#475569',
-            border: `1px solid ${title.trim() ? 'rgba(125, 211, 252, 0.25)' : 'rgba(255,255,255,0.06)'}`,
-            cursor: title.trim() ? 'pointer' : 'default',
-          }}
-          onMouseEnter={(e) => {
-            if (title.trim()) {
-              e.currentTarget.style.background = 'rgba(125, 211, 252, 0.25)';
-            }
-          }}
-          onMouseLeave={(e) => {
-            if (title.trim()) {
-              e.currentTarget.style.background = 'rgba(125, 211, 252, 0.15)';
-            }
-          }}
-        >
-          {isSubmitting ? 'Starting...' : 'Start Task'}
-        </button>
+  // done state — brief flash of what was created
+  return (
+    <div className="flex flex-col py-4 px-5 gap-2">
+      <div className="flex items-center gap-2">
+        <span className="w-1.5 h-1.5 rounded-full" style={{ background: '#6ee7b7' }} />
+        <span className="text-[13px] font-medium" style={{ color: '#f0f0f0' }}>
+          {taskTitle}
+        </span>
       </div>
+      {substeps.length > 0 && (
+        <div className="flex flex-col gap-0.5 ml-3.5 mt-1">
+          {substeps.map((step, i) => (
+            <div key={i} className="flex items-center gap-1.5">
+              <span
+                className="w-1.5 h-1.5 rounded-full flex-shrink-0"
+                style={{ border: '1px solid #555' }}
+              />
+              <span className="text-[11px]" style={{ color: '#999' }}>{step}</span>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, globalShortcut, Tray, Menu, nativeImage, screen } from 'electron';
+import { app, BrowserWindow, globalShortcut, ipcMain, Tray, Menu, nativeImage, screen } from 'electron';
 import path from 'node:path';
 import started from 'electron-squirrel-startup';
 import { config } from 'dotenv';
@@ -18,10 +18,16 @@ let overlayWindow: BrowserWindow | null = null;
 let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let trayRebuildInterval: ReturnType<typeof setInterval> | null = null;
+let isQuitting = false;
 
 const preloadPath = path.join(__dirname, 'preload.js');
 
+let overlayReady = false;
+let lastShowTime = 0;
+
 function createOverlayWindow(): BrowserWindow {
+  overlayReady = false;
+
   const win = new BrowserWindow({
     width: 420,
     height: 350,
@@ -48,10 +54,29 @@ function createOverlayWindow(): BrowserWindow {
     win.loadFile(path.join(__dirname, `../renderer/${OVERLAY_WINDOW_VITE_NAME}/index.html`));
   }
 
+  win.webContents.once('did-finish-load', () => {
+    overlayReady = true;
+    // If a mode was queued while loading, show it now
+    if (pendingOverlayMode) {
+      const mode = pendingOverlayMode;
+      pendingOverlayMode = null;
+      showOverlay(mode);
+    }
+  });
+
+  // When the window is closed/destroyed, null out the reference
+  win.on('closed', () => {
+    overlayWindow = null;
+    overlayReady = false;
+    updateState({ overlayMode: 'hidden', isRecording: false, isTranscribing: false });
+  });
+
   win.on('blur', () => {
-    // Don't hide if recording or transcribing
     const state = getState();
     if (state.isRecording || state.isTranscribing) return;
+    if (win.isDestroyed()) return;
+    // Don't hide if we just showed the overlay (blur can fire on show)
+    if (Date.now() - lastShowTime < 500) return;
     win.hide();
     updateState({ overlayMode: 'hidden' });
   });
@@ -80,18 +105,33 @@ function createMainWindow(): BrowserWindow {
     win.loadFile(path.join(__dirname, `../renderer/${APP_WINDOW_VITE_NAME}/index.html`));
   }
 
+  // Show window once content is ready
+  win.once('ready-to-show', () => {
+    win.show();
+  });
+
+  // Null out reference when destroyed
+  win.on('closed', () => {
+    mainWindow = null;
+  });
+
   // Hide on close instead of quitting (menu bar app behavior)
   win.on('close', (e) => {
-    e.preventDefault();
-    win.hide();
+    if (!isQuitting) {
+      e.preventDefault();
+      win.hide();
+    }
   });
 
   return win;
 }
 
 function createTrayIcon(): Electron.NativeImage {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
-    <circle cx="16" cy="16" r="8" fill="black"/>
+  // Focus target / crosshair icon for the menu bar
+  // Template images on macOS: black shapes with alpha, system handles light/dark
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 22 22">
+    <circle cx="11" cy="11" r="7" fill="none" stroke="black" stroke-width="1.5"/>
+    <circle cx="11" cy="11" r="2" fill="black"/>
   </svg>`;
   const dataUrl = `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
   const icon = nativeImage.createFromDataURL(dataUrl);
@@ -114,9 +154,9 @@ function rebuildTrayMenu(): void {
       enabled: false,
     },
     { type: 'separator' },
-    { label: 'Open Log', accelerator: 'CmdOrCtrl+Shift+L', click: () => showMainWindow() },
-    { label: 'New Task', accelerator: 'CmdOrCtrl+Shift+Alt+Space', click: () => showOverlay('new-task') },
-    { label: 'Log Update', accelerator: 'CmdOrCtrl+Shift+Space', click: () => showOverlay('task') },
+    { label: 'Open Log', click: () => showMainWindow() },
+    { label: 'New Task', accelerator: 'Alt+N', click: () => showOverlay('new-task') },
+    { label: 'Log Update', accelerator: 'Alt+Space', click: () => showOverlay('task') },
     { type: 'separator' },
     {
       label: 'End Session',
@@ -166,54 +206,82 @@ function createTray(): Tray {
   return newTray;
 }
 
+let pendingOverlayMode: 'task' | 'new-task' | null = null;
+
 function showOverlay(mode: 'task' | 'new-task' = 'task') {
-  if (!overlayWindow) return;
+  try {
+    // Recreate if destroyed or missing
+    if (!overlayWindow || overlayWindow.isDestroyed()) {
+      pendingOverlayMode = mode;
+      overlayWindow = createOverlayWindow();
+      return;
+    }
 
-  console.log(`[main] Showing overlay in ${mode} mode`);
+    // Still loading — queue the mode
+    if (!overlayReady) {
+      pendingOverlayMode = mode;
+      return;
+    }
 
-  const state = getState();
+    console.log(`[main] Showing overlay in ${mode} mode`);
 
-  // If overlay is visible and recording, treat shortcut as "stop recording"
-  if (overlayWindow.isVisible() && state.isRecording) {
-    overlayWindow.webContents.send('stop-recording');
-    return;
+    const state = getState();
+
+    // If overlay is visible and recording, treat shortcut as "stop recording"
+    if (overlayWindow.isVisible() && state.isRecording) {
+      overlayWindow.webContents.send('stop-recording');
+      return;
+    }
+
+    // If overlay is visible and NOT recording, toggle it off
+    if (overlayWindow.isVisible() && !state.isRecording) {
+      overlayWindow.hide();
+      updateState({ overlayMode: 'hidden' });
+      return;
+    }
+
+    // Update overlay mode in state so renderer knows which mode to display
+    updateState({ overlayMode: mode });
+
+    // Apply saved overlay position from state
+    const currentState = getState();
+    const pos = currentState.overlayPosition;
+
+    const displays = screen.getAllDisplays();
+    const isOnScreen = displays.some(display => {
+      const bounds = display.bounds;
+      return pos.x >= bounds.x && pos.x < bounds.x + bounds.width &&
+             pos.y >= bounds.y && pos.y < bounds.y + bounds.height;
+    });
+
+    if (isOnScreen) {
+      overlayWindow.setPosition(pos.x, pos.y);
+    } else {
+      overlayWindow.setPosition(24, 24);
+      updateState({ overlayPosition: { x: 24, y: 24 } });
+    }
+
+    overlayWindow.show();
+    overlayWindow.focus();
+
+    lastShowTime = Date.now();
+
+    // Auto-start recording when opening in task mode
+    if (mode === 'task') {
+      overlayWindow.webContents.send('auto-record');
+    }
+  } catch (err) {
+    console.error('[main] showOverlay error, will recreate:', err);
+    // Something went wrong — null it out so next call recreates
+    overlayWindow = null;
+    overlayReady = false;
   }
-
-  // Update overlay mode in state so renderer knows which mode to display
-  updateState({ overlayMode: mode });
-
-  if (overlayWindow.isVisible()) {
-    overlayWindow.hide();
-    updateState({ overlayMode: 'hidden' });
-    return;
-  }
-
-  // Apply saved overlay position from state (re-read after updateState above)
-  const currentState = getState();
-  const pos = currentState.overlayPosition;
-
-  // Check if saved position is on-screen
-  const displays = screen.getAllDisplays();
-  const isOnScreen = displays.some(display => {
-    const bounds = display.bounds;
-    return pos.x >= bounds.x && pos.x < bounds.x + bounds.width &&
-           pos.y >= bounds.y && pos.y < bounds.y + bounds.height;
-  });
-
-  if (isOnScreen) {
-    overlayWindow.setPosition(pos.x, pos.y);
-  } else {
-    // Reset to default on primary display
-    overlayWindow.setPosition(24, 24);
-    updateState({ overlayPosition: { x: 24, y: 24 } });
-  }
-
-  overlayWindow.show();
-  overlayWindow.focus();
 }
 
 function showMainWindow() {
-  if (!mainWindow) return;
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    mainWindow = createMainWindow();
+  }
 
   if (mainWindow.isVisible()) {
     mainWindow.focus();
@@ -224,16 +292,14 @@ function showMainWindow() {
 }
 
 function registerGlobalShortcuts() {
-  globalShortcut.register('CommandOrControl+Shift+Space', () => {
+  // Option+Space — log update (most frequent action)
+  globalShortcut.register('Alt+Space', () => {
     showOverlay('task');
   });
 
-  globalShortcut.register('CommandOrControl+Shift+Alt+Space', () => {
+  // Option+N — new task
+  globalShortcut.register('Alt+N', () => {
     showOverlay('new-task');
-  });
-
-  globalShortcut.register('CommandOrControl+Shift+L', () => {
-    showMainWindow();
   });
 }
 
@@ -253,6 +319,11 @@ app.on('ready', () => {
   rebuildTrayMenu();
   trayRebuildInterval = setInterval(rebuildTrayMenu, 2000);
 
+  // Show overlay from renderer (e.g., EmptyState "Create a Task" button)
+  ipcMain.handle('show-overlay', (_event: Electron.IpcMainInvokeEvent, mode: string) => {
+    showOverlay(mode as 'task' | 'new-task');
+  });
+
   registerGlobalShortcuts();
 
   console.log('[main] Focus app ready');
@@ -264,6 +335,10 @@ app.on('window-all-closed', () => {
 
 app.on('activate', () => {
   showMainWindow();
+});
+
+app.on('before-quit', () => {
+  isQuitting = true;
 });
 
 app.on('will-quit', () => {

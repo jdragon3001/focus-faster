@@ -1,9 +1,9 @@
-import { BrowserWindow } from 'electron';
+import { app, BrowserWindow } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { AppState } from '../src/shared/types';
 
-const SETTINGS_DIR = path.join(process.cwd(), 'data');
+const SETTINGS_DIR = path.join(app.getPath('userData'), 'data');
 const SETTINGS_FILE = path.join(SETTINGS_DIR, 'settings.json');
 
 interface PersistedSettings {
@@ -90,8 +90,12 @@ export function broadcastState(): void {
   const allWindows = BrowserWindow.getAllWindows();
   const currentState = getState();
   for (const win of allWindows) {
-    if (!win.isDestroyed()) {
-      win.webContents.send('state-update', currentState);
+    try {
+      if (!win.isDestroyed() && !win.webContents.isDestroyed()) {
+        win.webContents.send('state-update', currentState);
+      }
+    } catch {
+      // Window or webContents destroyed mid-iteration — safe to ignore
     }
   }
 }

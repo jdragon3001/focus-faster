@@ -115,6 +115,10 @@ export function TaskDetail({ taskId }: TaskDetailProps) {
 
   const handleResumeTask = async () => {
     if (!task) return;
+    // End existing session if there is one
+    if (activeSession) {
+      await ipc.endSession(activeSession.id);
+    }
     // If task was completed, reactivate it
     if (task.status === 'completed') {
       await ipc.updateTask(task.id, { status: 'active', ended_at: null });

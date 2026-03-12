@@ -2,7 +2,7 @@ import { ipc } from '../lib/ipc';
 
 export function EmptyState() {
   const handleCreate = () => {
-    ipc.setOverlayMode('new-task');
+    ipc.showOverlay('new-task');
   };
 
   return (
@@ -16,7 +16,7 @@ export function EmptyState() {
           <br />
           Press{' '}
           <kbd className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 text-xs font-mono">
-            &#8984;&#8679;&#8997;Space
+            &#8997;N
           </kbd>{' '}
           or click below.
         </p>

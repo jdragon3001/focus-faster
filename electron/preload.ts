@@ -70,6 +70,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   submitAudio: (audioBuffer: ArrayBuffer): Promise<{ transcript: string; logEntry: unknown }> =>
     ipcRenderer.invoke('submit-audio', audioBuffer),
 
+  submitNewTaskAudio: (audioBuffer: ArrayBuffer): Promise<{ task?: unknown; substeps?: string[]; transcript?: string; error?: string }> =>
+    ipcRenderer.invoke('submit-new-task-audio', audioBuffer),
+
   // ─── Log Entries ──────────────────────────────────────────────────
 
   saveLogEntry: (taskId: string, sessionId: string, transcript: string): Promise<unknown> =>
@@ -119,6 +122,14 @@ contextBridge.exposeInMainWorld('electronAPI', {
     };
   },
 
+  onAutoRecord: (callback: () => void): (() => void) => {
+    const handler = () => callback();
+    ipcRenderer.on('auto-record', handler);
+    return () => {
+      ipcRenderer.removeListener('auto-record', handler);
+    };
+  },
+
   onDataChanged: (callback: (data: { type: string; taskId: string }) => void): (() => void) => {
     const handler = (_event: Electron.IpcRendererEvent, data: { type: string; taskId: string }) => callback(data);
     ipcRenderer.on('data-changed', handler);
@@ -126,6 +137,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.removeListener('data-changed', handler);
     };
   },
+
+  showOverlay: (mode: string): Promise<void> =>
+    ipcRenderer.invoke('show-overlay', mode),
 
   setRecording: (recording: boolean): Promise<void> =>
     ipcRenderer.invoke('set-recording', recording),

@@ -1,76 +1,38 @@
-import { useEffect, useRef, useCallback } from 'react';
+import { useEffect } from 'react';
 import { useStore } from '../lib/store';
 import { ipc } from '../lib/ipc';
 import { TaskOverlay } from './TaskOverlay';
 import { NewTaskMode } from './NewTaskMode';
+import { SineWave } from './SineWave';
 
 export function Overlay() {
   const overlayMode = useStore((s) => s.overlayMode);
-  const containerRef = useRef<HTMLDivElement>(null);
-  const isDragging = useRef(false);
-  const dragStart = useRef({ x: 0, y: 0 });
+  const isRecording = useStore((s) => s.isRecording);
 
-  // Esc to dismiss
+  // Save position when overlay hides (captures any drag movement)
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
+    if (overlayMode === 'hidden') {
+      ipc.saveOverlayPosition({ x: window.screenX, y: window.screenY });
+    }
+  }, [overlayMode]);
+
+  // Esc to dismiss (stop recording first if needed)
+  useEffect(() => {
+    const handleKeyDown = async (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (isRecording) {
+          await ipc.setRecording(false);
+          try {
+            const { stopRecording } = await import('../lib/audio');
+            await stopRecording();
+          } catch { /* ignore */ }
+        }
         ipc.setOverlayMode('hidden');
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
-
-  // Drag to reposition
-  const handleMouseDown = useCallback((e: React.MouseEvent) => {
-    // Don't start drag on interactive elements
-    const target = e.target as HTMLElement;
-    if (
-      target.tagName === 'BUTTON' ||
-      target.tagName === 'INPUT' ||
-      target.tagName === 'TEXTAREA' ||
-      target.closest('button') ||
-      target.closest('input')
-    ) {
-      return;
-    }
-
-    isDragging.current = true;
-    dragStart.current = { x: e.screenX, y: e.screenY };
-    e.preventDefault();
-  }, []);
-
-  useEffect(() => {
-    const handleMouseMove = (e: MouseEvent) => {
-      if (!isDragging.current) return;
-
-      const dx = e.screenX - dragStart.current.x;
-      const dy = e.screenY - dragStart.current.y;
-
-      if (Math.abs(dx) > 2 || Math.abs(dy) > 2) {
-        // Move the window by the delta
-        const currentX = window.screenX + dx;
-        const currentY = window.screenY + dy;
-
-        dragStart.current = { x: e.screenX, y: e.screenY };
-
-        ipc.saveOverlayPosition({ x: currentX, y: currentY });
-      }
-    };
-
-    const handleMouseUp = () => {
-      if (isDragging.current) {
-        isDragging.current = false;
-      }
-    };
-
-    window.addEventListener('mousemove', handleMouseMove);
-    window.addEventListener('mouseup', handleMouseUp);
-    return () => {
-      window.removeEventListener('mousemove', handleMouseMove);
-      window.removeEventListener('mouseup', handleMouseUp);
-    };
-  }, []);
+  }, [isRecording]);
 
   if (overlayMode === 'hidden') {
     return null;
@@ -78,23 +40,26 @@ export function Overlay() {
 
   return (
     <div
-      ref={containerRef}
-      onMouseDown={handleMouseDown}
       className="select-none"
       style={{
-        background: 'rgba(15, 23, 42, 0.88)',
-        backdropFilter: 'blur(24px)',
-        WebkitBackdropFilter: 'blur(24px)',
-        borderRadius: '16px',
-        border: '1px solid rgba(255, 255, 255, 0.08)',
-        boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.03)',
-        minWidth: '320px',
-        maxWidth: '400px',
+        position: 'relative',
+        WebkitAppRegion: 'drag',
+        background: 'rgba(10, 10, 12, 0.72)',
+        backdropFilter: 'blur(40px)',
+        WebkitBackdropFilter: 'blur(40px)',
+        borderRadius: '14px',
+        border: '1px solid rgba(255, 255, 255, 0.06)',
+        boxShadow: '0 24px 48px -12px rgba(0, 0, 0, 0.6)',
+        minWidth: '300px',
+        maxWidth: '380px',
         overflow: 'hidden',
-      }}
+      } as React.CSSProperties}
     >
-      {overlayMode === 'task' && <TaskOverlay />}
-      {overlayMode === 'new-task' && <NewTaskMode />}
+      <div style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+        <SineWave isActive={isRecording} />
+        {overlayMode === 'task' && <TaskOverlay />}
+        {overlayMode === 'new-task' && <NewTaskMode />}
+      </div>
     </div>
   );
 }

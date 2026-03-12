@@ -51,7 +51,7 @@ export async function analyzeTranscript(context: AnalyzeContext): Promise<Transc
       system: `You are analyzing a voice-transcribed work log entry for a task tracking app.
 
 Given the task context and the new transcript, return a JSON object with:
-1. "cleaned_text": The transcript with grammar and filler words fixed. Preserve meaning exactly. Just the cleaned text, no commentary.
+1. "cleaned_text": Convert the transcript into a concise changelog-style entry. Write in past tense, third person (e.g. "Downloaded bank statements and imported into Excel"). Remove filler words, false starts, and verbal tics. Distill to the essential actions taken. Keep it to 1-2 sentences max. No commentary or labels.
 2. "completed_substep_ids": Array of substep IDs that the transcript clearly and unambiguously indicates were finished. Only include if you are highly confident. When in doubt, do not include. Return an empty array if none.
 3. "suggested_substeps": Array of 1-2 brief, specific next sub-steps the user hasn't mentioned. Empty array if none are obvious.
 
@@ -82,6 +82,48 @@ New transcript to analyze:
     };
   } catch (error) {
     console.error('[claude] analyzeTranscript failed:', error);
+    return null;
+  }
+}
+
+// ─── New Task Parsing ────────────────────────────────────────────────
+
+interface ParsedNewTask {
+  title: string;
+  substeps: string[];
+}
+
+export async function parseNewTaskTranscript(rawTranscript: string): Promise<ParsedNewTask | null> {
+  if (!process.env.ANTHROPIC_API_KEY) return null;
+
+  try {
+    const anthropic = getClient();
+
+    const response = await anthropic.messages.create({
+      model: 'claude-sonnet-4-20250514',
+      max_tokens: 512,
+      system: `You are parsing a voice transcript where someone describes a new task they're about to work on.
+
+Extract:
+1. "title": A concise task title (2-6 words). This should capture the essence of what they're doing.
+2. "substeps": An array of specific sub-steps or sub-tasks mentioned or implied. Each should be brief and actionable (under 10 words). If they didn't mention any clear sub-steps, infer 2-3 logical ones from context. Maximum 5 substeps.
+
+Return ONLY valid JSON. No markdown, no code fences, no commentary.`,
+      messages: [{
+        role: 'user',
+        content: `Transcript: "${rawTranscript}"`,
+      }],
+    });
+
+    const text = response.content[0].type === 'text' ? response.content[0].text : '';
+    const parsed = JSON.parse(text) as ParsedNewTask;
+
+    return {
+      title: typeof parsed.title === 'string' ? parsed.title : rawTranscript.slice(0, 50),
+      substeps: Array.isArray(parsed.substeps) ? parsed.substeps.filter(s => typeof s === 'string') : [],
+    };
+  } catch (error) {
+    console.error('[claude] parseNewTaskTranscript failed:', error);
     return null;
   }
 }

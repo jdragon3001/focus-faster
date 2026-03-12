@@ -33,6 +33,7 @@ export interface ElectronAPI {
 
   // Audio
   submitAudio(audioBuffer: ArrayBuffer): Promise<{ transcript: string; logEntry: LogEntry | null }>;
+  submitNewTaskAudio(audioBuffer: ArrayBuffer): Promise<{ task?: Task; substeps?: string[]; transcript?: string; error?: string }>;
 
   // Log Entries
   saveLogEntry(taskId: string, sessionId: string, transcript: string): Promise<LogEntry | null>;
@@ -48,7 +49,11 @@ export interface ElectronAPI {
   ): () => void;
   onSubstepSuggestions(callback: (data: { suggestions: string[] }) => void): () => void;
   onStopRecording(callback: () => void): () => void;
+  onAutoRecord(callback: () => void): () => void;
   onDataChanged(callback: (data: { type: string; taskId: string }) => void): () => void;
+
+  // Overlay
+  showOverlay(mode: string): Promise<void>;
 
   // Recording state
   setRecording(recording: boolean): Promise<void>;
