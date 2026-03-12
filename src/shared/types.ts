@@ -1,0 +1,46 @@
+export interface Task {
+  id: string;
+  title: string;
+  status: 'active' | 'completed';
+  created_at: string;
+  ended_at: string | null;
+}
+
+export interface SubStep {
+  id: string;
+  task_id: string;
+  text: string;
+  completed: boolean;
+  completed_at: string | null;
+  order: number;
+  created_at: string;
+}
+
+export interface LogEntry {
+  id: string;
+  task_id: string;
+  session_id: string;
+  transcript: string;
+  cleaned_text: string | null;
+  created_at: string;
+}
+
+export interface Session {
+  id: string;
+  task_id: string;
+  started_at: string;
+  ended_at: string | null;
+  summary: string | null;
+}
+
+export type OverlayMode = 'hidden' | 'task' | 'new-task';
+
+export interface AppState {
+  currentTaskId: string | null;
+  activeSession: Session | null;
+  tasks: Task[];
+  overlayMode: OverlayMode;
+  overlayPosition: { x: number; y: number };
+  isRecording: boolean;
+  isTranscribing: boolean;
+}
