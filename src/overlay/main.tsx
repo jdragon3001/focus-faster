@@ -1,6 +1,8 @@
 import { createRoot } from 'react-dom/client';
 import { Overlay } from './Overlay';
+import { initStore } from '../lib/store';
 import '../styles.css';
 
-const root = createRoot(document.getElementById('root')!);
-root.render(<Overlay />);
+initStore().then(() => {
+  createRoot(document.getElementById('root')!).render(<Overlay />);
+});

@@ -1,11 +1,132 @@
 import { contextBridge, ipcRenderer } from 'electron';
+import type { AppState, OverlayMode } from '../src/shared/types';
 
 contextBridge.exposeInMainWorld('electronAPI', {
-  // State
-  getState: () => ipcRenderer.invoke('get-state'),
-  onStateUpdate: (callback: (state: unknown) => void) => {
-    ipcRenderer.on('state-update', (_event, state) => callback(state));
+  // ─── State ────────────────────────────────────────────────────────
+
+  getState: (): Promise<AppState> => ipcRenderer.invoke('get-state'),
+
+  onStateUpdate: (callback: (state: AppState) => void): (() => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, state: AppState) => callback(state);
+    ipcRenderer.on('state-update', listener);
+    return () => {
+      ipcRenderer.removeListener('state-update', listener);
+    };
   },
-  // Placeholder methods — will be fleshed out in Phase 1B
-  invoke: (channel: string, ...args: unknown[]) => ipcRenderer.invoke(channel, ...args),
+
+  setCurrentTask: (taskId: string | null): Promise<void> =>
+    ipcRenderer.invoke('set-current-task', taskId),
+
+  setOverlayMode: (mode: OverlayMode): Promise<void> =>
+    ipcRenderer.invoke('set-overlay-mode', mode),
+
+  saveOverlayPosition: (position: { x: number; y: number }): Promise<void> =>
+    ipcRenderer.invoke('save-overlay-position', position),
+
+  // ─── Tasks ────────────────────────────────────────────────────────
+
+  createTask: (title: string): Promise<unknown> =>
+    ipcRenderer.invoke('create-task', title),
+
+  updateTask: (
+    taskId: string,
+    updates: { title?: string; status?: 'active' | 'completed'; ended_at?: string | null }
+  ): Promise<unknown> => ipcRenderer.invoke('update-task', taskId, updates),
+
+  getTasks: (): Promise<unknown> => ipcRenderer.invoke('get-tasks'),
+
+  // ─── Substeps ─────────────────────────────────────────────────────
+
+  createSubstep: (taskId: string, text: string): Promise<unknown> =>
+    ipcRenderer.invoke('create-substep', taskId, text),
+
+  updateSubstep: (
+    substepId: string,
+    updates: { text?: string; completed?: boolean; completed_at?: string | null }
+  ): Promise<unknown> => ipcRenderer.invoke('update-substep', substepId, updates),
+
+  reorderSubstep: (substepId: string, newOrder: number): Promise<unknown> =>
+    ipcRenderer.invoke('reorder-substep', substepId, newOrder),
+
+  deleteSubstep: (substepId: string): Promise<unknown> =>
+    ipcRenderer.invoke('delete-substep', substepId),
+
+  getSubsteps: (taskId: string): Promise<unknown> =>
+    ipcRenderer.invoke('get-substeps', taskId),
+
+  // ─── Sessions ─────────────────────────────────────────────────────
+
+  startSession: (taskId: string): Promise<unknown> =>
+    ipcRenderer.invoke('start-session', taskId),
+
+  endSession: (sessionId: string): Promise<unknown> =>
+    ipcRenderer.invoke('end-session', sessionId),
+
+  getSessions: (taskId: string): Promise<unknown> =>
+    ipcRenderer.invoke('get-sessions', taskId),
+
+  // ─── Audio ────────────────────────────────────────────────────────
+
+  submitAudio: (audioBuffer: ArrayBuffer): Promise<{ transcript: string; logEntry: unknown }> =>
+    ipcRenderer.invoke('submit-audio', audioBuffer),
+
+  // ─── Log Entries ──────────────────────────────────────────────────
+
+  saveLogEntry: (taskId: string, sessionId: string, transcript: string): Promise<unknown> =>
+    ipcRenderer.invoke('save-log-entry', taskId, sessionId, transcript),
+
+  updateLogEntry: (
+    entryId: string,
+    updates: { cleaned_text?: string; transcript?: string }
+  ): Promise<unknown> => ipcRenderer.invoke('update-log-entry', entryId, updates),
+
+  getLogEntries: (taskId: string): Promise<unknown> =>
+    ipcRenderer.invoke('get-log-entries', taskId),
+
+  // ─── Events (main → renderer) ────────────────────────────────────
+
+  onCompletionSuggestion: (
+    callback: (data: { substepId: string; substepText: string }) => void
+  ): (() => void) => {
+    const listener = (
+      _event: Electron.IpcRendererEvent,
+      data: { substepId: string; substepText: string }
+    ) => callback(data);
+    ipcRenderer.on('completion-suggestion', listener);
+    return () => {
+      ipcRenderer.removeListener('completion-suggestion', listener);
+    };
+  },
+
+  onSubstepSuggestions: (
+    callback: (data: { suggestions: string[] }) => void
+  ): (() => void) => {
+    const listener = (
+      _event: Electron.IpcRendererEvent,
+      data: { suggestions: string[] }
+    ) => callback(data);
+    ipcRenderer.on('substep-suggestions', listener);
+    return () => {
+      ipcRenderer.removeListener('substep-suggestions', listener);
+    };
+  },
+
+  onStopRecording: (callback: () => void): (() => void) => {
+    const handler = () => callback();
+    ipcRenderer.on('stop-recording', handler);
+    return () => {
+      ipcRenderer.removeListener('stop-recording', handler);
+    };
+  },
+
+  onDataChanged: (callback: (data: { type: string; taskId: string }) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, data: { type: string; taskId: string }) => callback(data);
+    ipcRenderer.on('data-changed', handler);
+    return () => {
+      ipcRenderer.removeListener('data-changed', handler);
+    };
+  },
+
+  setRecording: (recording: boolean): Promise<void> =>
+    ipcRenderer.invoke('set-recording', recording),
 });

@@ -1,0 +1,323 @@
+import Database from 'better-sqlite3';
+import { randomUUID } from 'crypto';
+import * as fs from 'fs';
+import * as path from 'path';
+import type { Task, SubStep, LogEntry, Session } from '../src/shared/types';
+
+let db: Database.Database;
+
+// ---------- Lifecycle ----------
+
+export function initDatabase(): void {
+  const dataDir = path.join(process.cwd(), 'data');
+  fs.mkdirSync(dataDir, { recursive: true });
+
+  db = new Database(path.join(dataDir, 'focus.db'));
+  db.pragma('journal_mode = WAL');
+  db.pragma('foreign_keys = ON');
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS tasks (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active', 'completed')),
+      created_at TEXT NOT NULL,
+      ended_at TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS substeps (
+      id TEXT PRIMARY KEY,
+      task_id TEXT NOT NULL REFERENCES tasks(id),
+      text TEXT NOT NULL,
+      completed INTEGER NOT NULL DEFAULT 0,
+      completed_at TEXT,
+      "order" INTEGER NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS sessions (
+      id TEXT PRIMARY KEY,
+      task_id TEXT NOT NULL REFERENCES tasks(id),
+      started_at TEXT NOT NULL,
+      ended_at TEXT,
+      summary TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS log_entries (
+      id TEXT PRIMARY KEY,
+      task_id TEXT NOT NULL REFERENCES tasks(id),
+      session_id TEXT NOT NULL REFERENCES sessions(id),
+      transcript TEXT NOT NULL,
+      cleaned_text TEXT,
+      created_at TEXT NOT NULL
+    );
+  `);
+}
+
+export function closeDatabase(): void {
+  if (db) {
+    db.close();
+  }
+}
+
+// ---------- Helpers ----------
+
+function mapSubstep(row: Record<string, unknown>): SubStep {
+  return {
+    ...(row as unknown as SubStep),
+    completed: Boolean(row.completed),
+  };
+}
+
+// ---------- Tasks ----------
+
+const stmts = {
+  get insertTask() {
+    return db.prepare(
+      'INSERT INTO tasks (id, title, status, created_at) VALUES (?, ?, ?, ?)'
+    );
+  },
+  get getTask() {
+    return db.prepare('SELECT * FROM tasks WHERE id = ?');
+  },
+  get getAllTasks() {
+    return db.prepare('SELECT * FROM tasks ORDER BY created_at DESC');
+  },
+  get updateTask() {
+    // built dynamically
+    return null as never;
+  },
+
+  // Substeps
+  get insertSubstep() {
+    return db.prepare(
+      'INSERT INTO substeps (id, task_id, text, completed, completed_at, "order", created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
+    );
+  },
+  get getSubsteps() {
+    return db.prepare(
+      'SELECT * FROM substeps WHERE task_id = ? ORDER BY "order" ASC'
+    );
+  },
+  get maxSubstepOrder() {
+    return db.prepare(
+      'SELECT MAX("order") as max_order FROM substeps WHERE task_id = ?'
+    );
+  },
+  get deleteSubstep() {
+    return db.prepare('DELETE FROM substeps WHERE id = ?');
+  },
+  get getSubstep() {
+    return db.prepare('SELECT * FROM substeps WHERE id = ?');
+  },
+
+  // Log entries
+  get insertLogEntry() {
+    return db.prepare(
+      'INSERT INTO log_entries (id, task_id, session_id, transcript, cleaned_text, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+    );
+  },
+  get getLogEntries() {
+    return db.prepare(
+      'SELECT * FROM log_entries WHERE task_id = ? ORDER BY created_at ASC'
+    );
+  },
+  get getLogEntriesBySession() {
+    return db.prepare(
+      'SELECT * FROM log_entries WHERE session_id = ? ORDER BY created_at ASC'
+    );
+  },
+
+  // Sessions
+  get insertSession() {
+    return db.prepare(
+      'INSERT INTO sessions (id, task_id, started_at) VALUES (?, ?, ?)'
+    );
+  },
+  get getSession() {
+    return db.prepare('SELECT * FROM sessions WHERE id = ?');
+  },
+  get getSessionsByTask() {
+    return db.prepare(
+      'SELECT * FROM sessions WHERE task_id = ? ORDER BY started_at ASC'
+    );
+  },
+};
+
+// ---------- Task CRUD ----------
+
+export function createTask(title: string): Task {
+  const id = randomUUID();
+  const now = new Date().toISOString();
+  stmts.insertTask.run(id, title, 'active', now);
+  return stmts.getTask.get(id) as Task;
+}
+
+export function getTask(id: string): Task | undefined {
+  return stmts.getTask.get(id) as Task | undefined;
+}
+
+export function getAllTasks(): Task[] {
+  return stmts.getAllTasks.all() as Task[];
+}
+
+export function updateTask(
+  id: string,
+  fields: Partial<Pick<Task, 'title' | 'status' | 'ended_at'>>
+): Task | undefined {
+  const keys = Object.keys(fields) as (keyof typeof fields)[];
+  if (keys.length === 0) return getTask(id);
+
+  const setClauses = keys.map((k) => `${k} = ?`).join(', ');
+  const values = keys.map((k) => fields[k]);
+  db.prepare(`UPDATE tasks SET ${setClauses} WHERE id = ?`).run(...values, id);
+  return stmts.getTask.get(id) as Task | undefined;
+}
+
+// ---------- Substep CRUD ----------
+
+export function createSubstep(
+  taskId: string,
+  text: string,
+  order?: number
+): SubStep {
+  const id = randomUUID();
+  const now = new Date().toISOString();
+
+  if (order === undefined) {
+    const row = stmts.maxSubstepOrder.get(taskId) as {
+      max_order: number | null;
+    };
+    order = row.max_order !== null ? row.max_order + 1000 : 1000;
+  }
+
+  stmts.insertSubstep.run(id, taskId, text, 0, null, order, now);
+  return mapSubstep(stmts.getSubstep.get(id) as Record<string, unknown>);
+}
+
+export function getSubsteps(taskId: string): SubStep[] {
+  const rows = stmts.getSubsteps.all(taskId) as Record<string, unknown>[];
+  return rows.map(mapSubstep);
+}
+
+export function updateSubstep(
+  id: string,
+  fields: Partial<Pick<SubStep, 'text' | 'completed' | 'completed_at' | 'order'>>
+): SubStep | undefined {
+  const keys = Object.keys(fields) as (keyof typeof fields)[];
+  if (keys.length === 0) {
+    const row = stmts.getSubstep.get(id) as Record<string, unknown> | undefined;
+    return row ? mapSubstep(row) : undefined;
+  }
+
+  const setClauses = keys
+    .map((k) => {
+      if (k === 'order') return '"order" = ?';
+      return `${k} = ?`;
+    })
+    .join(', ');
+
+  const values = keys.map((k) => {
+    const val = fields[k];
+    if (k === 'completed') return val ? 1 : 0;
+    return val as string | number | null;
+  });
+
+  db.prepare(`UPDATE substeps SET ${setClauses} WHERE id = ?`).run(
+    ...values,
+    id
+  );
+
+  const row = stmts.getSubstep.get(id) as Record<string, unknown> | undefined;
+  return row ? mapSubstep(row) : undefined;
+}
+
+export function reorderSubstep(id: string, newOrder: number): SubStep | undefined {
+  db.prepare('UPDATE substeps SET "order" = ? WHERE id = ?').run(newOrder, id);
+  const row = stmts.getSubstep.get(id) as Record<string, unknown> | undefined;
+  return row ? mapSubstep(row) : undefined;
+}
+
+export function deleteSubstep(id: string): void {
+  stmts.deleteSubstep.run(id);
+}
+
+// ---------- Log Entry CRUD ----------
+
+export function createLogEntry(
+  taskId: string,
+  sessionId: string,
+  transcript: string
+): LogEntry {
+  const id = randomUUID();
+  const now = new Date().toISOString();
+  stmts.insertLogEntry.run(id, taskId, sessionId, transcript, null, now);
+  return db.prepare('SELECT * FROM log_entries WHERE id = ?').get(id) as LogEntry;
+}
+
+export function updateLogEntry(
+  id: string,
+  fields: Partial<Pick<LogEntry, 'transcript' | 'cleaned_text'>>
+): LogEntry | undefined {
+  const keys = Object.keys(fields) as (keyof typeof fields)[];
+  if (keys.length === 0) {
+    return db.prepare('SELECT * FROM log_entries WHERE id = ?').get(id) as
+      | LogEntry
+      | undefined;
+  }
+
+  const setClauses = keys.map((k) => `${k} = ?`).join(', ');
+  const values = keys.map((k) => fields[k]);
+  db.prepare(`UPDATE log_entries SET ${setClauses} WHERE id = ?`).run(
+    ...values,
+    id
+  );
+  return db.prepare('SELECT * FROM log_entries WHERE id = ?').get(id) as
+    | LogEntry
+    | undefined;
+}
+
+export function getLogEntries(taskId: string): LogEntry[] {
+  return stmts.getLogEntries.all(taskId) as LogEntry[];
+}
+
+export function getLogEntriesBySession(sessionId: string): LogEntry[] {
+  return stmts.getLogEntriesBySession.all(sessionId) as LogEntry[];
+}
+
+// ---------- Session CRUD ----------
+
+export function createSession(taskId: string): Session {
+  const id = randomUUID();
+  const now = new Date().toISOString();
+  stmts.insertSession.run(id, taskId, now);
+  return stmts.getSession.get(id) as Session;
+}
+
+export function endSession(id: string): Session | undefined {
+  const now = new Date().toISOString();
+  db.prepare('UPDATE sessions SET ended_at = ? WHERE id = ?').run(now, id);
+  return stmts.getSession.get(id) as Session | undefined;
+}
+
+export function updateSession(
+  id: string,
+  fields: Partial<Pick<Session, 'ended_at' | 'summary'>>
+): Session | undefined {
+  const keys = Object.keys(fields) as (keyof typeof fields)[];
+  if (keys.length === 0) {
+    return stmts.getSession.get(id) as Session | undefined;
+  }
+
+  const setClauses = keys.map((k) => `${k} = ?`).join(', ');
+  const values = keys.map((k) => fields[k]);
+  db.prepare(`UPDATE sessions SET ${setClauses} WHERE id = ?`).run(
+    ...values,
+    id
+  );
+  return stmts.getSession.get(id) as Session | undefined;
+}
+
+export function getSessionsByTask(taskId: string): Session[] {
+  return stmts.getSessionsByTask.all(taskId) as Session[];
+}

@@ -15,13 +15,20 @@
   --color-border: #334155;
 }
 
-body {
+html, body {
   margin: 0;
   padding: 0;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
   background-color: var(--color-bg-primary);
   color: var(--color-text-primary);
   -webkit-font-smoothing: antialiased;
+}
+
+/* Overlay window needs transparent background for frosted glass effect */
+html.overlay-window,
+html.overlay-window body {
+  background: transparent !important;
+  overflow: hidden;
 }
 
 * {

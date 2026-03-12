@@ -1,1 +1,128 @@
-export {};
+import type { AppState, Task, SubStep, LogEntry, Session, OverlayMode } from '../shared/types';
+
+export const ipc = {
+  // ─── State ────────────────────────────────────────────────────────
+
+  getState(): Promise<AppState> {
+    return window.electronAPI.getState();
+  },
+
+  onStateUpdate(callback: (state: AppState) => void): () => void {
+    return window.electronAPI.onStateUpdate(callback);
+  },
+
+  setCurrentTask(taskId: string | null): Promise<void> {
+    return window.electronAPI.setCurrentTask(taskId);
+  },
+
+  setOverlayMode(mode: OverlayMode): Promise<void> {
+    return window.electronAPI.setOverlayMode(mode);
+  },
+
+  saveOverlayPosition(position: { x: number; y: number }): Promise<void> {
+    return window.electronAPI.saveOverlayPosition(position);
+  },
+
+  // ─── Tasks ────────────────────────────────────────────────────────
+
+  createTask(title: string): Promise<Task | null> {
+    return window.electronAPI.createTask(title);
+  },
+
+  updateTask(
+    taskId: string,
+    updates: { title?: string; status?: 'active' | 'completed'; ended_at?: string | null }
+  ): Promise<Task | null> {
+    return window.electronAPI.updateTask(taskId, updates);
+  },
+
+  getTasks(): Promise<Task[]> {
+    return window.electronAPI.getTasks();
+  },
+
+  // ─── Substeps ─────────────────────────────────────────────────────
+
+  createSubstep(taskId: string, text: string): Promise<SubStep | null> {
+    return window.electronAPI.createSubstep(taskId, text);
+  },
+
+  updateSubstep(
+    substepId: string,
+    updates: { text?: string; completed?: boolean; completed_at?: string | null }
+  ): Promise<SubStep | null> {
+    return window.electronAPI.updateSubstep(substepId, updates);
+  },
+
+  reorderSubstep(substepId: string, newOrder: number): Promise<void> {
+    return window.electronAPI.reorderSubstep(substepId, newOrder);
+  },
+
+  deleteSubstep(substepId: string): Promise<void> {
+    return window.electronAPI.deleteSubstep(substepId);
+  },
+
+  getSubsteps(taskId: string): Promise<SubStep[]> {
+    return window.electronAPI.getSubsteps(taskId);
+  },
+
+  // ─── Sessions ─────────────────────────────────────────────────────
+
+  startSession(taskId: string): Promise<Session | null> {
+    return window.electronAPI.startSession(taskId);
+  },
+
+  endSession(sessionId: string): Promise<Session | null> {
+    return window.electronAPI.endSession(sessionId);
+  },
+
+  getSessions(taskId: string): Promise<Session[]> {
+    return window.electronAPI.getSessions(taskId);
+  },
+
+  // ─── Audio ────────────────────────────────────────────────────────
+
+  submitAudio(audioBuffer: ArrayBuffer): Promise<{ transcript: string; logEntry: LogEntry | null }> {
+    return window.electronAPI.submitAudio(audioBuffer);
+  },
+
+  // ─── Log Entries ──────────────────────────────────────────────────
+
+  saveLogEntry(taskId: string, sessionId: string, transcript: string): Promise<LogEntry | null> {
+    return window.electronAPI.saveLogEntry(taskId, sessionId, transcript);
+  },
+
+  updateLogEntry(
+    entryId: string,
+    updates: { cleaned_text?: string; transcript?: string }
+  ): Promise<LogEntry | null> {
+    return window.electronAPI.updateLogEntry(entryId, updates);
+  },
+
+  getLogEntries(taskId: string): Promise<LogEntry[]> {
+    return window.electronAPI.getLogEntries(taskId);
+  },
+
+  // ─── Events ───────────────────────────────────────────────────────
+
+  onCompletionSuggestion(
+    callback: (data: { substepId: string; substepText: string }) => void
+  ): () => void {
+    return window.electronAPI.onCompletionSuggestion(callback);
+  },
+
+  onSubstepSuggestions(callback: (data: { suggestions: string[] }) => void): () => void {
+    return window.electronAPI.onSubstepSuggestions(callback);
+  },
+
+  onStopRecording(callback: () => void): () => void {
+    return window.electronAPI.onStopRecording(callback);
+  },
+
+  onDataChanged(callback: (data: { type: string; taskId: string }) => void): () => void {
+    return window.electronAPI.onDataChanged(callback);
+  },
+
+  setRecording(recording: boolean): Promise<void> {
+    return window.electronAPI.setRecording(recording);
+  },
+};

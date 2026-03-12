@@ -1,0 +1,63 @@
+import type { AppState, Task, SubStep, LogEntry, Session, OverlayMode } from './types';
+
+export interface ElectronAPI {
+  // State
+  getState(): Promise<AppState>;
+  onStateUpdate(callback: (state: AppState) => void): () => void;
+  setCurrentTask(taskId: string | null): Promise<void>;
+  setOverlayMode(mode: OverlayMode): Promise<void>;
+  saveOverlayPosition(position: { x: number; y: number }): Promise<void>;
+
+  // Tasks
+  createTask(title: string): Promise<Task | null>;
+  updateTask(
+    taskId: string,
+    updates: { title?: string; status?: 'active' | 'completed'; ended_at?: string | null }
+  ): Promise<Task | null>;
+  getTasks(): Promise<Task[]>;
+
+  // Substeps
+  createSubstep(taskId: string, text: string): Promise<SubStep | null>;
+  updateSubstep(
+    substepId: string,
+    updates: { text?: string; completed?: boolean; completed_at?: string | null }
+  ): Promise<SubStep | null>;
+  reorderSubstep(substepId: string, newOrder: number): Promise<void>;
+  deleteSubstep(substepId: string): Promise<void>;
+  getSubsteps(taskId: string): Promise<SubStep[]>;
+
+  // Sessions
+  startSession(taskId: string): Promise<Session | null>;
+  endSession(sessionId: string): Promise<Session | null>;
+  getSessions(taskId: string): Promise<Session[]>;
+
+  // Audio
+  submitAudio(audioBuffer: ArrayBuffer): Promise<{ transcript: string; logEntry: LogEntry | null }>;
+
+  // Log Entries
+  saveLogEntry(taskId: string, sessionId: string, transcript: string): Promise<LogEntry | null>;
+  updateLogEntry(
+    entryId: string,
+    updates: { cleaned_text?: string; transcript?: string }
+  ): Promise<LogEntry | null>;
+  getLogEntries(taskId: string): Promise<LogEntry[]>;
+
+  // Events (main -> renderer)
+  onCompletionSuggestion(
+    callback: (data: { substepId: string; substepText: string }) => void
+  ): () => void;
+  onSubstepSuggestions(callback: (data: { suggestions: string[] }) => void): () => void;
+  onStopRecording(callback: () => void): () => void;
+  onDataChanged(callback: (data: { type: string; taskId: string }) => void): () => void;
+
+  // Recording state
+  setRecording(recording: boolean): Promise<void>;
+}
+
+declare global {
+  interface Window {
+    electronAPI: ElectronAPI;
+  }
+}
+
+export {};

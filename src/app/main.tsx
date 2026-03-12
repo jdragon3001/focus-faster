@@ -1,6 +1,8 @@
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
+import { initStore } from '../lib/store';
 import '../styles.css';
 
-const root = createRoot(document.getElementById('root')!);
-root.render(<App />);
+initStore().then(() => {
+  createRoot(document.getElementById('root')!).render(<App />);
+});

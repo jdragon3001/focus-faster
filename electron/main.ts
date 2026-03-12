@@ -1,14 +1,13 @@
-import { app, BrowserWindow, globalShortcut, Tray, Menu, nativeImage, ipcMain } from 'electron';
+import { app, BrowserWindow, globalShortcut, Tray, Menu, nativeImage, screen } from 'electron';
 import path from 'node:path';
 import started from 'electron-squirrel-startup';
 import { config } from 'dotenv';
+import { initDatabase, closeDatabase, endSession, updateTask, getAllTasks } from './db';
+import { initState, getState, updateState } from './state';
+import { registerIpcHandlers } from './ipc-handlers';
 
 // Load environment variables from .env
 config();
-
-// Verify better-sqlite3 can be imported in the main process
-import Database from 'better-sqlite3';
-console.log('[main] better-sqlite3 loaded successfully:', typeof Database);
 
 // Handle creating/removing shortcuts on Windows when installing/uninstalling.
 if (started) {
@@ -18,6 +17,7 @@ if (started) {
 let overlayWindow: BrowserWindow | null = null;
 let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
+let trayRebuildInterval: ReturnType<typeof setInterval> | null = null;
 
 const preloadPath = path.join(__dirname, 'preload.js');
 
@@ -49,8 +49,11 @@ function createOverlayWindow(): BrowserWindow {
   }
 
   win.on('blur', () => {
-    // Hide overlay when it loses focus (acts like Esc)
+    // Don't hide if recording or transcribing
+    const state = getState();
+    if (state.isRecording || state.isTranscribing) return;
     win.hide();
+    updateState({ overlayMode: 'hidden' });
   });
 
   return win;
@@ -77,11 +80,16 @@ function createMainWindow(): BrowserWindow {
     win.loadFile(path.join(__dirname, `../renderer/${APP_WINDOW_VITE_NAME}/index.html`));
   }
 
+  // Hide on close instead of quitting (menu bar app behavior)
+  win.on('close', (e) => {
+    e.preventDefault();
+    win.hide();
+  });
+
   return win;
 }
 
-function createTrayIcon(): nativeImage {
-  // Create a 32x32 tray icon (renders as 16x16pt on Retina) using a data URL with an SVG circle
+function createTrayIcon(): Electron.NativeImage {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
     <circle cx="16" cy="16" r="8" fill="black"/>
   </svg>`;
@@ -91,30 +99,69 @@ function createTrayIcon(): nativeImage {
   return icon;
 }
 
-function createTray(): Tray {
-  const icon = createTrayIcon();
-  const newTray = new Tray(icon);
-  newTray.setToolTip('Focus — No active task');
+function rebuildTrayMenu(): void {
+  if (!tray) return;
 
-  // Left-click opens main window
-  newTray.on('click', () => {
-    showMainWindow();
-  });
+  const state = getState();
+  const currentTask = state.currentTaskId
+    ? state.tasks.find(t => t.id === state.currentTaskId)
+    : null;
+  const hasActiveSession = state.activeSession !== null;
 
-  // Right-click shows context menu
   const contextMenu = Menu.buildFromTemplate([
-    { label: 'No active task', enabled: false },
+    {
+      label: currentTask ? currentTask.title : 'No active task',
+      enabled: false,
+    },
     { type: 'separator' },
     { label: 'Open Log', accelerator: 'CmdOrCtrl+Shift+L', click: () => showMainWindow() },
     { label: 'New Task', accelerator: 'CmdOrCtrl+Shift+Alt+Space', click: () => showOverlay('new-task') },
     { label: 'Log Update', accelerator: 'CmdOrCtrl+Shift+Space', click: () => showOverlay('task') },
     { type: 'separator' },
-    { label: 'End Session', enabled: false },
-    { label: 'Mark Task Complete', enabled: false },
+    {
+      label: 'End Session',
+      enabled: hasActiveSession,
+      click: () => {
+        if (state.activeSession) {
+          endSession(state.activeSession.id);
+          updateState({ activeSession: null });
+        }
+      },
+    },
+    {
+      label: 'Mark Task Complete',
+      enabled: currentTask !== null,
+      click: () => {
+        if (currentTask) {
+          if (state.activeSession) {
+            endSession(state.activeSession.id);
+          }
+          updateTask(currentTask.id, { status: 'completed', ended_at: new Date().toISOString() });
+          updateState({
+            activeSession: null,
+            currentTaskId: null,
+            tasks: getAllTasks(),
+          });
+        }
+      },
+    },
     { type: 'separator' },
     { label: 'Quit Focus', click: () => app.quit() },
   ]);
-  newTray.setContextMenu(contextMenu);
+
+  tray.setContextMenu(contextMenu);
+
+  // Update tooltip
+  tray.setToolTip(currentTask ? `Focus — ${currentTask.title}` : 'Focus — No active task');
+}
+
+function createTray(): Tray {
+  const icon = createTrayIcon();
+  const newTray = new Tray(icon);
+
+  newTray.on('click', () => {
+    showMainWindow();
+  });
 
   return newTray;
 }
@@ -124,15 +171,41 @@ function showOverlay(mode: 'task' | 'new-task' = 'task') {
 
   console.log(`[main] Showing overlay in ${mode} mode`);
 
-  if (overlayWindow.isVisible()) {
-    overlayWindow.hide();
+  const state = getState();
+
+  // If overlay is visible and recording, treat shortcut as "stop recording"
+  if (overlayWindow.isVisible() && state.isRecording) {
+    overlayWindow.webContents.send('stop-recording');
     return;
   }
 
-  // Position at default (24px from top-left) if not previously set
-  const bounds = overlayWindow.getBounds();
-  if (bounds.x === 0 && bounds.y === 0) {
+  // Update overlay mode in state so renderer knows which mode to display
+  updateState({ overlayMode: mode });
+
+  if (overlayWindow.isVisible()) {
+    overlayWindow.hide();
+    updateState({ overlayMode: 'hidden' });
+    return;
+  }
+
+  // Apply saved overlay position from state (re-read after updateState above)
+  const currentState = getState();
+  const pos = currentState.overlayPosition;
+
+  // Check if saved position is on-screen
+  const displays = screen.getAllDisplays();
+  const isOnScreen = displays.some(display => {
+    const bounds = display.bounds;
+    return pos.x >= bounds.x && pos.x < bounds.x + bounds.width &&
+           pos.y >= bounds.y && pos.y < bounds.y + bounds.height;
+  });
+
+  if (isOnScreen) {
+    overlayWindow.setPosition(pos.x, pos.y);
+  } else {
+    // Reset to default on primary display
     overlayWindow.setPosition(24, 24);
+    updateState({ overlayPosition: { x: 24, y: 24 } });
   }
 
   overlayWindow.show();
@@ -141,8 +214,6 @@ function showOverlay(mode: 'task' | 'new-task' = 'task') {
 
 function showMainWindow() {
   if (!mainWindow) return;
-
-  console.log('[main] Showing main window');
 
   if (mainWindow.isVisible()) {
     mainWindow.focus();
@@ -153,49 +224,40 @@ function showMainWindow() {
 }
 
 function registerGlobalShortcuts() {
-  // Cmd+Shift+Space — toggle overlay (task mode)
   globalShortcut.register('CommandOrControl+Shift+Space', () => {
-    console.log('[shortcut] Cmd+Shift+Space pressed — toggle overlay');
     showOverlay('task');
   });
 
-  // Cmd+Shift+Alt+Space — show overlay in new-task mode
   globalShortcut.register('CommandOrControl+Shift+Alt+Space', () => {
-    console.log('[shortcut] Cmd+Shift+Alt+Space pressed — new task mode');
     showOverlay('new-task');
   });
 
-  // Cmd+Shift+L — show/focus main window
   globalShortcut.register('CommandOrControl+Shift+L', () => {
-    console.log('[shortcut] Cmd+Shift+L pressed — show main window');
     showMainWindow();
   });
 }
 
-// IPC handlers
-ipcMain.handle('get-state', () => {
-  return {
-    currentTaskId: null,
-    activeSession: null,
-    tasks: [],
-    overlayMode: 'hidden',
-    overlayPosition: { x: 24, y: 24 },
-    isRecording: false,
-    isTranscribing: false,
-  };
-});
-
 // App lifecycle
 app.on('ready', () => {
+  // Initialize core systems
+  initDatabase();
+  initState();
+  registerIpcHandlers();
+
+  // Create windows and tray
   overlayWindow = createOverlayWindow();
   mainWindow = createMainWindow();
   tray = createTray();
+
+  // Build initial tray menu and start periodic rebuild
+  rebuildTrayMenu();
+  trayRebuildInterval = setInterval(rebuildTrayMenu, 2000);
+
   registerGlobalShortcuts();
 
   console.log('[main] Focus app ready');
 });
 
-// Don't quit when all windows are closed — this is a menu bar app
 app.on('window-all-closed', () => {
   // Do nothing on macOS; the app lives in the tray
 });
@@ -205,5 +267,10 @@ app.on('activate', () => {
 });
 
 app.on('will-quit', () => {
+  if (trayRebuildInterval) {
+    clearInterval(trayRebuildInterval);
+    trayRebuildInterval = null;
+  }
   globalShortcut.unregisterAll();
+  closeDatabase();
 });
