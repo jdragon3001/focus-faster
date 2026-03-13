@@ -29,8 +29,9 @@ function createOverlayWindow(): BrowserWindow {
   overlayReady = false;
 
   const win = new BrowserWindow({
-    width: 420,
-    height: 350,
+    width: 400,
+    height: 200,
+    useContentSize: true,
     frame: false,
     transparent: true,
     alwaysOnTop: true,
@@ -322,6 +323,22 @@ app.on('ready', () => {
   // Show overlay from renderer (e.g., EmptyState "Create a Task" button)
   ipcMain.handle('show-overlay', (_event: Electron.IpcMainInvokeEvent, mode: string) => {
     showOverlay(mode as 'task' | 'new-task');
+  });
+
+  // Resize overlay to fit content
+  ipcMain.handle('resize-overlay', (_event: Electron.IpcMainInvokeEvent, height: number) => {
+    if (overlayWindow && !overlayWindow.isDestroyed()) {
+      overlayWindow.setContentSize(400, Math.max(height, 60));
+    }
+  });
+
+  // Debug log relay from overlay renderer
+  ipcMain.on('debug-log', (_event: Electron.IpcMainEvent, message: string, data?: Record<string, unknown>) => {
+    if (data) {
+      console.log(`[overlay] ${message}`, data);
+    } else {
+      console.log(`[overlay] ${message}`);
+    }
   });
 
   registerGlobalShortcuts();

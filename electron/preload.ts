@@ -143,4 +143,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   setRecording: (recording: boolean): Promise<void> =>
     ipcRenderer.invoke('set-recording', recording),
+
+  resizeOverlay: (height: number): Promise<void> =>
+    ipcRenderer.invoke('resize-overlay', height),
+
+  debugLog: (message: string, data?: Record<string, unknown>): void => {
+    ipcRenderer.send('debug-log', message, data);
+  },
+
 });

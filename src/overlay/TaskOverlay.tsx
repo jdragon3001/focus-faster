@@ -5,7 +5,7 @@ import { startRecording, stopRecording } from '../lib/audio';
 
 import type { SubStep, LogEntry, Task } from '../shared/types';
 
-type RecordingState = 'idle' | 'recording' | 'transcribing' | 'done';
+type ViewState = 'idle' | 'recording' | 'transcribing' | 'done';
 
 export function TaskOverlay() {
   const currentTaskId = useStore((s) => s.currentTaskId);
@@ -16,7 +16,7 @@ export function TaskOverlay() {
   const [substeps, setSubsteps] = useState<SubStep[]>([]);
   const [logEntries, setLogEntries] = useState<LogEntry[]>([]);
   const [expanded, setExpanded] = useState(false);
-  const [recordingState, setRecordingState] = useState<RecordingState>('idle');
+  const [viewState, setViewState] = useState<ViewState>('idle');
   const [doneText, setDoneText] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [elapsed, setElapsed] = useState('');
@@ -38,7 +38,6 @@ export function TaskOverlay() {
   // Fetch substeps and log entries when task changes
   useEffect(() => {
     if (!currentTaskId) return;
-
     ipc.getSubsteps(currentTaskId).then(setSubsteps);
     ipc.getLogEntries(currentTaskId).then(setLogEntries);
   }, [currentTaskId]);
@@ -75,13 +74,11 @@ export function TaskOverlay() {
     if (!currentTaskId) return;
     setError(null);
     try {
-      // Ensure there's an active session
       if (!activeSession) {
         await ipc.startSession(currentTaskId);
       }
-
       await startRecording();
-      setRecordingState('recording');
+      setViewState('recording');
       await ipc.setRecording(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to start recording');
@@ -90,10 +87,8 @@ export function TaskOverlay() {
 
   const handleCancelRecording = useCallback(async () => {
     await ipc.setRecording(false);
-    try {
-      await stopRecording();
-    } catch { /* ignore */ }
-    setRecordingState('idle');
+    try { await stopRecording(); } catch { /* ignore */ }
+    setViewState('idle');
     ipc.setOverlayMode('hidden');
   }, []);
 
@@ -102,74 +97,65 @@ export function TaskOverlay() {
     await ipc.setRecording(false);
     try {
       const buffer = await stopRecording();
-      setRecordingState('transcribing');
+      setViewState('transcribing');
 
       const result = await ipc.submitAudio(buffer);
       const displayText = result.logEntry?.cleaned_text || result.transcript;
 
       setDoneText(displayText);
-      setRecordingState('done');
+      setViewState('done');
 
-      // Refresh log entries
       if (currentTaskId) {
         ipc.getLogEntries(currentTaskId).then(setLogEntries);
         ipc.getSubsteps(currentTaskId).then(setSubsteps);
       }
 
       doneTimerRef.current = setTimeout(() => {
-        setRecordingState('idle');
+        setViewState('idle');
         setDoneText('');
         ipc.setOverlayMode('hidden');
       }, 1500);
     } catch (err) {
-      setRecordingState('idle');
+      setViewState('idle');
       setError(err instanceof Error ? err.message : 'Recording failed');
     }
   }, [currentTaskId]);
 
-  // Cleanup done timer
   useEffect(() => {
-    return () => {
-      if (doneTimerRef.current) clearTimeout(doneTimerRef.current);
-    };
+    return () => { if (doneTimerRef.current) clearTimeout(doneTimerRef.current); };
   }, []);
 
-  // Listen for stop-recording event from main process (global shortcut toggle)
+  // Listen for stop-recording from main process
   useEffect(() => {
     const unsub = ipc.onStopRecording(() => {
-      if (recordingState === 'recording') {
-        handleStopRecording();
-      }
+      if (viewState === 'recording') handleStopRecording();
     });
     return unsub;
-  }, [recordingState, handleStopRecording]);
+  }, [viewState, handleStopRecording]);
 
-  // Auto-start recording when overlay opens via Option+Space
+  // Auto-start recording when overlay opens
   useEffect(() => {
     const unsub = ipc.onAutoRecord(() => {
-      if (currentTaskId && recordingState === 'idle') {
-        setRecordingState('recording');
+      if (currentTaskId && viewState === 'idle') {
+        setViewState('recording');
         handleStartRecording();
       }
     });
     return unsub;
-  }, [currentTaskId, recordingState, handleStartRecording]);
+  }, [currentTaskId, viewState, handleStartRecording]);
 
-  // Listen for data-changed events to refresh substeps and log entries
+  // Listen for data-changed events
   useEffect(() => {
     if (!currentTaskId) return;
     const unsub = ipc.onDataChanged((data) => {
       if (data.taskId !== currentTaskId) return;
-      if (data.type === 'substeps') {
-        ipc.getSubsteps(currentTaskId).then(setSubsteps);
-      } else if (data.type === 'log-entries') {
-        ipc.getLogEntries(currentTaskId).then(setLogEntries);
-      }
+      if (data.type === 'substeps') ipc.getSubsteps(currentTaskId).then(setSubsteps);
+      else if (data.type === 'log-entries') ipc.getLogEntries(currentTaskId).then(setLogEntries);
     });
     return unsub;
   }, [currentTaskId]);
 
-  // No current task — empty state
+  // ─── No task: empty state ──────────────────────────────────────────
   if (!currentTaskId || !task) {
     return (
       <div className="flex flex-col items-center justify-center py-6 px-6 text-center gap-3">
@@ -190,7 +176,8 @@ export function TaskOverlay() {
     );
   }
 
-  // Format start time
+  // ─── Single card ───────────────────────────────────────────────────
+
   const startTime = activeSession?.started_at
     ? new Date(activeSession.started_at).toLocaleTimeString('en-US', {
         hour: 'numeric',
@@ -199,41 +186,40 @@ export function TaskOverlay() {
       }).toLowerCase()
     : '';
 
-  // Substep display logic
   const completedSteps = substeps.filter((s) => s.completed);
   const incompleteSteps = substeps.filter((s) => !s.completed);
   const hasMoreSteps = !expanded && (incompleteSteps.length > 3 || completedSteps.length > 0);
   const showExpanded = expanded && (completedSteps.length > 0 || incompleteSteps.length > 3);
 
-  // Last log entry
   const lastLog = logEntries.length > 0 ? logEntries[logEntries.length - 1] : null;
   const lastLogText = lastLog?.cleaned_text || lastLog?.transcript || null;
 
   return (
-    <div className="flex flex-col gap-0">
-      {/* Task header */}
-      <div className="px-4 pt-3.5 pb-1.5">
+    <div className="flex flex-col">
+      {/* ─── Task header (always visible) ─── */}
+      <div className="px-4 pt-3.5 pb-2">
         <div className="flex items-center gap-2">
           <span className="w-1.5 h-1.5 rounded-full" style={{ background: '#6ee7b7' }} />
           <span className="text-[13px] font-medium" style={{ color: '#f0f0f0' }}>
             {task.title}
           </span>
         </div>
-        {(startTime || elapsed) && recordingState === 'idle' && (
+        {viewState === 'idle' && (startTime || elapsed) && (
           <p className="text-[11px] mt-0.5 ml-3.5" style={{ color: '#666' }}>
             {startTime}{startTime && elapsed ? ' \u00B7 ' : ''}{elapsed}
           </p>
         )}
       </div>
 
-      {/* Recording state */}
-      {recordingState === 'recording' && (
-        <div className="px-4 py-4">
-          <div className="flex items-center justify-center gap-2">
+      {/* ─── Body: swaps based on state ─── */}
+
+      {viewState === 'recording' && (
+        <div className="px-4 pb-3.5">
+          <div className="flex items-center justify-center gap-2 py-2">
             <span className="w-2 h-2 rounded-full animate-pulse" style={{ background: '#f87171' }} />
             <span className="text-[11px]" style={{ color: '#999' }}>Listening...</span>
           </div>
-          <div className="flex justify-center gap-2 mt-3">
+          <div className="flex justify-center gap-2 mt-1">
             <button
               onClick={handleCancelRecording}
               className="px-4 py-1.5 rounded-lg text-[12px] transition-opacity hover:opacity-80 cursor-pointer"
@@ -246,32 +232,29 @@ export function TaskOverlay() {
               className="px-4 py-1.5 rounded-lg text-[12px] font-medium transition-opacity hover:opacity-80 cursor-pointer"
               style={{ background: 'rgba(248, 113, 113, 0.08)', color: '#f87171', border: 'none' }}
             >
-              Stop
+              Done
             </button>
           </div>
         </div>
       )}
 
-      {/* Transcribing state */}
-      {recordingState === 'transcribing' && (
-        <div className="px-4 py-5 flex flex-col items-center gap-2">
+      {viewState === 'transcribing' && (
+        <div className="px-4 pb-4 flex flex-col items-center gap-2 py-2">
           <div className="w-4 h-4 rounded-full border-2 border-t-transparent animate-spin"
             style={{ borderColor: '#888', borderTopColor: 'transparent' }} />
           <p className="text-[11px]" style={{ color: '#888' }}>Processing...</p>
         </div>
       )}
 
-      {/* Done state — flash transcript */}
-      {recordingState === 'done' && (
-        <div className="px-4 py-3">
+      {viewState === 'done' && (
+        <div className="px-4 pb-3.5 py-1">
           <p className="text-[12px] leading-relaxed" style={{ color: '#6ee7b7' }}>
             {doneText}
           </p>
         </div>
       )}
 
-      {/* Default idle state — substeps, last log, mic button */}
-      {recordingState === 'idle' && (
+      {viewState === 'idle' && (
         <>
           {/* Substeps */}
           {substeps.length > 0 && (
@@ -329,7 +312,7 @@ export function TaskOverlay() {
             </div>
           )}
 
-          {/* Mic button */}
+          {/* Record button */}
           <div className="px-4 pt-1 pb-3.5">
             <div className="flex justify-center">
               <button

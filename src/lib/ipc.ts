@@ -137,4 +137,13 @@ export const ipc = {
   setRecording(recording: boolean): Promise<void> {
     return window.electronAPI.setRecording(recording);
   },
+
+  resizeOverlay(height: number): Promise<void> {
+    return window.electronAPI.resizeOverlay(height);
+  },
+
+  debugLog(message: string, data?: Record<string, unknown>): void {
+    window.electronAPI.debugLog(message, data);
+  },
+
 };

@@ -80,7 +80,7 @@ export function TaskRail({ selectedTaskId, onSelectTask }: TaskRailProps) {
 
   return (
     <div
-      className="w-60 flex-shrink-0 bg-slate-950 border-r border-white/5 flex flex-col select-none overflow-y-auto"
+      className="flex-1 flex flex-col select-none overflow-y-auto"
     >
       {/* Title bar drag area */}
       <div

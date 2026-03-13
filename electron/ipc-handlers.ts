@@ -52,6 +52,7 @@ export function registerIpcHandlers(): void {
     updateState({ isRecording: recording });
   });
 
+
   // ─── Tasks ────────────────────────────────────────────────────────
 
   ipcMain.handle('create-task', (_event, title: string) => {
@@ -288,29 +289,28 @@ export function registerIpcHandlers(): void {
         return { error: 'No speech detected. Please describe your task and try again.' };
       }
 
-      // Parse with Claude to extract title + substeps
+      // Parse with Claude — extract title + any substeps the user actually mentioned
       const parsed = await parseNewTaskTranscript(transcription.text);
 
       if (!parsed) {
-        // Fallback: use raw transcript as title
         const task = db.createTask(transcription.text.slice(0, 80));
         const session = db.createSession(task.id);
         updateState({ tasks: db.getAllTasks(), currentTaskId: task.id, activeSession: session });
-        return { task, transcript: transcription.text };
+        return { task, substeps: [], transcript: transcription.text };
       }
 
-      // Create the task
       const task = db.createTask(parsed.title);
       const session = db.createSession(task.id);
 
-      // Create substeps
+      // Create any substeps the user explicitly mentioned
       for (const stepText of parsed.substeps) {
         db.createSubstep(task.id, stepText);
       }
+      if (parsed.substeps.length > 0) {
+        broadcastDataChanged('substeps', task.id);
+      }
 
       updateState({ tasks: db.getAllTasks(), currentTaskId: task.id, activeSession: session });
-      broadcastDataChanged('substeps', task.id);
-
       return { task, substeps: parsed.substeps, transcript: transcription.text };
     } catch (error) {
       console.error('[new-task] Failed:', error);

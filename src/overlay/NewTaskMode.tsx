@@ -53,7 +53,6 @@ export function NewTaskMode() {
     try {
       await startRecording();
       await ipc.setRecording(true);
-      setState('recording');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Mic access failed');
       setState('error');
@@ -78,8 +77,6 @@ export function NewTaskMode() {
         setTaskTitle(result.task.title ?? '');
         setSubsteps(result.substeps ?? []);
         setState('done');
-
-        // Switch to task view after brief flash
         setTimeout(() => {
           ipc.setOverlayMode('task');
         }, 2500);

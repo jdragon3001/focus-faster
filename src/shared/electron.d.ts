@@ -57,6 +57,13 @@ export interface ElectronAPI {
 
   // Recording state
   setRecording(recording: boolean): Promise<void>;
+
+  // Overlay resize
+  resizeOverlay(height: number): Promise<void>;
+
+  // Debug
+  debugLog(message: string, data?: Record<string, unknown>): void;
+
 }
 
 declare global {

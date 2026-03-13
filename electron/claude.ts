@@ -105,8 +105,14 @@ export async function parseNewTaskTranscript(rawTranscript: string): Promise<Par
       system: `You are parsing a voice transcript where someone describes a new task they're about to work on.
 
 Extract:
-1. "title": A concise task title (2-6 words). This should capture the essence of what they're doing.
-2. "substeps": An array of specific sub-steps or sub-tasks mentioned or implied. Each should be brief and actionable (under 10 words). If they didn't mention any clear sub-steps, infer 2-3 logical ones from context. Maximum 5 substeps.
+1. "title": A concise task title (2-6 words) capturing what they're doing.
+2. "substeps": An array of sub-steps or milestones the user EXPLICITLY mentioned. Each should be brief and actionable (under 10 words). Maximum 5 substeps.
+
+CRITICAL: Only include sub-steps the user actually described. If they just said what they're working on with no breakdown, return an empty array. Do NOT invent, infer, or suggest sub-steps they didn't mention.
+
+Examples:
+- "I'm doing homework for F420" → title: "Complete F420 homework", substeps: []
+- "I'm doing homework for F420, I need to finish the reading, write the essay, and submit it" → title: "Complete F420 homework", substeps: ["Finish the reading", "Write the essay", "Submit assignment"]
 
 Return ONLY valid JSON. No markdown, no code fences, no commentary.`,
       messages: [{
@@ -120,7 +126,7 @@ Return ONLY valid JSON. No markdown, no code fences, no commentary.`,
 
     return {
       title: typeof parsed.title === 'string' ? parsed.title : rawTranscript.slice(0, 50),
-      substeps: Array.isArray(parsed.substeps) ? parsed.substeps.filter(s => typeof s === 'string') : [],
+      substeps: Array.isArray(parsed.substeps) ? parsed.substeps.filter(s => typeof s === 'string').slice(0, 5) : [],
     };
   } catch (error) {
     console.error('[claude] parseNewTaskTranscript failed:', error);

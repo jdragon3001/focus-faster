@@ -38,10 +38,12 @@ export function App() {
 
   return (
     <div className="h-screen flex bg-slate-900 text-slate-100 overflow-hidden">
-      <TaskRail
-        selectedTaskId={selectedTaskId}
-        onSelectTask={setSelectedTaskId}
-      />
+      <div className="w-60 flex-shrink-0 flex flex-col bg-slate-950 border-r border-white/5">
+        <TaskRail
+          selectedTaskId={selectedTaskId}
+          onSelectTask={setSelectedTaskId}
+        />
+      </div>
       {hasTasks && selectedTaskId ? (
         <TaskDetail key={selectedTaskId} taskId={selectedTaskId} />
       ) : (
