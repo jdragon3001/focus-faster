@@ -8,80 +8,133 @@ import { NewTaskMode } from './NewTaskMode';
 const R = 14;
 
 /**
- * Draw a rounded-rect card shape with a wavy right edge onto a canvas.
- * The wave responds to audio level and phase.
+ * Draw the card shape onto the canvas.
+ * When silent: perfect rounded rect.
+ * When speaking: all four edges pulsate outward from center, fading near corners.
+ * The displacement is driven by audio level — no voice = no movement.
  */
 function drawCardShape(
   ctx: CanvasRenderingContext2D,
   w: number,
   h: number,
-  phase: number,
-  amp: number,
+  level: number,
+  time: number,
   dpr: number,
+  // Ring buffer of recent audio peaks for organic movement
+  peakHistory: Float32Array,
+  peakIndex: number,
 ) {
   ctx.clearRect(0, 0, w * dpr, h * dpr);
-  ctx.save();
-  ctx.scale(dpr, dpr);
 
-  // Build the card path: rounded left corners, wavy right edge
-  ctx.beginPath();
-
-  // Top-left corner
-  ctx.moveTo(R, 0);
-  // Top edge to right
-  ctx.lineTo(w, 0);
-
-  // Right edge: wavy when amp > 0
-  if (amp > 0.5) {
-    const step = 2;
-    const points: { x: number; y: number }[] = [];
-
-    for (let y = 0; y <= h; y += step) {
-      const edgeDist = Math.min(y, h - y);
-      const t = Math.min(1, edgeDist / 28);
-      const fade = t * t * (3 - 2 * t);
-
-      const wave =
-        Math.sin(y * 0.05 + phase) * 0.5 +
-        Math.sin(y * 0.03 + phase * 0.7 + 1.3) * 0.35 +
-        Math.sin(y * 0.07 + phase * 1.3 + 2.6) * 0.15;
-
-      points.push({ x: w + wave * amp * fade, y });
-    }
-
-    // Smooth curve through points
-    for (let i = 0; i < points.length; i++) {
-      const p = points[i];
-      if (i === 0) {
-        ctx.lineTo(p.x, p.y);
-      } else {
-        const prev = points[i - 1];
-        const mx = (prev.x + p.x) / 2;
-        const my = (prev.y + p.y) / 2;
-        ctx.quadraticCurveTo(prev.x, prev.y, mx, my);
-      }
-    }
-    const last = points[points.length - 1];
-    ctx.lineTo(last.x, last.y);
-  } else {
-    // Straight right edge with rounded corners
+  // No audio → perfect rounded rect, skip all wave math
+  if (level < 0.002) {
+    ctx.save();
+    ctx.scale(dpr, dpr);
+    ctx.beginPath();
+    ctx.moveTo(R, 0);
+    ctx.lineTo(w - R, 0);
     ctx.quadraticCurveTo(w, 0, w, R);
     ctx.lineTo(w, h - R);
     ctx.quadraticCurveTo(w, h, w - R, h);
+    ctx.lineTo(R, h);
+    ctx.quadraticCurveTo(0, h, 0, h - R);
+    ctx.lineTo(0, R);
+    ctx.quadraticCurveTo(0, 0, R, 0);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(10, 10, 12, 0.82)';
+    ctx.fill();
+    ctx.restore();
+    return;
   }
 
-  // Bottom edge to left
+  ctx.save();
+  ctx.scale(dpr, dpr);
+
+  const cx = w / 2;
+  const cy = h / 2;
+
+  // Use multiple peak history samples for organic, non-periodic displacement
+  const peakAt = (offset: number) => {
+    const idx = ((peakIndex - offset) % peakHistory.length + peakHistory.length) % peakHistory.length;
+    return peakHistory[idx];
+  };
+
+  // Displacement function: audio-driven, position-dependent, non-repeating
+  const displace = (pos: number, edgeLen: number, seed: number): number => {
+    // Normalized position along edge [0, 1]
+    const t = pos / edgeLen;
+    // Fade to zero at corners (smooth hermite)
+    const cornerDist = Math.min(t, 1 - t) * 2; // 0 at ends, 1 at middle
+    const fade = cornerDist < 0.3
+      ? cornerDist / 0.3 * cornerDist / 0.3 // quadratic ease in
+      : 1;
+
+    // Mix of audio-reactive components with different "frequencies"
+    // Use peak history for organic, non-periodic feel
+    const p0 = peakAt(0);
+    const p1 = peakAt(3);
+    const p2 = peakAt(7);
+    const p3 = peakAt(12);
+
+    const wave =
+      Math.sin(t * 3.14 + time * 2.1 + seed) * p0 * 0.4 +
+      Math.sin(t * 5.7 + time * 1.3 + seed * 2.3) * p1 * 0.3 +
+      Math.sin(t * 8.2 + time * 3.7 + seed * 0.7) * p2 * 0.2 +
+      Math.sin(t * 2.1 + time * 0.8 + seed * 3.1) * p3 * 0.1;
+
+    // Scale: base pulse from current level + wave modulation
+    const baseDisplace = level * 6;
+    const waveDisplace = wave * 12;
+
+    return (baseDisplace + waveDisplace) * fade;
+  };
+
+  const step = 2;
+
+  ctx.beginPath();
+
+  // --- Top edge (displacement outward = negative Y) ---
+  ctx.moveTo(R, 0);
+  for (let x = R; x <= w - R; x += step) {
+    const d = displace(x - R, w - 2 * R, 0);
+    ctx.lineTo(x, -d);
+  }
+  ctx.lineTo(w - R, 0);
+
+  // Top-right corner
+  ctx.quadraticCurveTo(w, 0, w, R);
+
+  // --- Right edge (displacement outward = positive X) ---
+  for (let y = R; y <= h - R; y += step) {
+    const d = displace(y - R, h - 2 * R, 100);
+    ctx.lineTo(w + d, y);
+  }
+  ctx.lineTo(w, h - R);
+
+  // Bottom-right corner
+  ctx.quadraticCurveTo(w, h, w - R, h);
+
+  // --- Bottom edge (displacement outward = positive Y) ---
+  for (let x = w - R; x >= R; x -= step) {
+    const d = displace(x - R, w - 2 * R, 200);
+    ctx.lineTo(x, h + d);
+  }
   ctx.lineTo(R, h);
+
   // Bottom-left corner
   ctx.quadraticCurveTo(0, h, 0, h - R);
-  // Left edge
+
+  // --- Left edge (displacement outward = negative X) ---
+  for (let y = h - R; y >= R; y -= step) {
+    const d = displace(y - R, h - 2 * R, 300);
+    ctx.lineTo(-d, y);
+  }
   ctx.lineTo(0, R);
+
   // Top-left corner
   ctx.quadraticCurveTo(0, 0, R, 0);
 
   ctx.closePath();
-
-  // Fill with the dark semi-transparent card color
   ctx.fillStyle = 'rgba(10, 10, 12, 0.82)';
   ctx.fill();
 
@@ -94,10 +147,15 @@ export function Overlay() {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const phaseRef = useRef(0);
   const levelRef = useRef(0);
+  const timeRef = useRef(0);
   const rafRef = useRef(0);
   const frameCountRef = useRef(0);
+
+  // Ring buffer of recent audio peak values for organic displacement
+  const peakHistoryRef = useRef(new Float32Array(20));
+  const peakIndexRef = useRef(0);
+  const peakTickRef = useRef(0);
 
   // Auto-resize overlay window
   const syncSize = useCallback(() => {
@@ -115,7 +173,7 @@ export function Overlay() {
     return () => obs.disconnect();
   }, [overlayMode, syncSize]);
 
-  // Animation loop — draws card shape on canvas every frame
+  // Animation loop
   useEffect(() => {
     if (overlayMode === 'hidden') return;
 
@@ -139,37 +197,65 @@ export function Overlay() {
         return;
       }
 
-      // Resize canvas to match content
-      const cw = w * dpr;
-      const ch = h * dpr;
+      // Canvas needs padding for outward displacement
+      const pad = 30;
+      const cw = (w + pad * 2) * dpr;
+      const ch = (h + pad * 2) * dpr;
       if (canvas.width !== cw || canvas.height !== ch) {
         canvas.width = cw;
         canvas.height = ch;
-        canvas.style.width = `${w}px`;
-        canvas.style.height = `${h}px`;
+        canvas.style.width = `${w + pad * 2}px`;
+        canvas.style.height = `${h + pad * 2}px`;
+        canvas.style.left = `${-pad}px`;
+        canvas.style.top = `${-pad}px`;
       }
 
-      // Audio smoothing
+      // Audio level smoothing
       const raw = isRecording ? getAudioLevel() : 0;
-      const target = Math.min(raw * 6, 1);
-      const attack = target > levelRef.current ? 0.35 : 0.12;
+      const target = Math.min(raw * 8, 1);
+      const attack = target > levelRef.current ? 0.4 : 0.08;
       levelRef.current += (target - levelRef.current) * attack;
-      phaseRef.current += isRecording ? 0.07 : 0.005;
 
-      const level = levelRef.current;
-      const amp = (!isRecording && level < 0.003) ? 0 : 8 + level * 18;
+      // Only advance time when there's audio (no voice = frozen = still)
+      if (levelRef.current > 0.002) {
+        timeRef.current += 0.04 + levelRef.current * 0.15;
+      }
 
-      drawCardShape(ctx, w, h, phaseRef.current, amp, dpr);
+      // Record peak into ring buffer every ~3 frames for varied history
+      peakTickRef.current++;
+      if (peakTickRef.current % 3 === 0) {
+        peakIndexRef.current = (peakIndexRef.current + 1) % peakHistoryRef.current.length;
+        peakHistoryRef.current[peakIndexRef.current] = levelRef.current;
+      }
 
-      // Debug: log every 120 frames (~2 seconds)
+      // Translate context so card is drawn at (pad, pad)
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, cw, ch);
+      ctx.restore();
+
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, pad * dpr, pad * dpr);
+
+      drawCardShape(
+        ctx, w, h,
+        levelRef.current,
+        timeRef.current,
+        dpr,
+        peakHistoryRef.current,
+        peakIndexRef.current,
+      );
+
+      ctx.restore();
+
+      // Debug
       frameCountRef.current++;
       if (frameCountRef.current % 120 === 0) {
         ipc.debugLog('wave-frame', {
           isRecording,
           rawAudio: Number(raw.toFixed(4)),
-          smoothedLevel: Number(level.toFixed(4)),
-          amp: Number(amp.toFixed(1)),
-          phase: Number(phaseRef.current.toFixed(2)),
+          level: Number(levelRef.current.toFixed(4)),
+          time: Number(timeRef.current.toFixed(2)),
           size: `${w}x${h}`,
         });
       }
@@ -219,18 +305,16 @@ export function Overlay() {
         WebkitAppRegion: 'drag',
       } as React.CSSProperties}
     >
-      {/* Canvas draws the card background shape (with wavy right edge) */}
+      {/* Canvas draws the card background with pulsating edges */}
       <canvas
         ref={canvasRef}
         style={{
           position: 'absolute',
-          top: 0,
-          left: 0,
           pointerEvents: 'none',
         }}
       />
 
-      {/* Content sits on top of the canvas background */}
+      {/* Content on top */}
       <div
         ref={contentRef}
         style={{
