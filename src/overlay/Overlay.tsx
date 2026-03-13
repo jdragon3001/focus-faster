@@ -8,28 +8,68 @@ import { NewTaskMode } from './NewTaskMode';
 const R = 14;
 
 /**
- * Draw the card shape onto the canvas.
- * When silent: perfect rounded rect.
- * When speaking: all four edges pulsate outward from center, fading near corners.
- * The displacement is driven by audio level — no voice = no movement.
+ * Generate evenly-spaced points around the card perimeter including corner arcs.
+ * Each point has base position (x,y) and outward normal (nx,ny).
  */
+function perimeterPoints(w: number, h: number, step: number) {
+  const pts: { x: number; y: number; nx: number; ny: number; d: number }[] = [];
+  let d = 0;
+
+  const add = (x: number, y: number, nx: number, ny: number) => {
+    if (pts.length > 0) {
+      const p = pts[pts.length - 1];
+      d += Math.hypot(x - p.x, y - p.y);
+    }
+    pts.push({ x, y, nx, ny, d });
+  };
+
+  const arcSteps = Math.max(6, Math.ceil((Math.PI / 2 * R) / step));
+
+  // Top edge
+  for (let x = R; x <= w - R; x += step) add(x, 0, 0, -1);
+  // Top-right arc
+  for (let i = 0; i <= arcSteps; i++) {
+    const a = -Math.PI / 2 + (Math.PI / 2) * (i / arcSteps);
+    add(w - R + R * Math.cos(a), R + R * Math.sin(a), Math.cos(a), Math.sin(a));
+  }
+  // Right edge
+  for (let y = R + step; y <= h - R; y += step) add(w, y, 1, 0);
+  // Bottom-right arc
+  for (let i = 0; i <= arcSteps; i++) {
+    const a = (Math.PI / 2) * (i / arcSteps);
+    add(w - R + R * Math.cos(a), h - R + R * Math.sin(a), Math.cos(a), Math.sin(a));
+  }
+  // Bottom edge
+  for (let x = w - R - step; x >= R; x -= step) add(x, h, 0, 1);
+  // Bottom-left arc
+  for (let i = 0; i <= arcSteps; i++) {
+    const a = Math.PI / 2 + (Math.PI / 2) * (i / arcSteps);
+    add(R + R * Math.cos(a), h - R + R * Math.sin(a), Math.cos(a), Math.sin(a));
+  }
+  // Left edge
+  for (let y = h - R - step; y >= R; y -= step) add(0, y, -1, 0);
+  // Top-left arc
+  for (let i = 0; i <= arcSteps; i++) {
+    const a = Math.PI + (Math.PI / 2) * (i / arcSteps);
+    add(R + R * Math.cos(a), R + R * Math.sin(a), Math.cos(a), Math.sin(a));
+  }
+
+  return { pts, total: d };
+}
+
 function drawCardShape(
   ctx: CanvasRenderingContext2D,
   w: number,
   h: number,
-  level: number,
+  energy: number,
   time: number,
   dpr: number,
-  // Ring buffer of recent audio peaks for organic movement
-  peakHistory: Float32Array,
-  peakIndex: number,
 ) {
-  ctx.clearRect(0, 0, w * dpr, h * dpr);
+  ctx.save();
+  ctx.scale(dpr, dpr);
 
-  // No audio → perfect rounded rect, skip all wave math
-  if (level < 0.002) {
-    ctx.save();
-    ctx.scale(dpr, dpr);
+  // No energy → clean rounded rect
+  if (energy < 0.003) {
     ctx.beginPath();
     ctx.moveTo(R, 0);
     ctx.lineTo(w - R, 0);
@@ -47,97 +87,51 @@ function drawCardShape(
     return;
   }
 
-  ctx.save();
-  ctx.scale(dpr, dpr);
+  const { pts, total } = perimeterPoints(w, h, 4);
 
-  const cx = w / 2;
-  const cy = h / 2;
+  // Compute displaced positions — traveling sine waves, both inward and outward
+  const displaced: { x: number; y: number }[] = [];
+  for (const pt of pts) {
+    const t = pt.d / total; // 0–1 around perimeter
 
-  // Use multiple peak history samples for organic, non-periodic displacement
-  const peakAt = (offset: number) => {
-    const idx = ((peakIndex - offset) % peakHistory.length + peakHistory.length) % peakHistory.length;
-    return peakHistory[idx];
-  };
-
-  // Displacement function: audio-driven, position-dependent, non-repeating
-  const displace = (pos: number, edgeLen: number, seed: number): number => {
-    // Normalized position along edge [0, 1]
-    const t = pos / edgeLen;
-    // Fade to zero at corners (smooth hermite)
-    const cornerDist = Math.min(t, 1 - t) * 2; // 0 at ends, 1 at middle
-    const fade = cornerDist < 0.3
-      ? cornerDist / 0.3 * cornerDist / 0.3 // quadratic ease in
-      : 1;
-
-    // Mix of audio-reactive components with different "frequencies"
-    // Use peak history for organic, non-periodic feel
-    const p0 = peakAt(0);
-    const p1 = peakAt(3);
-    const p2 = peakAt(7);
-    const p3 = peakAt(12);
-
+    // Traveling waves: sin(position - time*speed) makes them visibly move
+    // Multiple waves at different speeds and directions for organic feel
     const wave =
-      Math.sin(t * 3.14 + time * 2.1 + seed) * p0 * 0.4 +
-      Math.sin(t * 5.7 + time * 1.3 + seed * 2.3) * p1 * 0.3 +
-      Math.sin(t * 8.2 + time * 3.7 + seed * 0.7) * p2 * 0.2 +
-      Math.sin(t * 2.1 + time * 0.8 + seed * 3.1) * p3 * 0.1;
+      Math.sin(t * Math.PI * 8  - time * 1.2)         * 0.40 +
+      Math.sin(t * Math.PI * 12 + time * 0.8 + 1.9)   * 0.30 +
+      Math.sin(t * Math.PI * 6  - time * 0.5 + 3.7)   * 0.20 +
+      Math.sin(t * Math.PI * 16 + time * 1.5 + 5.2)   * 0.10;
 
-    // Scale: base pulse from current level + wave modulation
-    const baseDisplace = level * 6;
-    const waveDisplace = wave * 12;
+    // Full bidirectional displacement — no bias, wave goes both in and out
+    const disp = wave * energy * 30;
 
-    return (baseDisplace + waveDisplace) * fade;
-  };
+    displaced.push({
+      x: pt.x + pt.nx * disp,
+      y: pt.y + pt.ny * disp,
+    });
+  }
 
-  const step = 2;
-
+  // Smooth closed curve through displaced points
   ctx.beginPath();
+  const n = displaced.length;
+  const last = displaced[n - 1];
+  const first = displaced[0];
+  const startX = (last.x + first.x) / 2;
+  const startY = (last.y + first.y) / 2;
+  ctx.moveTo(startX, startY);
 
-  // --- Top edge (displacement outward = negative Y) ---
-  ctx.moveTo(R, 0);
-  for (let x = R; x <= w - R; x += step) {
-    const d = displace(x - R, w - 2 * R, 0);
-    ctx.lineTo(x, -d);
+  for (let i = 0; i < n; i++) {
+    const curr = displaced[i];
+    const next = displaced[(i + 1) % n];
+    const mx = (curr.x + next.x) / 2;
+    const my = (curr.y + next.y) / 2;
+    ctx.quadraticCurveTo(curr.x, curr.y, mx, my);
   }
-  ctx.lineTo(w - R, 0);
-
-  // Top-right corner
-  ctx.quadraticCurveTo(w, 0, w, R);
-
-  // --- Right edge (displacement outward = positive X) ---
-  for (let y = R; y <= h - R; y += step) {
-    const d = displace(y - R, h - 2 * R, 100);
-    ctx.lineTo(w + d, y);
-  }
-  ctx.lineTo(w, h - R);
-
-  // Bottom-right corner
-  ctx.quadraticCurveTo(w, h, w - R, h);
-
-  // --- Bottom edge (displacement outward = positive Y) ---
-  for (let x = w - R; x >= R; x -= step) {
-    const d = displace(x - R, w - 2 * R, 200);
-    ctx.lineTo(x, h + d);
-  }
-  ctx.lineTo(R, h);
-
-  // Bottom-left corner
-  ctx.quadraticCurveTo(0, h, 0, h - R);
-
-  // --- Left edge (displacement outward = negative X) ---
-  for (let y = h - R; y >= R; y -= step) {
-    const d = displace(y - R, h - 2 * R, 300);
-    ctx.lineTo(-d, y);
-  }
-  ctx.lineTo(0, R);
-
-  // Top-left corner
-  ctx.quadraticCurveTo(0, 0, R, 0);
-
+  ctx.quadraticCurveTo(first.x, first.y, startX, startY);
   ctx.closePath();
+
   ctx.fillStyle = 'rgba(10, 10, 12, 0.82)';
   ctx.fill();
-
   ctx.restore();
 }
 
@@ -147,17 +141,12 @@ export function Overlay() {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const levelRef = useRef(0);
+  // "energy" decays very slowly — represents how much the border is alive
+  const energyRef = useRef(0);
   const timeRef = useRef(0);
   const rafRef = useRef(0);
   const frameCountRef = useRef(0);
 
-  // Ring buffer of recent audio peak values for organic displacement
-  const peakHistoryRef = useRef(new Float32Array(20));
-  const peakIndexRef = useRef(0);
-  const peakTickRef = useRef(0);
-
-  // Auto-resize overlay window
   const syncSize = useCallback(() => {
     if (wrapperRef.current) {
       const h = wrapperRef.current.offsetHeight;
@@ -173,7 +162,6 @@ export function Overlay() {
     return () => obs.disconnect();
   }, [overlayMode, syncSize]);
 
-  // Animation loop
   useEffect(() => {
     if (overlayMode === 'hidden') return;
 
@@ -186,8 +174,6 @@ export function Overlay() {
 
     const dpr = window.devicePixelRatio || 1;
 
-    ipc.debugLog('Canvas animation started', { isRecording, overlayMode, dpr });
-
     const animate = () => {
       const w = content.offsetWidth;
       const h = content.offsetHeight;
@@ -197,8 +183,8 @@ export function Overlay() {
         return;
       }
 
-      // Canvas needs padding for outward displacement
-      const pad = 30;
+      // Generous padding so outward ripples have room
+      const pad = 40;
       const cw = (w + pad * 2) * dpr;
       const ch = (h + pad * 2) * dpr;
       if (canvas.width !== cw || canvas.height !== ch) {
@@ -210,25 +196,24 @@ export function Overlay() {
         canvas.style.top = `${-pad}px`;
       }
 
-      // Audio level smoothing
+      // Audio → energy: fast attack, VERY slow decay
       const raw = isRecording ? getAudioLevel() : 0;
-      const target = Math.min(raw * 8, 1);
-      const attack = target > levelRef.current ? 0.4 : 0.08;
-      levelRef.current += (target - levelRef.current) * attack;
+      const audioTarget = Math.min(raw * 10, 1);
 
-      // Only advance time when there's audio (no voice = frozen = still)
-      if (levelRef.current > 0.002) {
-        timeRef.current += 0.04 + levelRef.current * 0.15;
+      if (audioTarget > energyRef.current) {
+        // Fast attack — energy rises quickly when speaking
+        energyRef.current += (audioTarget - energyRef.current) * 0.3;
+      } else {
+        // Very slow decay — ripples linger long after speaking stops
+        energyRef.current *= 0.993;
       }
 
-      // Record peak into ring buffer every ~3 frames for varied history
-      peakTickRef.current++;
-      if (peakTickRef.current % 3 === 0) {
-        peakIndexRef.current = (peakIndexRef.current + 1) % peakHistoryRef.current.length;
-        peakHistoryRef.current[peakIndexRef.current] = levelRef.current;
+      // Time always advances while there's energy — waves keep traveling
+      if (energyRef.current > 0.003) {
+        timeRef.current += 0.025;
       }
 
-      // Translate context so card is drawn at (pad, pad)
+      // Clear & draw
       ctx.save();
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, cw, ch);
@@ -237,24 +222,16 @@ export function Overlay() {
       ctx.save();
       ctx.setTransform(1, 0, 0, 1, pad * dpr, pad * dpr);
 
-      drawCardShape(
-        ctx, w, h,
-        levelRef.current,
-        timeRef.current,
-        dpr,
-        peakHistoryRef.current,
-        peakIndexRef.current,
-      );
+      drawCardShape(ctx, w, h, energyRef.current, timeRef.current, dpr);
 
       ctx.restore();
 
-      // Debug
       frameCountRef.current++;
       if (frameCountRef.current % 120 === 0) {
         ipc.debugLog('wave-frame', {
           isRecording,
-          rawAudio: Number(raw.toFixed(4)),
-          level: Number(levelRef.current.toFixed(4)),
+          raw: Number(raw.toFixed(4)),
+          energy: Number(energyRef.current.toFixed(4)),
           time: Number(timeRef.current.toFixed(2)),
           size: `${w}x${h}`,
         });
@@ -267,14 +244,12 @@ export function Overlay() {
     return () => cancelAnimationFrame(rafRef.current);
   }, [isRecording, overlayMode]);
 
-  // Save position on hide
   useEffect(() => {
     if (overlayMode === 'hidden') {
       ipc.saveOverlayPosition({ x: window.screenX, y: window.screenY });
     }
   }, [overlayMode]);
 
-  // Esc to dismiss
   useEffect(() => {
     const handleKeyDown = async (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -305,7 +280,6 @@ export function Overlay() {
         WebkitAppRegion: 'drag',
       } as React.CSSProperties}
     >
-      {/* Canvas draws the card background with pulsating edges */}
       <canvas
         ref={canvasRef}
         style={{
@@ -313,13 +287,9 @@ export function Overlay() {
           pointerEvents: 'none',
         }}
       />
-
-      {/* Content on top */}
       <div
         ref={contentRef}
-        style={{
-          position: 'relative',
-        }}
+        style={{ position: 'relative' }}
       >
         <div style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
           {overlayMode === 'task' && <TaskOverlay />}
