@@ -29,8 +29,8 @@ function createOverlayWindow(): BrowserWindow {
   overlayReady = false;
 
   const win = new BrowserWindow({
-    width: 400,
-    height: 200,
+    width: 440,
+    height: 240,
     useContentSize: true,
     frame: false,
     transparent: true,
@@ -328,7 +328,7 @@ app.on('ready', () => {
   // Resize overlay to fit content
   ipcMain.handle('resize-overlay', (_event: Electron.IpcMainInvokeEvent, height: number) => {
     if (overlayWindow && !overlayWindow.isDestroyed()) {
-      overlayWindow.setContentSize(400, Math.max(height, 60));
+      overlayWindow.setContentSize(440, Math.max(height, 60));
     }
   });
 

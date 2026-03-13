@@ -197,7 +197,7 @@ export function TaskOverlay() {
   return (
     <div className="flex flex-col">
       {/* ─── Task header (always visible) ─── */}
-      <div className="px-4 pt-3.5 pb-2">
+      <div className="px-4 pt-5 pb-2">
         <div className="flex items-center gap-2">
           <span className="w-1.5 h-1.5 rounded-full" style={{ background: '#6ee7b7' }} />
           <span className="text-[13px] font-medium" style={{ color: '#f0f0f0' }}>

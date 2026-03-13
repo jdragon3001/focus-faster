@@ -6,11 +6,8 @@ import { TaskOverlay } from './TaskOverlay';
 import { NewTaskMode } from './NewTaskMode';
 
 const R = 14;
+const PAD = 20; // room around the card for outward ripples
 
-/**
- * Generate evenly-spaced points around the card perimeter including corner arcs.
- * Each point has base position (x,y) and outward normal (nx,ny).
- */
 function perimeterPoints(w: number, h: number, step: number) {
   const pts: { x: number; y: number; nx: number; ny: number; d: number }[] = [];
   let d = 0;
@@ -89,21 +86,19 @@ function drawCardShape(
 
   const { pts, total } = perimeterPoints(w, h, 4);
 
-  // Compute displaced positions — traveling sine waves, both inward and outward
   const displaced: { x: number; y: number }[] = [];
   for (const pt of pts) {
-    const t = pt.d / total; // 0–1 around perimeter
+    const t = pt.d / total;
 
-    // Traveling waves: sin(position - time*speed) makes them visibly move
-    // Multiple waves at different speeds and directions for organic feel
+    // Traveling waves — visible bumps that move around the perimeter
     const wave =
       Math.sin(t * Math.PI * 8  - time * 1.2)         * 0.40 +
       Math.sin(t * Math.PI * 12 + time * 0.8 + 1.9)   * 0.30 +
       Math.sin(t * Math.PI * 6  - time * 0.5 + 3.7)   * 0.20 +
       Math.sin(t * Math.PI * 16 + time * 1.5 + 5.2)   * 0.10;
 
-    // Full bidirectional displacement — no bias, wave goes both in and out
-    const disp = wave * energy * 30;
+    // Bidirectional: both inward and outward, scaled to energy
+    const disp = wave * energy * 12;
 
     displaced.push({
       x: pt.x + pt.nx * disp,
@@ -111,7 +106,7 @@ function drawCardShape(
     });
   }
 
-  // Smooth closed curve through displaced points
+  // Smooth closed curve
   ctx.beginPath();
   const n = displaced.length;
   const last = displaced[n - 1];
@@ -141,24 +136,24 @@ export function Overlay() {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  // "energy" decays very slowly — represents how much the border is alive
   const energyRef = useRef(0);
   const timeRef = useRef(0);
   const rafRef = useRef(0);
   const frameCountRef = useRef(0);
 
+  // Resize window to fit content + ripple padding
   const syncSize = useCallback(() => {
-    if (wrapperRef.current) {
-      const h = wrapperRef.current.offsetHeight;
-      if (h > 0) ipc.resizeOverlay(h);
+    if (contentRef.current) {
+      const h = contentRef.current.offsetHeight;
+      if (h > 0) ipc.resizeOverlay(h + PAD * 2);
     }
   }, []);
 
   useEffect(() => {
-    if (overlayMode === 'hidden' || !wrapperRef.current) return;
+    if (overlayMode === 'hidden' || !contentRef.current) return;
     syncSize();
     const obs = new ResizeObserver(() => syncSize());
-    obs.observe(wrapperRef.current);
+    obs.observe(contentRef.current);
     return () => obs.disconnect();
   }, [overlayMode, syncSize]);
 
@@ -183,47 +178,39 @@ export function Overlay() {
         return;
       }
 
-      // Generous padding so outward ripples have room
-      const pad = 40;
-      const cw = (w + pad * 2) * dpr;
-      const ch = (h + pad * 2) * dpr;
+      // Canvas covers content + padding on all sides
+      const cw = (w + PAD * 2) * dpr;
+      const ch = (h + PAD * 2) * dpr;
       if (canvas.width !== cw || canvas.height !== ch) {
         canvas.width = cw;
         canvas.height = ch;
-        canvas.style.width = `${w + pad * 2}px`;
-        canvas.style.height = `${h + pad * 2}px`;
-        canvas.style.left = `${-pad}px`;
-        canvas.style.top = `${-pad}px`;
+        canvas.style.width = `${w + PAD * 2}px`;
+        canvas.style.height = `${h + PAD * 2}px`;
       }
 
-      // Audio → energy: fast attack, VERY slow decay
+      // Audio → energy
       const raw = isRecording ? getAudioLevel() : 0;
       const audioTarget = Math.min(raw * 10, 1);
 
       if (audioTarget > energyRef.current) {
-        // Fast attack — energy rises quickly when speaking
         energyRef.current += (audioTarget - energyRef.current) * 0.3;
       } else {
-        // Very slow decay — ripples linger long after speaking stops
         energyRef.current *= 0.993;
       }
 
-      // Time always advances while there's energy — waves keep traveling
       if (energyRef.current > 0.003) {
         timeRef.current += 0.025;
       }
 
-      // Clear & draw
+      // Clear & draw card at (PAD, PAD) in canvas
       ctx.save();
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, cw, ch);
       ctx.restore();
 
       ctx.save();
-      ctx.setTransform(1, 0, 0, 1, pad * dpr, pad * dpr);
-
+      ctx.setTransform(1, 0, 0, 1, PAD * dpr, PAD * dpr);
       drawCardShape(ctx, w, h, energyRef.current, timeRef.current, dpr);
-
       ctx.restore();
 
       frameCountRef.current++;
@@ -232,7 +219,6 @@ export function Overlay() {
           isRecording,
           raw: Number(raw.toFixed(4)),
           energy: Number(energyRef.current.toFixed(4)),
-          time: Number(timeRef.current.toFixed(2)),
           size: `${w}x${h}`,
         });
       }
@@ -280,16 +266,24 @@ export function Overlay() {
         WebkitAppRegion: 'drag',
       } as React.CSSProperties}
     >
+      {/* Canvas is the full area including ripple padding */}
       <canvas
         ref={canvasRef}
         style={{
           position: 'absolute',
+          top: 0,
+          left: 0,
           pointerEvents: 'none',
         }}
       />
+
+      {/* Content is inset by PAD so card + ripples are centered */}
       <div
         ref={contentRef}
-        style={{ position: 'relative' }}
+        style={{
+          position: 'relative',
+          margin: `${PAD}px`,
+        }}
       >
         <div style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
           {overlayMode === 'task' && <TaskOverlay />}
