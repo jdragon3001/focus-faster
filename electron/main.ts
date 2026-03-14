@@ -158,6 +158,7 @@ function rebuildTrayMenu(): void {
     { label: 'Open Log', click: () => showMainWindow() },
     { label: 'New Task', accelerator: 'Alt+N', click: () => showOverlay('new-task') },
     { label: 'Log Update', accelerator: 'Alt+Space', click: () => showOverlay('task') },
+    { label: 'View Task', accelerator: 'Alt+B', click: () => showOverlay('task', false) },
     { type: 'separator' },
     {
       label: 'End Session',
@@ -209,7 +210,7 @@ function createTray(): Tray {
 
 let pendingOverlayMode: 'task' | 'new-task' | null = null;
 
-function showOverlay(mode: 'task' | 'new-task' = 'task') {
+function showOverlay(mode: 'task' | 'new-task' = 'task', autoRecord = true) {
   try {
     // Recreate if destroyed or missing
     if (!overlayWindow || overlayWindow.isDestroyed()) {
@@ -267,8 +268,8 @@ function showOverlay(mode: 'task' | 'new-task' = 'task') {
 
     lastShowTime = Date.now();
 
-    // Auto-start recording when opening in task mode
-    if (mode === 'task') {
+    // Auto-start recording when opening in task mode (not task-view)
+    if (mode === 'task' && autoRecord) {
       overlayWindow.webContents.send('auto-record');
     }
   } catch (err) {
@@ -301,6 +302,11 @@ function registerGlobalShortcuts() {
   // Option+N — new task
   globalShortcut.register('Alt+N', () => {
     showOverlay('new-task');
+  });
+
+  // Option+B — view task (no recording)
+  globalShortcut.register('Alt+B', () => {
+    showOverlay('task', false);
   });
 }
 

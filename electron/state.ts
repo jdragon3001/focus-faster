@@ -2,6 +2,13 @@ import { app, BrowserWindow } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { AppState } from '../src/shared/types';
+import type { Task } from '../src/shared/types';
+
+// Injected by ipc-handlers after DB is ready
+let tasksFetcher: (() => Task[]) | null = null;
+export function setTasksFetcher(fn: () => Task[]): void {
+  tasksFetcher = fn;
+}
 
 const SETTINGS_DIR = path.join(app.getPath('userData'), 'data');
 const SETTINGS_FILE = path.join(SETTINGS_DIR, 'settings.json');
@@ -62,7 +69,7 @@ export function initState(): void {
 }
 
 export function getState(): AppState {
-  return { ...state };
+  return { ...state, tasks: tasksFetcher ? tasksFetcher() : state.tasks };
 }
 
 export function updateState(partial: Partial<AppState>): void {

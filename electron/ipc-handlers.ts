@@ -1,5 +1,5 @@
 import { ipcMain, BrowserWindow } from 'electron';
-import { getState, updateState, broadcastState } from './state';
+import { getState, updateState, broadcastState, setTasksFetcher } from './state';
 import * as db from './db';
 import { analyzeTranscript, generateSessionSummary, parseNewTaskTranscript } from './claude';
 import type { OverlayMode } from '../src/shared/types';
@@ -30,6 +30,9 @@ function getOpenAI(): OpenAI {
 }
 
 export function registerIpcHandlers(): void {
+  // Wire up task fetcher so getState() always includes fresh DB tasks
+  setTasksFetcher(() => db.getAllTasks());
+
   // ─── State ────────────────────────────────────────────────────────
 
   ipcMain.handle('get-state', () => {
@@ -204,23 +207,18 @@ export function registerIpcHandlers(): void {
         db.updateLogEntry(logEntry.id, { cleaned_text: analysis.cleaned_text });
         broadcastDataChanged('log-entries', taskId);
 
-        // Send completion suggestions to renderers (for toast)
+        // Auto-complete substeps that Claude detected as done
         if (analysis.completed_substep_ids.length > 0) {
           for (const substepId of analysis.completed_substep_ids) {
             const substep = substeps.find(s => s.id === substepId);
             if (substep && !substep.completed) {
-              BrowserWindow.getAllWindows().forEach(win => {
-                try {
-                  if (!win.isDestroyed() && !win.webContents.isDestroyed()) {
-                    win.webContents.send('completion-suggestion', {
-                      substepId: substep.id,
-                      substepText: substep.text,
-                    });
-                  }
-                } catch { /* destroyed */ }
+              db.updateSubstep(substepId, {
+                completed: true,
+                completed_at: new Date().toISOString(),
               });
             }
           }
+          broadcastDataChanged('substeps', taskId);
         }
 
         // Send substep suggestions to renderers

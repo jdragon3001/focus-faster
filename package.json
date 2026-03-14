@@ -48,6 +48,9 @@
     "vite": "^5.4.21"
   },
   "dependencies": {
+    "@dnd-kit/core": "^6.3.1",
+    "@dnd-kit/sortable": "^10.0.0",
+    "@dnd-kit/utilities": "^3.2.2",
     "better-sqlite3": "^11.7.0",
     "dotenv": "^16.4.7",
     "electron-squirrel-startup": "^1.0.1",

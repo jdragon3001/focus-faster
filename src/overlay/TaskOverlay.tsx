@@ -20,6 +20,9 @@ export function TaskOverlay() {
   const [doneText, setDoneText] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [elapsed, setElapsed] = useState('');
+  const [isEditingTitle, setIsEditingTitle] = useState(false);
+  const [editTitle, setEditTitle] = useState('');
+  const titleInputRef = useRef<HTMLInputElement>(null);
 
   const doneTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
 
@@ -144,6 +147,25 @@ export function TaskOverlay() {
     return unsub;
   }, [currentTaskId, viewState, handleStartRecording]);
 
+  const handleTitleClick = useCallback(() => {
+    if (!task) return;
+    setEditTitle(task.title);
+    setIsEditingTitle(true);
+    setTimeout(() => titleInputRef.current?.focus(), 0);
+  }, [task]);
+
+  const handleTitleSave = useCallback(async () => {
+    if (!task || !editTitle.trim()) {
+      setIsEditingTitle(false);
+      return;
+    }
+    const trimmed = editTitle.trim();
+    if (trimmed !== task.title) {
+      await ipc.updateTask(task.id, { title: trimmed });
+    }
+    setIsEditingTitle(false);
+  }, [task, editTitle]);
+
   // Listen for data-changed events
   useEffect(() => {
     if (!currentTaskId) return;
@@ -197,12 +219,31 @@ export function TaskOverlay() {
   return (
     <div className="flex flex-col">
       {/* ─── Task header (always visible) ─── */}
-      <div className="px-4 pt-5 pb-2">
+      <div className="pb-2">
         <div className="flex items-center gap-2">
-          <span className="w-1.5 h-1.5 rounded-full" style={{ background: '#6ee7b7' }} />
-          <span className="text-[13px] font-medium" style={{ color: '#f0f0f0' }}>
-            {task.title}
-          </span>
+          <span className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ background: '#6ee7b7' }} />
+          {isEditingTitle ? (
+            <input
+              ref={titleInputRef}
+              value={editTitle}
+              onChange={(e) => setEditTitle(e.target.value)}
+              onBlur={handleTitleSave}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') handleTitleSave();
+                if (e.key === 'Escape') setIsEditingTitle(false);
+              }}
+              className="text-[13px] font-medium bg-transparent outline-none w-full"
+              style={{ color: '#f0f0f0', borderBottom: '1px solid rgba(255,255,255,0.15)', paddingBottom: '1px' }}
+            />
+          ) : (
+            <span
+              onClick={handleTitleClick}
+              className="text-[13px] font-medium cursor-text hover:opacity-80 transition-opacity"
+              style={{ color: '#f0f0f0' }}
+            >
+              {task.title}
+            </span>
+          )}
         </div>
         {viewState === 'idle' && (startTime || elapsed) && (
           <p className="text-[11px] mt-0.5 ml-3.5" style={{ color: '#666' }}>
@@ -214,7 +255,34 @@ export function TaskOverlay() {
       {/* ─── Body: swaps based on state ─── */}
 
       {viewState === 'recording' && (
-        <div className="px-4 pb-3.5">
+        <div className="pb-1">
+          {/* Show substeps while recording */}
+          {substeps.length > 0 && (
+            <div className="pb-2">
+              <div className="mb-1.5" style={{ borderTop: '1px solid rgba(255,255,255,0.04)' }} />
+              <div className="flex flex-col gap-0.5">
+                {incompleteSteps.slice(0, 4).map((step, idx) => (
+                  <div key={step.id} className="flex items-center gap-2 py-0.5">
+                    <span className="w-1.5 h-1.5 rounded-full flex-shrink-0"
+                      style={{
+                        border: '1px solid',
+                        borderColor: idx === 0 ? '#888' : '#555',
+                      }} />
+                    <span className="text-[11px]"
+                      style={{ color: idx === 0 ? '#aaa' : '#666' }}>
+                      {step.text}
+                    </span>
+                  </div>
+                ))}
+                {incompleteSteps.length > 4 && (
+                  <span className="text-[10px] ml-3.5" style={{ color: '#555' }}>
+                    +{incompleteSteps.length - 4} more
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+
           <div className="flex items-center justify-center gap-2 py-2">
             <span className="w-2 h-2 rounded-full animate-pulse" style={{ background: '#f87171' }} />
             <span className="text-[11px]" style={{ color: '#999' }}>Listening...</span>
@@ -239,7 +307,7 @@ export function TaskOverlay() {
       )}
 
       {viewState === 'transcribing' && (
-        <div className="px-4 pb-4 flex flex-col items-center gap-2 py-2">
+        <div className="flex flex-col items-center gap-2 py-3">
           <div className="w-4 h-4 rounded-full border-2 border-t-transparent animate-spin"
             style={{ borderColor: '#888', borderTopColor: 'transparent' }} />
           <p className="text-[11px]" style={{ color: '#888' }}>Processing...</p>
@@ -247,7 +315,7 @@ export function TaskOverlay() {
       )}
 
       {viewState === 'done' && (
-        <div className="px-4 pb-3.5 py-1">
+        <div className="py-1">
           <p className="text-[12px] leading-relaxed" style={{ color: '#6ee7b7' }}>
             {doneText}
           </p>
@@ -258,7 +326,7 @@ export function TaskOverlay() {
         <>
           {/* Substeps */}
           {substeps.length > 0 && (
-            <div className="px-4 pb-1.5">
+            <div className="pb-1.5">
               <div className="mb-1.5" style={{ borderTop: '1px solid rgba(255,255,255,0.04)' }} />
               <div className="flex flex-col gap-0.5">
                 {expanded && completedSteps.map((step) => (
@@ -297,7 +365,7 @@ export function TaskOverlay() {
 
           {/* Last log entry */}
           {lastLogText && (
-            <div className="px-4 pb-1.5">
+            <div className="pb-1.5">
               <div className="mb-1.5" style={{ borderTop: '1px solid rgba(255,255,255,0.04)' }} />
               <p className="text-[11px] italic" style={{ color: '#666' }}>
                 {lastLogText.length > 80 ? lastLogText.slice(0, 80) + '...' : lastLogText}
@@ -307,13 +375,13 @@ export function TaskOverlay() {
 
           {/* Error */}
           {error && (
-            <div className="px-4 pb-2">
+            <div className="pb-2">
               <p className="text-[11px]" style={{ color: '#f87171' }}>{error}</p>
             </div>
           )}
 
           {/* Record button */}
-          <div className="px-4 pt-1 pb-3.5">
+          <div className="pt-1">
             <div className="flex justify-center">
               <button
                 onClick={handleStartRecording}

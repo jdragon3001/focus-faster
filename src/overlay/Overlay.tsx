@@ -285,7 +285,10 @@ export function Overlay() {
           margin: `${PAD}px`,
         }}
       >
-        <div style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+        <div style={{
+          WebkitAppRegion: 'no-drag',
+          padding: '28px 28px 20px 28px',
+        } as React.CSSProperties}>
           {overlayMode === 'task' && <TaskOverlay />}
           {overlayMode === 'new-task' && <NewTaskMode />}
         </div>

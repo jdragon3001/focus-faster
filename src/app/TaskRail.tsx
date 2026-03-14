@@ -116,7 +116,16 @@ export function TaskRail({ selectedTaskId, onSelectTask }: TaskRailProps) {
                   }`}
                   style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
                 >
-                  <span className="flex-shrink-0 text-xs">
+                  <span
+                    className="flex-shrink-0 text-xs cursor-pointer hover:opacity-70 transition-opacity"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (!isCompleted) {
+                        ipc.setCurrentTask(isCurrent ? null : task.id);
+                      }
+                    }}
+                    title={isCurrent ? 'Unset active task' : 'Set as active task'}
+                  >
                     {isCompleted ? (
                       <span className="text-accent-green/50">&#10003;</span>
                     ) : isCurrent ? (
