@@ -1,11 +1,19 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import type { Task } from '../shared/types';
 import { ipc } from '../lib/ipc';
 import { useStore } from '../lib/store';
 
+interface ContextMenu {
+  taskId: string;
+  status: 'active' | 'completed';
+  x: number;
+  y: number;
+}
+
 interface TaskRailProps {
   selectedTaskId: string | null;
-  onSelectTask: (taskId: string) => void;
+  onSelectTask: (taskId: string | null) => void;
+  onShowSettings: () => void;
 }
 
 interface TaskGroup {
@@ -58,8 +66,15 @@ function groupTasksByDate(tasks: Task[]): TaskGroup[] {
   return sorted;
 }
 
-export function TaskRail({ selectedTaskId, onSelectTask }: TaskRailProps) {
+export function TaskRail({ selectedTaskId, onSelectTask, onShowSettings }: TaskRailProps) {
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [contextMenu, setContextMenu] = useState<ContextMenu | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState<Task[] | null>(null);
+  const [showCompleted, setShowCompleted] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const searchTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const menuRef = useRef<HTMLDivElement>(null);
   const currentTaskId = useStore((s) => s.currentTaskId);
 
   const fetchTasks = useCallback(async () => {
@@ -69,18 +84,117 @@ export function TaskRail({ selectedTaskId, onSelectTask }: TaskRailProps) {
 
   useEffect(() => {
     fetchTasks();
-    // Subscribe to state updates to refresh task list
     const unsub = ipc.onStateUpdate(() => {
       fetchTasks();
     });
     return unsub;
   }, [fetchTasks]);
 
-  const groups = groupTasksByDate(tasks);
+  // Debounced search
+  useEffect(() => {
+    if (!searchQuery.trim()) {
+      setSearchResults(null);
+      return;
+    }
+    if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+    searchTimerRef.current = setTimeout(async () => {
+      const results = await ipc.searchTasks(searchQuery.trim());
+      setSearchResults(results);
+    }, 200);
+    return () => { if (searchTimerRef.current) clearTimeout(searchTimerRef.current); };
+  }, [searchQuery]);
+
+  // Close context menu on click outside or Escape
+  useEffect(() => {
+    if (!contextMenu) return;
+    const handleClick = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setContextMenu(null);
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setContextMenu(null);
+    };
+    document.addEventListener('mousedown', handleClick);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleClick);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [contextMenu]);
+
+  const handleToggleComplete = async (taskId: string, currentStatus: 'active' | 'completed') => {
+    setContextMenu(null);
+    if (currentStatus === 'active') {
+      await ipc.updateTask(taskId, { status: 'completed', ended_at: new Date().toISOString() });
+    } else {
+      await ipc.updateTask(taskId, { status: 'active', ended_at: null });
+    }
+  };
+
+  const handleDeleteTask = async (taskId: string) => {
+    setContextMenu(null);
+    await ipc.deleteTask(taskId);
+    if (selectedTaskId === taskId) {
+      // Select another task or clear selection — read tasks after delete so the
+      // list is already stale-free when we update selection
+      const remaining = tasks.filter((t) => t.id !== taskId);
+      onSelectTask(remaining.length > 0 ? remaining[0].id : null);
+    }
+  };
+
+  const displayTasks = searchResults !== null ? searchResults : tasks;
+  const activeTasks = displayTasks.filter((t) => t.status === 'active');
+  const completedTasks = displayTasks.filter((t) => t.status === 'completed');
+  const visibleTasks = showCompleted ? completedTasks : activeTasks;
+  const groups = groupTasksByDate(visibleTasks);
+
+  const handleSelectAll = () => {
+    const allCompletedIds = new Set(completedTasks.map((t) => t.id));
+    setSelectedIds(allCompletedIds);
+  };
+
+  const handleDeselectAll = () => {
+    setSelectedIds(new Set());
+  };
+
+  const handleDeleteSelected = async () => {
+    const idsToDelete = [...selectedIds];
+    for (const id of idsToDelete) {
+      await ipc.deleteTask(id);
+    }
+    setSelectedIds(new Set());
+    if (selectedTaskId && idsToDelete.includes(selectedTaskId)) {
+      onSelectTask(null);
+    }
+  };
+
+  const handleDeleteAllCompleted = async () => {
+    const ids = completedTasks.map((t) => t.id);
+    for (const id of ids) {
+      await ipc.deleteTask(id);
+    }
+    setSelectedIds(new Set());
+    if (selectedTaskId && ids.includes(selectedTaskId)) {
+      onSelectTask(null);
+    }
+  };
+
+  const toggleSelect = (taskId: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(taskId)) {
+        next.delete(taskId);
+      } else {
+        next.add(taskId);
+      }
+      return next;
+    });
+  };
 
   return (
     <div
-      className="flex-1 flex flex-col select-none overflow-y-auto"
+      className="flex-1 flex flex-col select-none overflow-y-auto relative"
     >
       {/* Title bar drag area */}
       <div
@@ -89,10 +203,74 @@ export function TaskRail({ selectedTaskId, onSelectTask }: TaskRailProps) {
       />
 
       <div className="px-4 pb-2">
-        <h2 className="text-[10px] uppercase tracking-wider text-slate-500 font-medium">
-          Tasks
-        </h2>
+        <div className="flex items-center justify-between mb-2">
+          <h2 className="text-[10px] uppercase tracking-wider text-slate-500 font-medium">
+            Tasks
+          </h2>
+          <div
+            className="flex bg-slate-800/50 rounded p-0.5 gap-0.5"
+            style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+          >
+            <button
+              onClick={() => { setShowCompleted(false); setSelectedIds(new Set()); }}
+              className={`px-1.5 py-0.5 rounded text-[9px] transition-colors ${
+                !showCompleted
+                  ? 'bg-white/10 text-slate-300'
+                  : 'text-slate-600 hover:text-slate-500'
+              }`}
+            >
+              Active
+            </button>
+            <button
+              onClick={() => setShowCompleted(true)}
+              className={`px-1.5 py-0.5 rounded text-[9px] transition-colors ${
+                showCompleted
+                  ? 'bg-white/10 text-slate-300'
+                  : 'text-slate-600 hover:text-slate-500'
+              }`}
+            >
+              Done
+            </button>
+          </div>
+        </div>
+        <input
+          type="text"
+          placeholder="Search..."
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          className="w-full bg-slate-800/50 border border-white/5 rounded-md px-2.5 py-1 text-xs text-slate-300 placeholder:text-slate-600 outline-none focus:border-slate-600 transition-colors"
+          style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+        />
       </div>
+
+      {/* Bulk actions for completed tasks */}
+      {showCompleted && completedTasks.length > 0 && (
+        <div
+          className="px-4 pb-2 flex items-center gap-2"
+          style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+        >
+          <button
+            onClick={selectedIds.size === completedTasks.length ? handleDeselectAll : handleSelectAll}
+            className="text-[10px] text-slate-500 hover:text-slate-300 transition-colors"
+          >
+            {selectedIds.size === completedTasks.length ? 'Deselect All' : 'Select All'}
+          </button>
+          {selectedIds.size > 0 && (
+            <button
+              onClick={handleDeleteSelected}
+              className="text-[10px] text-red-500/70 hover:text-red-400 transition-colors"
+            >
+              Delete Selected ({selectedIds.size})
+            </button>
+          )}
+          <button
+            onClick={handleDeleteAllCompleted}
+            className="text-[10px] text-red-500/50 hover:text-red-400 transition-colors ml-auto"
+          >
+            Delete All
+          </button>
+        </div>
+      )}
 
       <div className="flex-1 overflow-y-auto px-2 pb-4">
         {groups.map((group) => (
@@ -109,22 +287,31 @@ export function TaskRail({ selectedTaskId, onSelectTask }: TaskRailProps) {
                 <button
                   key={task.id}
                   onClick={() => onSelectTask(task.id)}
-                  className={`w-full text-left px-2.5 py-1.5 rounded-md text-sm flex items-center gap-2 transition-colors ${
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    setContextMenu({ taskId: task.id, status: task.status, x: e.clientX, y: e.clientY });
+                  }}
+                  className={`group/task w-full text-left px-2.5 py-1.5 rounded-md text-sm flex items-center gap-2 transition-colors ${
                     isSelected
                       ? 'bg-white/10 text-slate-100'
                       : 'text-slate-400 hover:bg-white/5 hover:text-slate-200'
                   }`}
                   style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
                 >
+                  {showCompleted && isCompleted && (
+                    <input
+                      type="checkbox"
+                      checked={selectedIds.has(task.id)}
+                      onChange={(e) => {
+                        e.stopPropagation();
+                        toggleSelect(task.id);
+                      }}
+                      onClick={(e) => e.stopPropagation()}
+                      className="flex-shrink-0 w-3 h-3 accent-slate-500 cursor-pointer"
+                    />
+                  )}
                   <span
-                    className="flex-shrink-0 text-xs cursor-pointer hover:opacity-70 transition-opacity"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (!isCompleted) {
-                        ipc.setCurrentTask(isCurrent ? null : task.id);
-                      }
-                    }}
-                    title={isCurrent ? 'Unset active task' : 'Set as active task'}
+                    className="flex-shrink-0 text-xs"
                   >
                     {isCompleted ? (
                       <span className="text-accent-green/50">&#10003;</span>
@@ -135,11 +322,22 @@ export function TaskRail({ selectedTaskId, onSelectTask }: TaskRailProps) {
                     )}
                   </span>
                   <span
-                    className={`truncate ${
+                    className={`truncate flex-1 ${
                       isCompleted ? 'text-slate-500' : ''
                     }`}
                   >
                     {task.title}
+                  </span>
+                  <span
+                    className="flex-shrink-0 opacity-0 group-hover/task:opacity-100 transition-opacity text-slate-500 hover:text-slate-300 px-0.5"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const rect = (e.target as HTMLElement).getBoundingClientRect();
+                      setContextMenu({ taskId: task.id, status: task.status, x: rect.right, y: rect.bottom });
+                    }}
+                    title="More options"
+                  >
+                    &#8943;
                   </span>
                 </button>
               );
@@ -147,12 +345,54 @@ export function TaskRail({ selectedTaskId, onSelectTask }: TaskRailProps) {
           </div>
         ))}
 
-        {tasks.length === 0 && (
+        {visibleTasks.length === 0 && (
           <div className="px-2 py-4 text-xs text-slate-600 text-center">
-            No tasks yet
+            {searchQuery.trim()
+              ? 'No matching tasks'
+              : showCompleted
+              ? 'No completed tasks'
+              : 'No tasks yet'}
           </div>
         )}
       </div>
+
+      {/* Settings gear */}
+      <div
+        className="px-4 py-3 border-t border-white/5 flex-shrink-0"
+        style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+      >
+        <button
+          onClick={onShowSettings}
+          className="text-slate-600 hover:text-slate-400 transition-colors"
+          title="Settings"
+        >
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M6.5 1L6.15 2.65C5.75 2.8 5.38 3.02 5.05 3.28L3.45 2.65L1.95 5.35L3.3 6.45C3.27 6.63 3.25 6.82 3.25 7C3.25 7.18 3.27 7.37 3.3 7.55L1.95 8.65L3.45 11.35L5.05 10.72C5.38 10.98 5.75 11.2 6.15 11.35L6.5 13H9.5L9.85 11.35C10.25 11.2 10.62 10.98 10.95 10.72L12.55 11.35L14.05 8.65L12.7 7.55C12.73 7.37 12.75 7.18 12.75 7C12.75 6.82 12.73 6.63 12.7 6.45L14.05 5.35L12.55 2.65L10.95 3.28C10.62 3.02 10.25 2.8 9.85 2.65L9.5 1H6.5ZM8 5C6.9 5 6 5.9 6 7C6 8.1 6.9 9 8 9C9.1 9 10 8.1 10 7C10 5.9 9.1 5 8 5Z" fill="currentColor"/>
+          </svg>
+        </button>
+      </div>
+
+      {/* Context menu */}
+      {contextMenu && (
+        <div
+          ref={menuRef}
+          className="fixed z-50 bg-slate-800 border border-slate-700 rounded-md shadow-xl py-1 min-w-[120px]"
+          style={{ left: contextMenu.x, top: contextMenu.y }}
+        >
+          <button
+            className="w-full text-left px-3 py-1.5 text-sm text-slate-300 hover:bg-white/10 transition-colors"
+            onClick={() => handleToggleComplete(contextMenu.taskId, contextMenu.status)}
+          >
+            {contextMenu.status === 'active' ? 'Mark as Done' : 'Reopen'}
+          </button>
+          <button
+            className="w-full text-left px-3 py-1.5 text-sm text-red-400 hover:bg-white/10 transition-colors"
+            onClick={() => handleDeleteTask(contextMenu.taskId)}
+          >
+            Delete
+          </button>
+        </div>
+      )}
     </div>
   );
 }

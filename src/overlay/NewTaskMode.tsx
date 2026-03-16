@@ -3,13 +3,15 @@ import { ipc } from '../lib/ipc';
 import { startRecording, stopRecording } from '../lib/audio';
 
 
-type State = 'recording' | 'processing' | 'done' | 'error';
+type State = 'recording' | 'processing' | 'done' | 'error' | 'typing';
 
 export function NewTaskMode() {
   const [state, setState] = useState<State>('recording');
   const [taskTitle, setTaskTitle] = useState('');
   const [substeps, setSubsteps] = useState<string[]>([]);
   const [error, setError] = useState('');
+  const [typedTitle, setTypedTitle] = useState('');
+  const textInputRef = useRef<HTMLInputElement>(null);
   const startedRef = useRef(false);
 
   // Auto-start recording on mount
@@ -59,6 +61,41 @@ export function NewTaskMode() {
     }
   }, []);
 
+  const handleSwitchToTyping = useCallback(async () => {
+    try {
+      await ipc.setRecording(false);
+      await stopRecording();
+    } catch { /* ignore */ }
+    setTypedTitle('');
+    setState('typing');
+    setTimeout(() => textInputRef.current?.focus(), 0);
+  }, []);
+
+  const handleTextSubmit = useCallback(async () => {
+    const trimmed = typedTitle.trim();
+    if (!trimmed) return;
+    setState('processing');
+    try {
+      const task = await ipc.createTask(trimmed);
+      if (task) {
+        setTaskTitle(task.title);
+        setSubsteps([]);
+        setState('done');
+        const s = await ipc.getSettings();
+        const ms = (s.newTaskDismiss ?? 2.5) * 1000;
+        setTimeout(() => {
+          ipc.setOverlayMode('hidden');
+        }, ms);
+      } else {
+        setError('Could not create task.');
+        setState('error');
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to create task');
+      setState('error');
+    }
+  }, [typedTitle]);
+
   const handleStop = useCallback(async () => {
     try {
       await ipc.setRecording(false);
@@ -77,9 +114,11 @@ export function NewTaskMode() {
         setTaskTitle(result.task.title ?? '');
         setSubsteps(result.substeps ?? []);
         setState('done');
+        const s = await ipc.getSettings();
+        const ms = (s.newTaskDismiss ?? 2.5) * 1000;
         setTimeout(() => {
-          ipc.setOverlayMode('task');
-        }, 2500);
+          ipc.setOverlayMode('hidden');
+        }, ms);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed');
@@ -93,7 +132,7 @@ export function NewTaskMode() {
         <p className="text-[12px]" style={{ color: '#f87171' }}>{error}</p>
         <div className="flex gap-2 mt-1">
           <button
-            onClick={() => ipc.setOverlayMode('hidden')}
+            onClick={() => { ipc.setRecording(false); ipc.setOverlayMode('hidden'); }}
             className="text-[11px] cursor-pointer bg-transparent border-none px-3 py-1"
             style={{ color: '#666' }}
           >
@@ -111,10 +150,51 @@ export function NewTaskMode() {
     );
   }
 
+  if (state === 'typing') {
+    return (
+      <div className="flex flex-col items-center justify-center py-6 px-6 gap-3">
+        <input
+          ref={textInputRef}
+          type="text"
+          placeholder="What are you working on?"
+          value={typedTitle}
+          onChange={(e) => setTypedTitle(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') handleTextSubmit();
+            if (e.key === 'Escape') ipc.setOverlayMode('hidden');
+          }}
+          className="w-full bg-transparent text-[13px] font-medium text-center outline-none"
+          style={{ color: '#ddd', borderBottom: '1px solid rgba(255,255,255,0.15)', paddingBottom: '4px' }}
+        />
+        <div className="flex gap-2 mt-1">
+          <button
+            onClick={() => ipc.setOverlayMode('hidden')}
+            className="px-4 py-1.5 rounded-lg text-[12px] transition-opacity hover:opacity-80 cursor-pointer"
+            style={{ background: 'transparent', color: '#666', border: 'none' }}
+          >
+            Cancel
+          </button>
+          <button
+            onClick={handleTextSubmit}
+            className="px-4 py-1.5 rounded-lg text-[12px] font-medium transition-opacity hover:opacity-80 cursor-pointer"
+            style={{ background: 'rgba(255, 255, 255, 0.06)', color: '#aaa', border: 'none' }}
+          >
+            Create
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   if (state === 'recording') {
     return (
       <div className="flex flex-col items-center justify-center py-6 px-6 gap-3">
-        <p className="text-[13px] font-medium" style={{ color: '#ddd' }}>
+        <p
+          onClick={handleSwitchToTyping}
+          className="text-[13px] font-medium cursor-pointer hover:opacity-80 transition-opacity"
+          style={{ color: '#ddd' }}
+          title="Click to type instead"
+        >
           What are you working on?
         </p>
         <div className="flex items-center gap-2">
@@ -128,6 +208,13 @@ export function NewTaskMode() {
             style={{ background: 'transparent', color: '#666', border: 'none' }}
           >
             Cancel
+          </button>
+          <button
+            onClick={handleSwitchToTyping}
+            className="px-4 py-1.5 rounded-lg text-[12px] transition-opacity hover:opacity-80 cursor-pointer"
+            style={{ background: 'transparent', color: '#555', border: 'none' }}
+          >
+            Type instead
           </button>
           <button
             onClick={handleStop}

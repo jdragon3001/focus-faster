@@ -4,19 +4,20 @@ import { ipc } from '../lib/ipc';
 import { TaskRail } from './TaskRail';
 import { TaskDetail } from './TaskDetail';
 import { EmptyState } from './EmptyState';
+import { Settings } from './Settings';
 import { ToastContainer } from './Toast';
 
 export function App() {
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [showSettings, setShowSettings] = useState(false);
   const tasks = useStore((s) => s.tasks);
-  const currentTaskId = useStore((s) => s.currentTaskId);
 
   // Fetch tasks on mount and keep store in sync
   useEffect(() => {
     ipc.getTasks();
   }, []);
 
-  // Auto-select a task: prefer currentTaskId, then first task
+  // Auto-select a task when no valid selection exists
   useEffect(() => {
     if (tasks.length === 0) {
       setSelectedTaskId(null);
@@ -26,13 +27,9 @@ export function App() {
     if (selectedTaskId && tasks.some((t) => t.id === selectedTaskId)) {
       return;
     }
-    // Otherwise pick the current task, or the first task
-    if (currentTaskId && tasks.some((t) => t.id === currentTaskId)) {
-      setSelectedTaskId(currentTaskId);
-    } else {
-      setSelectedTaskId(tasks[0].id);
-    }
-  }, [tasks, currentTaskId, selectedTaskId]);
+    // Otherwise pick the first task
+    setSelectedTaskId(tasks[0].id);
+  }, [tasks, selectedTaskId]);
 
   const hasTasks = tasks.length > 0;
 
@@ -41,10 +38,13 @@ export function App() {
       <div className="w-60 flex-shrink-0 flex flex-col bg-slate-950 border-r border-white/5">
         <TaskRail
           selectedTaskId={selectedTaskId}
-          onSelectTask={setSelectedTaskId}
+          onSelectTask={(id) => { setSelectedTaskId(id); setShowSettings(false); ipc.setCurrentTask(id); }}
+          onShowSettings={() => setShowSettings(true)}
         />
       </div>
-      {hasTasks && selectedTaskId ? (
+      {showSettings ? (
+        <Settings onClose={() => setShowSettings(false)} />
+      ) : hasTasks && selectedTaskId ? (
         <TaskDetail key={selectedTaskId} taskId={selectedTaskId} />
       ) : (
         <EmptyState />

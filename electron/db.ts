@@ -2,6 +2,7 @@ import Database from 'better-sqlite3';
 import { randomUUID } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
+import { app } from 'electron';
 import type { Task, SubStep, LogEntry, Session } from '../src/shared/types';
 
 let db: Database.Database;
@@ -9,7 +10,7 @@ let db: Database.Database;
 // ---------- Lifecycle ----------
 
 export function initDatabase(): void {
-  const dataDir = path.join(process.cwd(), 'data');
+  const dataDir = path.join(app.getPath('userData'), 'data');
   fs.mkdirSync(dataDir, { recursive: true });
 
   db = new Database(path.join(dataDir, 'focus.db'));
@@ -172,6 +173,28 @@ export function updateTask(
   const values = keys.map((k) => fields[k]);
   db.prepare(`UPDATE tasks SET ${setClauses} WHERE id = ?`).run(...values, id);
   return stmts.getTask.get(id) as Task | undefined;
+}
+
+export function searchTasks(query: string): Task[] {
+  const pattern = `%${query.replace(/%/g, '\\%').replace(/_/g, '\\_')}%`;
+  return db.prepare(`
+    SELECT DISTINCT t.* FROM tasks t
+    LEFT JOIN log_entries le ON le.task_id = t.id
+    WHERE t.title LIKE ?1 ESCAPE '\\'
+       OR le.transcript LIKE ?1 ESCAPE '\\'
+       OR le.cleaned_text LIKE ?1 ESCAPE '\\'
+    ORDER BY t.created_at DESC
+  `).all(pattern) as Task[];
+}
+
+export function deleteTask(id: string): void {
+  const txn = db.transaction(() => {
+    db.prepare('DELETE FROM log_entries WHERE task_id = ?').run(id);
+    db.prepare('DELETE FROM sessions WHERE task_id = ?').run(id);
+    db.prepare('DELETE FROM substeps WHERE task_id = ?').run(id);
+    db.prepare('DELETE FROM tasks WHERE id = ?').run(id);
+  });
+  txn();
 }
 
 // ---------- Substep CRUD ----------

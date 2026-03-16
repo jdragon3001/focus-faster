@@ -1,7 +1,7 @@
 import { app, BrowserWindow } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AppState } from '../src/shared/types';
+import type { AppState, Settings } from '../src/shared/types';
 import type { Task } from '../src/shared/types';
 
 // Injected by ipc-handlers after DB is ready
@@ -13,10 +13,26 @@ export function setTasksFetcher(fn: () => Task[]): void {
 const SETTINGS_DIR = path.join(app.getPath('userData'), 'data');
 const SETTINGS_FILE = path.join(SETTINGS_DIR, 'settings.json');
 
+export const DEFAULT_SETTINGS: Settings = {
+  taskCompletionBehavior: 'completed',
+  shortcuts: {
+    logUpdate: 'Alt+Space',
+    newTask: 'Alt+N',
+    viewTask: 'Alt+B',
+    mainWindow: 'Alt+V',
+  },
+  overlayDismiss: 3,
+  newTaskDismiss: 2.5,
+  hideMainOnOverlay: true,
+};
+
 interface PersistedSettings {
   overlayPosition: { x: number; y: number };
   currentTaskId: string | null;
+  userSettings?: Partial<Settings>;
 }
+
+let userSettings: Settings = { ...DEFAULT_SETTINGS };
 
 const DEFAULT_STATE: AppState = {
   currentTaskId: null,
@@ -51,6 +67,7 @@ function persistSettings(): void {
     const settings: PersistedSettings = {
       overlayPosition: state.overlayPosition,
       currentTaskId: state.currentTaskId,
+      userSettings,
     };
     fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2), 'utf-8');
   } catch (err) {
@@ -65,7 +82,42 @@ export function initState(): void {
     ...(persisted.overlayPosition != null ? { overlayPosition: persisted.overlayPosition } : {}),
     ...(persisted.currentTaskId !== undefined ? { currentTaskId: persisted.currentTaskId } : {}),
   };
+  // Merge persisted user settings with defaults
+  if (persisted.userSettings) {
+    userSettings = {
+      ...DEFAULT_SETTINGS,
+      ...persisted.userSettings,
+      shortcuts: {
+        ...DEFAULT_SETTINGS.shortcuts,
+        ...persisted.userSettings.shortcuts,
+      },
+    };
+  }
   console.log('[state] Initialized state:', JSON.stringify(state));
+}
+
+export function getSettings(): Settings {
+  return { ...userSettings };
+}
+
+export function resetSettings(): Settings {
+  userSettings = { ...DEFAULT_SETTINGS };
+  persistSettings();
+  return { ...userSettings };
+}
+
+export function updateSettings(partial: Partial<Settings>): Settings {
+  if (partial.shortcuts) {
+    userSettings = {
+      ...userSettings,
+      ...partial,
+      shortcuts: { ...userSettings.shortcuts, ...partial.shortcuts },
+    };
+  } else {
+    userSettings = { ...userSettings, ...partial };
+  }
+  persistSettings();
+  return { ...userSettings };
 }
 
 export function getState(): AppState {

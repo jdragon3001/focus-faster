@@ -18,13 +18,14 @@ export function TaskOverlay() {
   const [expanded, setExpanded] = useState(false);
   const [viewState, setViewState] = useState<ViewState>('idle');
   const [doneText, setDoneText] = useState('');
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [suggestions, setSuggestions] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [elapsed, setElapsed] = useState('');
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [editTitle, setEditTitle] = useState('');
   const titleInputRef = useRef<HTMLInputElement>(null);
 
-  const doneTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   // Find current task from store
   useEffect(() => {
@@ -97,6 +98,7 @@ export function TaskOverlay() {
 
   const handleStopRecording = useCallback(async () => {
     setError(null);
+    setSuggestions([]);
     await ipc.setRecording(false);
     try {
       const buffer = await stopRecording();
@@ -107,26 +109,16 @@ export function TaskOverlay() {
 
       setDoneText(displayText);
       setViewState('done');
+      setIsAnalyzing(true); // Claude is processing in the background
 
       if (currentTaskId) {
         ipc.getLogEntries(currentTaskId).then(setLogEntries);
-        ipc.getSubsteps(currentTaskId).then(setSubsteps);
       }
-
-      doneTimerRef.current = setTimeout(() => {
-        setViewState('idle');
-        setDoneText('');
-        ipc.setOverlayMode('hidden');
-      }, 1500);
     } catch (err) {
       setViewState('idle');
       setError(err instanceof Error ? err.message : 'Recording failed');
     }
   }, [currentTaskId]);
-
-  useEffect(() => {
-    return () => { if (doneTimerRef.current) clearTimeout(doneTimerRef.current); };
-  }, []);
 
   // Listen for stop-recording from main process
   useEffect(() => {
@@ -147,6 +139,73 @@ export function TaskOverlay() {
     return unsub;
   }, [currentTaskId, viewState, handleStartRecording]);
 
+  const handleDismiss = useCallback(() => {
+    setViewState('idle');
+    setDoneText('');
+    setSuggestions([]);
+    setIsAnalyzing(false);
+    ipc.setOverlayMode('hidden');
+  }, []);
+
+  // Auto-dismiss the done state after analysis finishes + configured duration.
+  // If analysis never finishes (Claude fails), fallback after 15s.
+  const dismissTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const fallbackTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  const clearDismissTimers = useCallback(() => {
+    if (dismissTimerRef.current) {
+      clearTimeout(dismissTimerRef.current);
+      dismissTimerRef.current = undefined;
+    }
+    if (fallbackTimerRef.current) {
+      clearTimeout(fallbackTimerRef.current);
+      fallbackTimerRef.current = undefined;
+    }
+  }, []);
+
+  const startDismissTimer = useCallback(() => {
+    clearDismissTimers();
+    ipc.getSettings().then((s) => {
+      const ms = (s.newTaskDismiss ?? 5) * 1000;
+      dismissTimerRef.current = setTimeout(() => {
+        dismissTimerRef.current = undefined;
+        setViewState('idle');
+        setDoneText('');
+        setSuggestions([]);
+        setIsAnalyzing(false);
+        ipc.setOverlayMode('hidden');
+      }, ms);
+    });
+  }, [clearDismissTimers]);
+
+  // When entering done state, set a fallback timer in case analysis never completes
+  useEffect(() => {
+    if (viewState !== 'done') {
+      clearDismissTimers();
+      return;
+    }
+    // Fallback: if analysis hasn't finished in 15s, start dismiss timer anyway
+    fallbackTimerRef.current = setTimeout(() => {
+      fallbackTimerRef.current = undefined;
+      setIsAnalyzing(false);
+      startDismissTimer();
+    }, 15000);
+    return () => clearDismissTimers();
+  }, [viewState, clearDismissTimers, startDismissTimer]);
+
+  // When analysis finishes, start the dismiss timer
+  useEffect(() => {
+    if (viewState === 'done' && !isAnalyzing) {
+      startDismissTimer();
+    }
+  }, [viewState, isAnalyzing, startDismissTimer]);
+
+  const handleAcceptSuggestion = useCallback(async (text: string) => {
+    if (!currentTaskId) return;
+    await ipc.createSubstep(currentTaskId, text);
+    setSuggestions((prev) => prev.filter((s) => s !== text));
+  }, [currentTaskId]);
+
   const handleTitleClick = useCallback(() => {
     if (!task) return;
     setEditTitle(task.title);
@@ -166,13 +225,38 @@ export function TaskOverlay() {
     setIsEditingTitle(false);
   }, [task, editTitle]);
 
-  // Listen for data-changed events
+  // Listen for data-changed events — update done text when Claude cleans it
   useEffect(() => {
     if (!currentTaskId) return;
     const unsub = ipc.onDataChanged((data) => {
       if (data.taskId !== currentTaskId) return;
-      if (data.type === 'substeps') ipc.getSubsteps(currentTaskId).then(setSubsteps);
-      else if (data.type === 'log-entries') ipc.getLogEntries(currentTaskId).then(setLogEntries);
+      if (data.type === 'substeps') {
+        ipc.getSubsteps(currentTaskId).then(setSubsteps);
+      }
+      if (data.type === 'log-entries') {
+        ipc.getLogEntries(currentTaskId).then((entries) => {
+          setLogEntries(entries);
+          // If we're in the done state and Claude just cleaned the text, update it
+          if (isAnalyzing && entries.length > 0) {
+            const latest = entries[entries.length - 1];
+            if (latest.cleaned_text) {
+              setDoneText(latest.cleaned_text);
+              setIsAnalyzing(false);
+            }
+          }
+        });
+      }
+    });
+    return unsub;
+  }, [currentTaskId, isAnalyzing]);
+
+  // Listen for substep suggestions in the overlay
+  useEffect(() => {
+    if (!currentTaskId) return;
+    const unsub = ipc.onSubstepSuggestions((data) => {
+      if (data.taskId && data.taskId !== currentTaskId) return;
+      setSuggestions(data.suggestions);
+      setIsAnalyzing(false);
     });
     return unsub;
   }, [currentTaskId]);
@@ -238,12 +322,20 @@ export function TaskOverlay() {
           ) : (
             <span
               onClick={handleTitleClick}
-              className="text-[13px] font-medium cursor-text hover:opacity-80 transition-opacity"
+              className="text-[13px] font-medium cursor-text hover:opacity-80 transition-opacity flex-1"
               style={{ color: '#f0f0f0' }}
             >
               {task.title}
             </span>
           )}
+          <button
+            onClick={() => { ipc.showMainWindow(); ipc.setOverlayMode('hidden'); }}
+            className="flex-shrink-0 text-[10px] opacity-40 hover:opacity-80 transition-opacity cursor-pointer"
+            style={{ color: '#999', background: 'none', border: 'none' }}
+            title="Open log window"
+          >
+            Open Log
+          </button>
         </div>
         {viewState === 'idle' && (startTime || elapsed) && (
           <p className="text-[11px] mt-0.5 ml-3.5" style={{ color: '#666' }}>
@@ -316,9 +408,52 @@ export function TaskOverlay() {
 
       {viewState === 'done' && (
         <div className="py-1">
+          {/* Logged text */}
           <p className="text-[12px] leading-relaxed" style={{ color: '#6ee7b7' }}>
             {doneText}
           </p>
+
+          {/* Analyzing indicator */}
+          {isAnalyzing && (
+            <div className="flex items-center gap-1.5 mt-2">
+              <div className="w-3 h-3 rounded-full border border-t-transparent animate-spin"
+                style={{ borderColor: '#666', borderTopColor: 'transparent' }} />
+              <span className="text-[10px]" style={{ color: '#666' }}>Analyzing...</span>
+            </div>
+          )}
+
+          {/* Substep suggestions */}
+          {suggestions.length > 0 && (
+            <div className="mt-2 pt-2" style={{ borderTop: '1px solid rgba(255,255,255,0.04)' }}>
+              <p className="text-[10px] mb-1.5" style={{ color: '#666' }}>Suggested next steps</p>
+              <div className="flex flex-col gap-1">
+                {suggestions.map((s, i) => (
+                  <div key={i} className="flex items-center gap-2 group">
+                    <span className="w-1 h-1 rounded-full flex-shrink-0" style={{ background: '#555' }} />
+                    <span className="text-[11px] flex-1" style={{ color: '#999' }}>{s}</span>
+                    <button
+                      onClick={() => handleAcceptSuggestion(s)}
+                      className="text-[10px] opacity-60 hover:opacity-100 transition-opacity cursor-pointer"
+                      style={{ color: '#6ee7b7', background: 'none', border: 'none' }}
+                    >
+                      + Add
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Dismiss */}
+          <div className="flex justify-center mt-3">
+            <button
+              onClick={handleDismiss}
+              className="px-4 py-1 rounded-lg text-[11px] transition-opacity hover:opacity-80 cursor-pointer"
+              style={{ background: 'rgba(255, 255, 255, 0.04)', color: '#666', border: 'none' }}
+            >
+              Dismiss
+            </button>
+          </div>
         </div>
       )}
 

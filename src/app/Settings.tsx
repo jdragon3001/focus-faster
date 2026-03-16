@@ -1,0 +1,336 @@
+import { useState, useEffect, useCallback } from 'react';
+import type { Settings as SettingsType } from '../shared/types';
+import { ipc } from '../lib/ipc';
+import { formatShortcut } from '../lib/shortcuts';
+
+interface SettingsProps {
+  onClose: () => void;
+}
+
+const DISMISS_OPTIONS: { label: string; value: 'manual' | number }[] = [
+  { label: 'Stay open (manual close)', value: 'manual' },
+  { label: '1.5 seconds', value: 1.5 },
+  { label: '3 seconds', value: 3 },
+  { label: '5 seconds', value: 5 },
+  { label: '10 seconds', value: 10 },
+];
+
+const NEW_TASK_DISMISS_OPTIONS: { label: string; value: number }[] = [
+  { label: '1.5 seconds', value: 1.5 },
+  { label: '2.5 seconds', value: 2.5 },
+  { label: '5 seconds', value: 5 },
+  { label: '10 seconds', value: 10 },
+];
+
+const SHORTCUT_LABELS: { key: keyof SettingsType['shortcuts']; label: string }[] = [
+  { key: 'logUpdate', label: 'Log Update' },
+  { key: 'newTask', label: 'New Task' },
+  { key: 'viewTask', label: 'View Task' },
+  { key: 'mainWindow', label: 'Open Log' },
+];
+
+function ShortcutInput({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (val: string) => void;
+}) {
+  const [recording, setRecording] = useState(false);
+
+  useEffect(() => {
+    if (!recording) return;
+    const handler = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+
+      if (e.key === 'Escape') {
+        setRecording(false);
+        return;
+      }
+
+      // Ignore modifier-only presses
+      if (['Meta', 'Alt', 'Control', 'Shift'].includes(e.key)) return;
+
+      // Require at least one modifier key
+      if (!e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) return;
+
+      const parts: string[] = [];
+      if (e.ctrlKey) parts.push('Ctrl');
+      if (e.altKey) parts.push('Alt');
+      if (e.shiftKey) parts.push('Shift');
+      if (e.metaKey) parts.push('CmdOrCtrl');
+
+      // Use e.code to get the physical key — e.key produces special chars
+      // when Alt is held on macOS (e.g., Alt+B → "∫")
+      const code = e.code;
+      let key: string;
+      if (code === 'Space') key = 'Space';
+      else if (code.startsWith('Key')) key = code.slice(3); // KeyA → A
+      else if (code.startsWith('Digit')) key = code.slice(5); // Digit1 → 1
+      else if (code === 'Minus') key = '-';
+      else if (code === 'Equal') key = '=';
+      else if (code === 'BracketLeft') key = '[';
+      else if (code === 'BracketRight') key = ']';
+      else if (code === 'Backslash') key = '\\';
+      else if (code === 'Semicolon') key = ';';
+      else if (code === 'Quote') key = "'";
+      else if (code === 'Comma') key = ',';
+      else if (code === 'Period') key = '.';
+      else if (code === 'Slash') key = '/';
+      else if (code === 'Backquote') key = '`';
+      else if (code === 'ArrowUp') key = 'Up';
+      else if (code === 'ArrowDown') key = 'Down';
+      else if (code === 'ArrowLeft') key = 'Left';
+      else if (code === 'ArrowRight') key = 'Right';
+      else if (code === 'Enter') key = 'Enter';
+      else if (code === 'Tab') key = 'Tab';
+      else if (code === 'Backspace') key = 'Backspace';
+      else if (code === 'Delete') key = 'Delete';
+      else if (code.startsWith('F') && /^F\d+$/.test(code)) key = code; // F1-F12
+      else key = e.key.length === 1 ? e.key.toUpperCase() : e.key;
+
+      parts.push(key);
+      onChange(parts.join('+'));
+      setRecording(false);
+    };
+
+    document.addEventListener('keydown', handler, true);
+    return () => document.removeEventListener('keydown', handler, true);
+  }, [recording, onChange]);
+
+  return (
+    <button
+      onClick={() => setRecording(true)}
+      className={`px-3 py-1.5 rounded-md text-xs font-mono transition-colors ${
+        recording
+          ? 'bg-accent-purple/20 text-accent-purple border border-accent-purple/30'
+          : 'bg-slate-800 text-slate-300 border border-white/5 hover:border-slate-600'
+      }`}
+      style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+    >
+      {recording ? 'Press keys...' : formatShortcut(value)}
+    </button>
+  );
+}
+
+export function Settings({ onClose }: SettingsProps) {
+  const [settings, setSettings] = useState<SettingsType | null>(null);
+  const fetchData = useCallback(async () => {
+    const s = await ipc.getSettings();
+    setSettings(s);
+  }, []);
+
+  useEffect(() => {
+    fetchData();
+  }, [fetchData]);
+
+  const updateSetting = async <K extends keyof SettingsType>(
+    key: K,
+    value: SettingsType[K]
+  ) => {
+    const updated = await ipc.updateSettings({ [key]: value } as Partial<SettingsType>);
+    setSettings(updated);
+  };
+
+  const updateShortcut = async (
+    key: keyof SettingsType['shortcuts'],
+    value: string
+  ) => {
+    if (!settings) return;
+    const updated = await ipc.updateSettings({
+      shortcuts: { ...settings.shortcuts, [key]: value },
+    });
+    setSettings(updated);
+  };
+
+  if (!settings) {
+    return (
+      <div className="flex-1 flex items-center justify-center text-slate-500 text-sm">
+        Loading...
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex-1 flex flex-col min-w-0 bg-slate-900">
+      {/* Title bar drag area */}
+      <div
+        className="h-7 flex-shrink-0"
+        style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
+      />
+
+      {/* Header */}
+      <div className="px-6 pb-4 flex-shrink-0 flex items-center justify-between">
+        <h1
+          className="text-xl font-semibold text-slate-100"
+          style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+        >
+          Settings
+        </h1>
+        <button
+          onClick={onClose}
+          className="text-slate-500 hover:text-slate-300 text-sm transition-colors"
+          style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+        >
+          Done
+        </button>
+      </div>
+
+      <div className="flex-1 overflow-y-auto px-6 pb-6 space-y-6">
+        {/* Keyboard Shortcuts */}
+        <section>
+          <h3 className="text-[10px] uppercase tracking-wider text-slate-500 font-medium mb-3">
+            Keyboard Shortcuts
+          </h3>
+          <div className="space-y-2">
+            {SHORTCUT_LABELS.map(({ key, label }) => (
+              <div
+                key={key}
+                className="flex items-center justify-between"
+              >
+                <span className="text-sm text-slate-300">{label}</span>
+                <ShortcutInput
+                  value={settings.shortcuts[key]}
+                  onChange={(val) => updateShortcut(key, val)}
+                />
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* Overlay Behavior */}
+        <section>
+          <h3 className="text-[10px] uppercase tracking-wider text-slate-500 font-medium mb-3">
+            Overlay Auto-Dismiss
+          </h3>
+          <div className="space-y-1">
+            {DISMISS_OPTIONS.map((opt) => (
+              <label
+                key={String(opt.value)}
+                className="flex items-center gap-2 py-1 cursor-pointer"
+                style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+              >
+                <input
+                  type="radio"
+                  name="overlayDismiss"
+                  checked={settings.overlayDismiss === opt.value}
+                  onChange={() => updateSetting('overlayDismiss', opt.value)}
+                  className="accent-accent-purple"
+                />
+                <span className="text-sm text-slate-300">{opt.label}</span>
+              </label>
+            ))}
+          </div>
+        </section>
+
+        {/* New Task Preview Duration */}
+        <section>
+          <h3 className="text-[10px] uppercase tracking-wider text-slate-500 font-medium mb-3">
+            New Task Preview Duration
+          </h3>
+          <p className="text-[10px] text-slate-600 mb-2">
+            How long to show the created task before closing
+          </p>
+          <div className="space-y-1">
+            {NEW_TASK_DISMISS_OPTIONS.map((opt) => (
+              <label
+                key={opt.value}
+                className="flex items-center gap-2 py-1 cursor-pointer"
+                style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+              >
+                <input
+                  type="radio"
+                  name="newTaskDismiss"
+                  checked={settings.newTaskDismiss === opt.value}
+                  onChange={() => updateSetting('newTaskDismiss', opt.value)}
+                  className="accent-accent-purple"
+                />
+                <span className="text-sm text-slate-300">{opt.label}</span>
+              </label>
+            ))}
+          </div>
+        </section>
+
+        {/* Task Completion Behavior */}
+        <section>
+          <h3 className="text-[10px] uppercase tracking-wider text-slate-500 font-medium mb-3">
+            When a Task is Completed
+          </h3>
+          <div className="space-y-1">
+            <label
+              className="flex items-center gap-2 py-1 cursor-pointer"
+              style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+            >
+              <input
+                type="radio"
+                name="completionBehavior"
+                checked={settings.taskCompletionBehavior === 'completed'}
+                onChange={() => updateSetting('taskCompletionBehavior', 'completed')}
+                className="accent-accent-purple"
+              />
+              <span className="text-sm text-slate-300">Move to completed</span>
+            </label>
+            <label
+              className="flex items-center gap-2 py-1 cursor-pointer"
+              style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+            >
+              <input
+                type="radio"
+                name="completionBehavior"
+                checked={settings.taskCompletionBehavior === 'delete'}
+                onChange={() => updateSetting('taskCompletionBehavior', 'delete')}
+                className="accent-accent-purple"
+              />
+              <div>
+                <span className="text-sm text-slate-300">Delete permanently</span>
+                <p className="text-[10px] text-slate-600 mt-0.5">
+                  Task and all its data will be removed
+                </p>
+              </div>
+            </label>
+          </div>
+        </section>
+
+        {/* Overlay Behavior */}
+        <section>
+          <h3 className="text-[10px] uppercase tracking-wider text-slate-500 font-medium mb-3">
+            Window Behavior
+          </h3>
+          <label
+            className="flex items-center gap-2 py-1 cursor-pointer"
+            style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+          >
+            <input
+              type="checkbox"
+              checked={settings.hideMainOnOverlay}
+              onChange={() => updateSetting('hideMainOnOverlay', !settings.hideMainOnOverlay)}
+              className="accent-accent-purple"
+            />
+            <div>
+              <span className="text-sm text-slate-300">Hide main window when using shortcuts</span>
+              <p className="text-[10px] text-slate-600 mt-0.5">
+                Minimizes the log window so it doesn't appear behind the overlay
+              </p>
+            </div>
+          </label>
+        </section>
+
+        {/* Reset to Defaults */}
+        <section className="pt-2">
+          <button
+            onClick={async () => {
+              const updated = await ipc.resetSettings();
+              setSettings(updated);
+            }}
+            className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-slate-300 text-sm transition-colors"
+            style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+          >
+            Reset to Defaults
+          </button>
+        </section>
+
+      </div>
+    </div>
+  );
+}

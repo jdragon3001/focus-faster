@@ -1,4 +1,4 @@
-import type { AppState, Task, SubStep, LogEntry, Session, OverlayMode } from './types';
+import type { AppState, Task, SubStep, LogEntry, Session, OverlayMode, Settings } from './types';
 
 export interface ElectronAPI {
   // State
@@ -15,6 +15,14 @@ export interface ElectronAPI {
     updates: { title?: string; status?: 'active' | 'completed'; ended_at?: string | null }
   ): Promise<Task | null>;
   getTasks(): Promise<Task[]>;
+  deleteTask(taskId: string): Promise<void>;
+  searchTasks(query: string): Promise<Task[]>;
+
+  // Settings
+  getSettings(): Promise<Settings>;
+  updateSettings(partial: Partial<Settings>): Promise<Settings>;
+  resetSettings(): Promise<Settings>;
+  getShortcutStatus(): Promise<Record<string, boolean>>;
 
   // Substeps
   createSubstep(taskId: string, text: string): Promise<SubStep | null>;
@@ -47,13 +55,14 @@ export interface ElectronAPI {
   onCompletionSuggestion(
     callback: (data: { substepId: string; substepText: string }) => void
   ): () => void;
-  onSubstepSuggestions(callback: (data: { suggestions: string[] }) => void): () => void;
+  onSubstepSuggestions(callback: (data: { taskId?: string; suggestions: string[] }) => void): () => void;
   onStopRecording(callback: () => void): () => void;
   onAutoRecord(callback: () => void): () => void;
   onDataChanged(callback: (data: { type: string; taskId: string }) => void): () => void;
 
   // Overlay
   showOverlay(mode: string): Promise<void>;
+  showMainWindow(): Promise<void>;
 
   // Recording state
   setRecording(recording: boolean): Promise<void>;

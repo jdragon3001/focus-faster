@@ -35,6 +35,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   getTasks: (): Promise<unknown> => ipcRenderer.invoke('get-tasks'),
 
+  deleteTask: (taskId: string): Promise<void> =>
+    ipcRenderer.invoke('delete-task', taskId),
+
+  searchTasks: (query: string): Promise<unknown> =>
+    ipcRenderer.invoke('search-tasks', query),
+
   // ─── Substeps ─────────────────────────────────────────────────────
 
   createSubstep: (taskId: string, text: string): Promise<unknown> =>
@@ -86,6 +92,19 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getLogEntries: (taskId: string): Promise<unknown> =>
     ipcRenderer.invoke('get-log-entries', taskId),
 
+  // ─── Settings ────────────────────────────────────────────────────
+
+  getSettings: (): Promise<unknown> => ipcRenderer.invoke('get-settings'),
+
+  updateSettings: (partial: Record<string, unknown>): Promise<unknown> =>
+    ipcRenderer.invoke('update-settings', partial),
+
+  resetSettings: (): Promise<unknown> =>
+    ipcRenderer.invoke('reset-settings'),
+
+  getShortcutStatus: (): Promise<Record<string, boolean>> =>
+    ipcRenderer.invoke('get-shortcut-status'),
+
   // ─── Events (main → renderer) ────────────────────────────────────
 
   onCompletionSuggestion: (
@@ -102,11 +121,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
 
   onSubstepSuggestions: (
-    callback: (data: { suggestions: string[] }) => void
+    callback: (data: { taskId?: string; suggestions: string[] }) => void
   ): (() => void) => {
     const listener = (
       _event: Electron.IpcRendererEvent,
-      data: { suggestions: string[] }
+      data: { taskId?: string; suggestions: string[] }
     ) => callback(data);
     ipcRenderer.on('substep-suggestions', listener);
     return () => {
@@ -140,6 +159,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   showOverlay: (mode: string): Promise<void> =>
     ipcRenderer.invoke('show-overlay', mode),
+
+  showMainWindow: (): Promise<void> =>
+    ipcRenderer.invoke('show-main-window'),
 
   setRecording: (recording: boolean): Promise<void> =>
     ipcRenderer.invoke('set-recording', recording),

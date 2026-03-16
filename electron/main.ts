@@ -2,9 +2,9 @@ import { app, BrowserWindow, globalShortcut, ipcMain, Tray, Menu, nativeImage, s
 import path from 'node:path';
 import started from 'electron-squirrel-startup';
 import { config } from 'dotenv';
-import { initDatabase, closeDatabase, endSession, updateTask, getAllTasks } from './db';
-import { initState, getState, updateState } from './state';
-import { registerIpcHandlers } from './ipc-handlers';
+import { initDatabase, closeDatabase, endSession, updateTask, getAllTasks, deleteTask } from './db';
+import { initState, getState, updateState, getSettings } from './state';
+import { registerIpcHandlers, setShortcutRegistrar, setDismissTimerClearer, setBlurSuppressionSetter } from './ipc-handlers';
 
 // Load environment variables from .env
 config();
@@ -24,6 +24,9 @@ const preloadPath = path.join(__dirname, 'preload.js');
 
 let overlayReady = false;
 let lastShowTime = 0;
+let suppressNextBlur = false;
+let suppressBlurUntil = 0; // timestamp — suppress blur until this time (for post-recording results)
+let viewDismissTimer: ReturnType<typeof setTimeout> | null = null;
 
 function createOverlayWindow(): BrowserWindow {
   overlayReady = false;
@@ -73,12 +76,20 @@ function createOverlayWindow(): BrowserWindow {
   });
 
   win.on('blur', () => {
+    if (suppressNextBlur) {
+      suppressNextBlur = false;
+      return;
+    }
     const state = getState();
     if (state.isRecording || state.isTranscribing) return;
     if (win.isDestroyed()) return;
     // Don't hide if we just showed the overlay (blur can fire on show)
     if (Date.now() - lastShowTime < 500) return;
-    win.hide();
+    // If a view-dismiss timer is running, let it handle the dismiss instead
+    if (viewDismissTimer) return;
+    // Don't blur-dismiss while showing post-recording results
+    if (Date.now() < suppressBlurUntil) return;
+    hideOverlay();
     updateState({ overlayMode: 'hidden' });
   });
 
@@ -149,16 +160,17 @@ function rebuildTrayMenu(): void {
     : null;
   const hasActiveSession = state.activeSession !== null;
 
+  const shortcuts = getSettings().shortcuts;
   const contextMenu = Menu.buildFromTemplate([
     {
       label: currentTask ? currentTask.title : 'No active task',
       enabled: false,
     },
     { type: 'separator' },
-    { label: 'Open Log', click: () => showMainWindow() },
-    { label: 'New Task', accelerator: 'Alt+N', click: () => showOverlay('new-task') },
-    { label: 'Log Update', accelerator: 'Alt+Space', click: () => showOverlay('task') },
-    { label: 'View Task', accelerator: 'Alt+B', click: () => showOverlay('task', false) },
+    { label: 'Open Log', accelerator: shortcuts.mainWindow, click: () => showMainWindow() },
+    { label: 'New Task', accelerator: shortcuts.newTask, click: () => showOverlay('new-task') },
+    { label: 'Log Update', accelerator: shortcuts.logUpdate, click: () => showOverlay('task') },
+    { label: 'View Task', accelerator: shortcuts.viewTask, click: () => showOverlay('task') },
     { type: 'separator' },
     {
       label: 'End Session',
@@ -178,7 +190,12 @@ function rebuildTrayMenu(): void {
           if (state.activeSession) {
             endSession(state.activeSession.id);
           }
-          updateTask(currentTask.id, { status: 'completed', ended_at: new Date().toISOString() });
+          const settings = getSettings();
+          if (settings.taskCompletionBehavior === 'delete') {
+            deleteTask(currentTask.id);
+          } else {
+            updateTask(currentTask.id, { status: 'completed', ended_at: new Date().toISOString() });
+          }
           updateState({
             activeSession: null,
             currentTaskId: null,
@@ -206,6 +223,11 @@ function createTray(): Tray {
   });
 
   return newTray;
+}
+
+function hideOverlay() {
+  if (!overlayWindow || overlayWindow.isDestroyed()) return;
+  overlayWindow.hide();
 }
 
 let pendingOverlayMode: 'task' | 'new-task' | null = null;
@@ -237,7 +259,11 @@ function showOverlay(mode: 'task' | 'new-task' = 'task', autoRecord = true) {
 
     // If overlay is visible and NOT recording, toggle it off
     if (overlayWindow.isVisible() && !state.isRecording) {
-      overlayWindow.hide();
+      if (viewDismissTimer) {
+        clearTimeout(viewDismissTimer);
+        viewDismissTimer = null;
+      }
+      hideOverlay();
       updateState({ overlayMode: 'hidden' });
       return;
     }
@@ -263,14 +289,43 @@ function showOverlay(mode: 'task' | 'new-task' = 'task', autoRecord = true) {
       updateState({ overlayPosition: { x: 24, y: 24 } });
     }
 
+    // Hide main window if setting is on, so it doesn't appear behind the overlay
+    const settings = getSettings();
+    if (settings.hideMainOnOverlay && mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) {
+      mainWindow.hide();
+    }
+
     overlayWindow.show();
     overlayWindow.focus();
 
     lastShowTime = Date.now();
 
+    // Clear any pending view dismiss timer
+    if (viewDismissTimer) {
+      clearTimeout(viewDismissTimer);
+      viewDismissTimer = null;
+    }
+
     // Auto-start recording when opening in task mode (not task-view)
     if (mode === 'task' && autoRecord) {
       overlayWindow.webContents.send('auto-record');
+    }
+
+    // View-task mode (Option+B): auto-dismiss based on settings
+    if (mode === 'task' && !autoRecord) {
+      const settings = getSettings();
+      if (settings.overlayDismiss !== 'manual') {
+        const ms = (settings.overlayDismiss as number) * 1000;
+        if (ms <= 0 || !isFinite(ms)) return;
+        const win = overlayWindow;
+        viewDismissTimer = setTimeout(() => {
+          viewDismissTimer = null;
+          if (win && !win.isDestroyed() && win.isVisible()) {
+            hideOverlay();
+            updateState({ overlayMode: 'hidden' });
+          }
+        }, ms);
+      }
     }
   } catch (err) {
     console.error('[main] showOverlay error, will recreate:', err);
@@ -293,22 +348,52 @@ function showMainWindow() {
   }
 }
 
-function registerGlobalShortcuts() {
-  // Option+Space — log update (most frequent action)
-  globalShortcut.register('Alt+Space', () => {
-    showOverlay('task');
-  });
+function registerGlobalShortcuts(): Record<string, boolean> {
+  globalShortcut.unregisterAll();
 
-  // Option+N — new task
-  globalShortcut.register('Alt+N', () => {
-    showOverlay('new-task');
-  });
+  const settings = getSettings();
+  const shortcuts = settings.shortcuts;
+  const status: Record<string, boolean> = {};
 
-  // Option+B — view task (no recording)
-  globalShortcut.register('Alt+B', () => {
-    showOverlay('task', false);
-  });
+  const withBlurSuppress = (fn: () => void) => () => {
+    suppressNextBlur = true;
+    setTimeout(() => { suppressNextBlur = false; }, 500);
+    fn();
+  };
+
+  try {
+    status.logUpdate = globalShortcut.register(shortcuts.logUpdate, withBlurSuppress(() => showOverlay('task')));
+  } catch (e) {
+    console.error(`[shortcuts] Failed to register logUpdate (${shortcuts.logUpdate}):`, e);
+    status.logUpdate = false;
+  }
+
+  try {
+    status.newTask = globalShortcut.register(shortcuts.newTask, withBlurSuppress(() => showOverlay('new-task')));
+  } catch (e) {
+    console.error(`[shortcuts] Failed to register newTask (${shortcuts.newTask}):`, e);
+    status.newTask = false;
+  }
+
+  try {
+    status.viewTask = globalShortcut.register(shortcuts.viewTask, withBlurSuppress(() => showOverlay('task')));
+  } catch (e) {
+    console.error(`[shortcuts] Failed to register viewTask (${shortcuts.viewTask}):`, e);
+    status.viewTask = false;
+  }
+
+  try {
+    status.mainWindow = globalShortcut.register(shortcuts.mainWindow, withBlurSuppress(() => showMainWindow()));
+  } catch (e) {
+    console.error(`[shortcuts] Failed to register mainWindow (${shortcuts.mainWindow}):`, e);
+    status.mainWindow = false;
+  }
+
+  return status;
 }
+
+// Exported so ipc-handlers can re-register after settings change
+export { registerGlobalShortcuts };
 
 // App lifecycle
 app.on('ready', () => {
@@ -316,6 +401,16 @@ app.on('ready', () => {
   initDatabase();
   initState();
   registerIpcHandlers();
+  setShortcutRegistrar(registerGlobalShortcuts);
+  setDismissTimerClearer(() => {
+    if (viewDismissTimer) {
+      clearTimeout(viewDismissTimer);
+      viewDismissTimer = null;
+    }
+  });
+  setBlurSuppressionSetter((untilMs: number) => {
+    suppressBlurUntil = untilMs;
+  });
 
   // Create windows and tray
   overlayWindow = createOverlayWindow();
@@ -329,6 +424,11 @@ app.on('ready', () => {
   // Show overlay from renderer (e.g., EmptyState "Create a Task" button)
   ipcMain.handle('show-overlay', (_event: Electron.IpcMainInvokeEvent, mode: string) => {
     showOverlay(mode as 'task' | 'new-task');
+  });
+
+  // Show main window from overlay
+  ipcMain.handle('show-main-window', () => {
+    showMainWindow();
   });
 
   // Resize overlay to fit content
@@ -357,7 +457,8 @@ app.on('window-all-closed', () => {
 });
 
 app.on('activate', () => {
-  showMainWindow();
+  // Menu bar app: don't auto-show main window on activate.
+  // Main window is accessed via tray icon click or Alt+V shortcut.
 });
 
 app.on('before-quit', () => {

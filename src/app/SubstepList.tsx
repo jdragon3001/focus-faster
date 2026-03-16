@@ -151,19 +151,26 @@ export function SubstepList({ taskId }: SubstepListProps) {
   const fetchSubsteps = useCallback(async () => {
     const data = await ipc.getSubsteps(taskId);
     setSubsteps(data);
+    // Remove suggestions that now exist as substeps
+    const existingTexts = new Set(data.map((s) => s.text.toLowerCase()));
+    setSuggestions((prev) => prev.filter((s) => !existingTexts.has(s.toLowerCase())));
   }, [taskId]);
 
   useEffect(() => {
     fetchSubsteps();
   }, [fetchSubsteps]);
 
-  // Listen for substep suggestions from Claude
+  // Listen for substep suggestions from Claude — only for this task
   useEffect(() => {
     const unsub = ipc.onSubstepSuggestions((data) => {
-      setSuggestions(data.suggestions);
+      if (data.taskId && data.taskId !== taskId) return;
+      // Filter out suggestions that already exist as substeps
+      const existingTexts = new Set(substeps.map((s) => s.text.toLowerCase()));
+      const filtered = data.suggestions.filter((s) => !existingTexts.has(s.toLowerCase()));
+      setSuggestions(filtered);
     });
     return unsub;
-  }, []);
+  }, [taskId, substeps]);
 
   // Clear suggestions when task changes
   useEffect(() => {

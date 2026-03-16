@@ -1,4 +1,4 @@
-import type { AppState, Task, SubStep, LogEntry, Session, OverlayMode } from '../shared/types';
+import type { AppState, Task, SubStep, LogEntry, Session, OverlayMode, Settings } from '../shared/types';
 
 export const ipc = {
   // ─── State ────────────────────────────────────────────────────────
@@ -38,6 +38,30 @@ export const ipc = {
 
   getTasks(): Promise<Task[]> {
     return window.electronAPI.getTasks();
+  },
+
+  deleteTask(taskId: string): Promise<void> {
+    return window.electronAPI.deleteTask(taskId);
+  },
+
+  searchTasks(query: string): Promise<Task[]> {
+    return window.electronAPI.searchTasks(query);
+  },
+
+  getSettings(): Promise<Settings> {
+    return window.electronAPI.getSettings();
+  },
+
+  updateSettings(partial: Partial<Settings>): Promise<Settings> {
+    return window.electronAPI.updateSettings(partial);
+  },
+
+  resetSettings(): Promise<Settings> {
+    return window.electronAPI.resetSettings();
+  },
+
+  getShortcutStatus(): Promise<Record<string, boolean>> {
+    return window.electronAPI.getShortcutStatus();
   },
 
   // ─── Substeps ─────────────────────────────────────────────────────
@@ -114,7 +138,7 @@ export const ipc = {
     return window.electronAPI.onCompletionSuggestion(callback);
   },
 
-  onSubstepSuggestions(callback: (data: { suggestions: string[] }) => void): () => void {
+  onSubstepSuggestions(callback: (data: { taskId?: string; suggestions: string[] }) => void): () => void {
     return window.electronAPI.onSubstepSuggestions(callback);
   },
 
@@ -132,6 +156,10 @@ export const ipc = {
 
   showOverlay(mode: string): Promise<void> {
     return window.electronAPI.showOverlay(mode);
+  },
+
+  showMainWindow(): Promise<void> {
+    return window.electronAPI.showMainWindow();
   },
 
   setRecording(recording: boolean): Promise<void> {

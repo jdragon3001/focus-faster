@@ -35,6 +35,19 @@ export interface Session {
 
 export type OverlayMode = 'hidden' | 'task' | 'new-task';
 
+export interface Settings {
+  taskCompletionBehavior: 'completed' | 'delete';
+  shortcuts: {
+    logUpdate: string;
+    newTask: string;
+    viewTask: string;
+    mainWindow: string;
+  };
+  overlayDismiss: 'manual' | number; // 'manual' or seconds (e.g. 3, 5)
+  newTaskDismiss: number; // seconds to show new task result before switching to task mode
+  hideMainOnOverlay: boolean; // hide main window when overlay shortcuts are used
+}
+
 export interface AppState {
   currentTaskId: string | null;
   activeSession: Session | null;

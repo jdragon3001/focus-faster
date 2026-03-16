@@ -23,6 +23,7 @@ export function TaskDetail({ taskId }: TaskDetailProps) {
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState('');
   const [sessionElapsed, setSessionElapsed] = useState(0);
+  const [completionBehavior, setCompletionBehavior] = useState<'completed' | 'delete'>('completed');
   const titleInputRef = useRef<HTMLInputElement>(null);
 
   const currentTaskId = useStore((s) => s.currentTaskId);
@@ -43,8 +44,10 @@ export function TaskDetail({ taskId }: TaskDetailProps) {
 
   useEffect(() => {
     fetchData();
+    ipc.getSettings().then((s) => setCompletionBehavior(s.taskCompletionBehavior));
     const unsub = ipc.onStateUpdate(() => {
       fetchData();
+      ipc.getSettings().then((s) => setCompletionBehavior(s.taskCompletionBehavior));
     });
     return unsub;
   }, [fetchData]);
@@ -107,10 +110,15 @@ export function TaskDetail({ taskId }: TaskDetailProps) {
     if (activeSession) {
       await ipc.endSession(activeSession.id);
     }
-    await ipc.updateTask(task.id, {
-      status: 'completed',
-      ended_at: new Date().toISOString(),
-    });
+    const settings = await ipc.getSettings();
+    if (settings.taskCompletionBehavior === 'delete') {
+      await ipc.deleteTask(task.id);
+    } else {
+      await ipc.updateTask(task.id, {
+        status: 'completed',
+        ended_at: new Date().toISOString(),
+      });
+    }
   };
 
   const handleResumeTask = async () => {
@@ -211,10 +219,14 @@ export function TaskDetail({ taskId }: TaskDetailProps) {
             </button>
             <button
               onClick={handleMarkComplete}
-              className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-accent-rose/20 text-slate-400 hover:text-accent-rose text-sm transition-colors"
+              className={`px-4 py-2 rounded-lg text-sm transition-colors ${
+                completionBehavior === 'delete'
+                  ? 'bg-red-900/30 hover:bg-red-800/40 text-red-400 hover:text-red-300'
+                  : 'bg-slate-800 hover:bg-accent-rose/20 text-slate-400 hover:text-accent-rose'
+              }`}
               style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
             >
-              Mark Complete
+              {completionBehavior === 'delete' ? 'Complete & Delete' : 'Mark Complete'}
             </button>
           </>
         ) : (

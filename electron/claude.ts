@@ -12,7 +12,8 @@ function getClient(): Anthropic {
 
 interface TranscriptAnalysis {
   cleaned_text: string;
-  completed_substep_ids: string[];
+  confidence: number;
+  completed_substeps: Array<{ id: string; confidence: number }>;
   suggested_substeps: string[];
 }
 
@@ -52,8 +53,9 @@ export async function analyzeTranscript(context: AnalyzeContext): Promise<Transc
 
 Given the task context and the new transcript, return a JSON object with:
 1. "cleaned_text": Convert the transcript into a concise changelog-style entry. Write in past tense, third person (e.g. "Downloaded bank statements and imported into Excel"). Remove filler words, false starts, and verbal tics. Distill to the essential actions taken. Keep it to 1-2 sentences max. No commentary or labels.
-2. "completed_substep_ids": Array of substep IDs that the transcript clearly and unambiguously indicates were finished. Only include if you are highly confident. When in doubt, do not include. Return an empty array if none.
-3. "suggested_substeps": Array of 1-2 brief, specific next sub-steps the user hasn't mentioned. Empty array if none are obvious.
+2. "confidence": A number from 0 to 1 representing your overall confidence in the accuracy of this analysis (how clearly the transcript maps to the task context).
+3. "completed_substeps": Array of objects { "id": "<substep_id>", "confidence": <0-1> } for substeps the transcript indicates were finished. The confidence score (0-1) represents how certain you are that this specific substep was completed. Only include substeps you believe were completed. Return an empty array if none.
+4. "suggested_substeps": Array of 1-2 brief, specific next sub-steps the user hasn't mentioned. Empty array if none are obvious.
 
 Return ONLY valid JSON. No markdown, no code fences, no commentary.`,
       messages: [{
@@ -77,7 +79,13 @@ New transcript to analyze:
     // Validate shape — fallback for each field independently
     return {
       cleaned_text: typeof parsed.cleaned_text === 'string' ? parsed.cleaned_text : context.rawTranscript,
-      completed_substep_ids: Array.isArray(parsed.completed_substep_ids) ? parsed.completed_substep_ids : [],
+      confidence: typeof parsed.confidence === 'number' ? parsed.confidence : 0.5,
+      completed_substeps: Array.isArray(parsed.completed_substeps)
+        ? parsed.completed_substeps.filter(
+            (s): s is { id: string; confidence: number } =>
+              typeof s === 'object' && s !== null && typeof s.id === 'string' && typeof s.confidence === 'number'
+          )
+        : [],
       suggested_substeps: Array.isArray(parsed.suggested_substeps) ? parsed.suggested_substeps : [],
     };
   } catch (error) {

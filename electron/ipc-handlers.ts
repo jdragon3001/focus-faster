@@ -1,5 +1,6 @@
 import { ipcMain, BrowserWindow } from 'electron';
-import { getState, updateState, broadcastState, setTasksFetcher } from './state';
+import { getState, updateState, broadcastState, setTasksFetcher, getSettings, updateSettings, resetSettings } from './state';
+import type { Settings } from '../src/shared/types';
 import * as db from './db';
 import { analyzeTranscript, generateSessionSummary, parseNewTaskTranscript } from './claude';
 import type { OverlayMode } from '../src/shared/types';
@@ -29,6 +30,23 @@ function getOpenAI(): OpenAI {
   return openaiClient;
 }
 
+let reregisterShortcuts: (() => Record<string, boolean>) | null = null;
+let lastShortcutStatus: Record<string, boolean> = {};
+let clearDismissTimer: (() => void) | null = null;
+let setBlurSuppression: ((untilMs: number) => void) | null = null;
+
+export function setShortcutRegistrar(fn: () => Record<string, boolean>): void {
+  reregisterShortcuts = fn;
+}
+
+export function setDismissTimerClearer(fn: () => void): void {
+  clearDismissTimer = fn;
+}
+
+export function setBlurSuppressionSetter(fn: (untilMs: number) => void): void {
+  setBlurSuppression = fn;
+}
+
 export function registerIpcHandlers(): void {
   // Wire up task fetcher so getState() always includes fresh DB tasks
   setTasksFetcher(() => db.getAllTasks());
@@ -45,6 +63,10 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('set-overlay-mode', (_event, mode: OverlayMode) => {
     updateState({ overlayMode: mode });
+    // Clear blur suppression when overlay is explicitly hidden
+    if (mode === 'hidden' && setBlurSuppression) {
+      setBlurSuppression(0);
+    }
   });
 
   ipcMain.handle('save-overlay-position', (_event, position: { x: number; y: number }) => {
@@ -53,13 +75,23 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('set-recording', (_event, recording: boolean) => {
     updateState({ isRecording: recording });
+    // When recording stops, suppress blur for 30s so results stay visible
+    // (the renderer's auto-dismiss timer handles actual dismissal)
+    if (!recording && setBlurSuppression) {
+      setBlurSuppression(Date.now() + 30000);
+    }
+    // When recording starts, clear any auto-dismiss timer so the overlay stays open
+    if (recording && clearDismissTimer) {
+      clearDismissTimer();
+    }
   });
 
 
   // ─── Tasks ────────────────────────────────────────────────────────
 
   ipcMain.handle('create-task', (_event, title: string) => {
-    const task = db.createTask(title);
+    if (!title || !title.trim()) return null;
+    const task = db.createTask(title.trim());
     updateState({ tasks: db.getAllTasks(), currentTaskId: task.id });
     return task;
   });
@@ -68,6 +100,24 @@ export function registerIpcHandlers(): void {
     const task = db.updateTask(taskId, updates);
     updateState({ tasks: db.getAllTasks() });
     return task;
+  });
+
+  ipcMain.handle('delete-task', (_event, taskId: string) => {
+    const state = getState();
+    // End active session before deleting to avoid race with async summary generation
+    if (state.currentTaskId === taskId && state.activeSession) {
+      db.endSession(state.activeSession.id);
+    }
+    db.deleteTask(taskId);
+    if (state.currentTaskId === taskId) {
+      updateState({ tasks: db.getAllTasks(), currentTaskId: null, activeSession: null });
+    } else {
+      updateState({ tasks: db.getAllTasks() });
+    }
+  });
+
+  ipcMain.handle('search-tasks', (_event, query: string) => {
+    return db.searchTasks(query);
   });
 
   ipcMain.handle('get-tasks', () => {
@@ -207,18 +257,37 @@ export function registerIpcHandlers(): void {
         db.updateLogEntry(logEntry.id, { cleaned_text: analysis.cleaned_text });
         broadcastDataChanged('log-entries', taskId);
 
-        // Auto-complete substeps that Claude detected as done
-        if (analysis.completed_substep_ids.length > 0) {
-          for (const substepId of analysis.completed_substep_ids) {
+        // Handle substep completions based on confidence
+        if (analysis.completed_substeps.length > 0) {
+          let anyAutoCompleted = false;
+          for (const { id: substepId, confidence } of analysis.completed_substeps) {
             const substep = substeps.find(s => s.id === substepId);
-            if (substep && !substep.completed) {
+            if (!substep || substep.completed) continue;
+
+            if (confidence >= 0.85) {
+              // High confidence — auto-mark complete
               db.updateSubstep(substepId, {
                 completed: true,
                 completed_at: new Date().toISOString(),
               });
+              anyAutoCompleted = true;
+            } else {
+              // Low confidence — send suggestion to renderers
+              BrowserWindow.getAllWindows().forEach(win => {
+                try {
+                  if (!win.isDestroyed() && !win.webContents.isDestroyed()) {
+                    win.webContents.send('completion-suggestion', {
+                      substepId: substep.id,
+                      substepText: substep.text,
+                    });
+                  }
+                } catch { /* destroyed */ }
+              });
             }
           }
-          broadcastDataChanged('substeps', taskId);
+          if (anyAutoCompleted) {
+            broadcastDataChanged('substeps', taskId);
+          }
         }
 
         // Send substep suggestions to renderers
@@ -227,6 +296,7 @@ export function registerIpcHandlers(): void {
             try {
               if (!win.isDestroyed() && !win.webContents.isDestroyed()) {
                 win.webContents.send('substep-suggestions', {
+                  taskId,
                   suggestions: analysis.suggested_substeps,
                 });
               }
@@ -291,13 +361,21 @@ export function registerIpcHandlers(): void {
       const parsed = await parseNewTaskTranscript(transcription.text);
 
       if (!parsed) {
-        const task = db.createTask(transcription.text.slice(0, 80));
+        const fallbackTitle = transcription.text.trim().slice(0, 80);
+        if (!fallbackTitle) {
+          return { error: 'Could not determine a task name. Please try again.' };
+        }
+        const task = db.createTask(fallbackTitle);
         const session = db.createSession(task.id);
         updateState({ tasks: db.getAllTasks(), currentTaskId: task.id, activeSession: session });
         return { task, substeps: [], transcript: transcription.text };
       }
 
-      const task = db.createTask(parsed.title);
+      const title = parsed.title.trim();
+      if (!title) {
+        return { error: 'Could not determine a task name. Please try again.' };
+      }
+      const task = db.createTask(title);
       const session = db.createSession(task.id);
 
       // Create any substeps the user explicitly mentioned
@@ -344,5 +422,47 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('get-log-entries', (_event, taskId: string) => {
     return db.getLogEntries(taskId);
+  });
+
+  // ─── Settings ──────────────────────────────────────────────────────
+
+  ipcMain.handle('get-settings', () => {
+    return getSettings();
+  });
+
+  ipcMain.handle('update-settings', (_event, partial: Partial<Settings>) => {
+    // Duplicate shortcut detection
+    if (partial.shortcuts) {
+      const currentSettings = getSettings();
+      const mergedShortcuts = { ...currentSettings.shortcuts, ...partial.shortcuts };
+      const values = Object.values(mergedShortcuts);
+      const seen = new Set<string>();
+      for (const v of values) {
+        if (seen.has(v)) {
+          return { error: `Duplicate shortcut detected: ${v}` };
+        }
+        seen.add(v);
+      }
+    }
+
+    const updated = updateSettings(partial);
+    if (partial.shortcuts && reregisterShortcuts) {
+      lastShortcutStatus = reregisterShortcuts();
+    }
+    broadcastState();
+    return updated;
+  });
+
+  ipcMain.handle('get-shortcut-status', () => {
+    return lastShortcutStatus;
+  });
+
+  ipcMain.handle('reset-settings', () => {
+    const updated = resetSettings();
+    if (reregisterShortcuts) {
+      lastShortcutStatus = reregisterShortcuts();
+    }
+    broadcastState();
+    return updated;
   });
 }
