@@ -1,9 +1,18 @@
 import Anthropic from '@anthropic-ai/sdk';
 
 let client: Anthropic | null = null;
+let currentAnthropicKey = '';
+
+export function setAnthropicKey(key: string): void {
+  if (key !== currentAnthropicKey) {
+    currentAnthropicKey = key;
+    client = null; // force re-creation with new key
+  }
+}
+
 function getClient(): Anthropic {
   if (!client) {
-    client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+    client = new Anthropic({ apiKey: currentAnthropicKey || process.env.ANTHROPIC_API_KEY });
   }
   return client;
 }
@@ -33,7 +42,7 @@ interface SummaryContext {
 // ─── Transcript Analysis ────────────────────────────────────────────
 
 export async function analyzeTranscript(context: AnalyzeContext): Promise<TranscriptAnalysis | null> {
-  if (!process.env.ANTHROPIC_API_KEY) return null;
+  if (!currentAnthropicKey && !process.env.ANTHROPIC_API_KEY) return null;
 
   try {
     const anthropic = getClient();
@@ -102,7 +111,7 @@ interface ParsedNewTask {
 }
 
 export async function parseNewTaskTranscript(rawTranscript: string): Promise<ParsedNewTask | null> {
-  if (!process.env.ANTHROPIC_API_KEY) return null;
+  if (!currentAnthropicKey && !process.env.ANTHROPIC_API_KEY) return null;
 
   try {
     const anthropic = getClient();
@@ -145,7 +154,7 @@ Return ONLY valid JSON. No markdown, no code fences, no commentary.`,
 // ─── Session Summary ────────────────────────────────────────────────
 
 export async function generateSessionSummary(context: SummaryContext): Promise<string | null> {
-  if (!process.env.ANTHROPIC_API_KEY) return null;
+  if (!currentAnthropicKey && !process.env.ANTHROPIC_API_KEY) return null;
 
   try {
     const anthropic = getClient();

@@ -10,8 +10,12 @@ export function setTasksFetcher(fn: () => Task[]): void {
   tasksFetcher = fn;
 }
 
-const SETTINGS_DIR = path.join(app.getPath('userData'), 'data');
-const SETTINGS_FILE = path.join(SETTINGS_DIR, 'settings.json');
+function getSettingsDir(): string {
+  return path.join(app.getPath('userData'), 'data');
+}
+function getSettingsFile(): string {
+  return path.join(getSettingsDir(), 'settings.json');
+}
 
 export const DEFAULT_SETTINGS: Settings = {
   taskCompletionBehavior: 'completed',
@@ -48,6 +52,7 @@ let state: AppState = { ...DEFAULT_STATE };
 
 function loadPersistedSettings(): Partial<PersistedSettings> {
   try {
+    const SETTINGS_FILE = getSettingsFile();
     if (fs.existsSync(SETTINGS_FILE)) {
       const raw = fs.readFileSync(SETTINGS_FILE, 'utf-8');
       const parsed = JSON.parse(raw) as Partial<PersistedSettings>;
@@ -61,6 +66,8 @@ function loadPersistedSettings(): Partial<PersistedSettings> {
 
 function persistSettings(): void {
   try {
+    const SETTINGS_DIR = getSettingsDir();
+    const SETTINGS_FILE = getSettingsFile();
     if (!fs.existsSync(SETTINGS_DIR)) {
       fs.mkdirSync(SETTINGS_DIR, { recursive: true });
     }

@@ -73,6 +73,8 @@ export interface ElectronAPI {
   // Debug
   debugLog(message: string, data?: Record<string, unknown>): void;
 
+  getApiKeys(): Promise<{ openaiApiKey: string; anthropicApiKey: string }>;
+  saveApiKeys(keys: { openaiApiKey: string; anthropicApiKey: string }): Promise<void>;
 }
 
 declare global {

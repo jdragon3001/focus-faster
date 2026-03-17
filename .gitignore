@@ -5,3 +5,5 @@ out/
 .env
 data/
 *.db
+test-results/
+playwright-report/

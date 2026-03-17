@@ -116,9 +116,16 @@ function ShortcutInput({
 
 export function Settings({ onClose }: SettingsProps) {
   const [settings, setSettings] = useState<SettingsType | null>(null);
+  const [keyStatus, setKeyStatus] = useState<{ openaiApiKey: string; anthropicApiKey: string } | null>(null);
+  const [openaiInput, setOpenaiInput] = useState('');
+  const [anthropicInput, setAnthropicInput] = useState('');
+  const [keySaved, setKeySaved] = useState(false);
+
   const fetchData = useCallback(async () => {
     const s = await ipc.getSettings();
     setSettings(s);
+    const k = await ipc.getApiKeys();
+    setKeyStatus(k);
   }, []);
 
   useEffect(() => {
@@ -314,6 +321,72 @@ export function Settings({ onClose }: SettingsProps) {
               </p>
             </div>
           </label>
+        </section>
+
+        {/* API Keys */}
+        <section>
+          <h3 className="text-[10px] uppercase tracking-wider text-slate-500 font-medium mb-1">
+            API Keys
+          </h3>
+          <p className="text-[10px] text-slate-600 mb-3">
+            Keys are encrypted and stored on your device using macOS Keychain.
+          </p>
+          <div className="space-y-3">
+            <div>
+              <label className="block text-xs text-slate-400 mb-1">OpenAI API Key</label>
+              <div className="flex gap-2 items-center">
+                {keyStatus?.openaiApiKey && !openaiInput && (
+                  <span className="text-xs text-slate-500 font-mono">{keyStatus.openaiApiKey}</span>
+                )}
+                <input
+                  type="password"
+                  placeholder={keyStatus?.openaiApiKey ? 'Enter new key to replace' : 'sk-...'}
+                  value={openaiInput}
+                  onChange={e => setOpenaiInput(e.target.value)}
+                  className="flex-1 px-3 py-1.5 rounded-md text-xs bg-slate-800 border border-white/5 text-slate-200 placeholder-slate-600 focus:outline-none focus:border-slate-500"
+                  style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs text-slate-400 mb-1">Anthropic API Key</label>
+              <div className="flex gap-2 items-center">
+                {keyStatus?.anthropicApiKey && !anthropicInput && (
+                  <span className="text-xs text-slate-500 font-mono">{keyStatus.anthropicApiKey}</span>
+                )}
+                <input
+                  type="password"
+                  placeholder={keyStatus?.anthropicApiKey ? 'Enter new key to replace' : 'sk-ant-...'}
+                  value={anthropicInput}
+                  onChange={e => setAnthropicInput(e.target.value)}
+                  className="flex-1 px-3 py-1.5 rounded-md text-xs bg-slate-800 border border-white/5 text-slate-200 placeholder-slate-600 focus:outline-none focus:border-slate-500"
+                  style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+                />
+              </div>
+            </div>
+            <div className="flex items-center gap-3">
+              <button
+                onClick={async () => {
+                  await ipc.saveApiKeys({
+                    openaiApiKey: openaiInput || '',
+                    anthropicApiKey: anthropicInput || '',
+                  });
+                  setOpenaiInput('');
+                  setAnthropicInput('');
+                  const k = await ipc.getApiKeys();
+                  setKeyStatus(k);
+                  setKeySaved(true);
+                  setTimeout(() => setKeySaved(false), 2000);
+                }}
+                disabled={!openaiInput && !anthropicInput}
+                className="px-4 py-2 rounded-lg bg-accent-purple/20 hover:bg-accent-purple/30 text-accent-purple text-sm transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+                style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+              >
+                Save Keys
+              </button>
+              {keySaved && <span className="text-xs text-green-400">Saved</span>}
+            </div>
+          </div>
         </section>
 
         {/* Reset to Defaults */}

@@ -64,6 +64,14 @@ export const ipc = {
     return window.electronAPI.getShortcutStatus();
   },
 
+  getApiKeys(): Promise<{ openaiApiKey: string; anthropicApiKey: string }> {
+    return window.electronAPI.getApiKeys();
+  },
+
+  saveApiKeys(keys: { openaiApiKey: string; anthropicApiKey: string }): Promise<void> {
+    return window.electronAPI.saveApiKeys(keys);
+  },
+
   // ─── Substeps ─────────────────────────────────────────────────────
 
   createSubstep(taskId: string, text: string): Promise<SubStep | null> {

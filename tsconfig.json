@@ -18,5 +18,5 @@
       "@lib/*": ["src/lib/*"]
     }
   },
-  "include": ["electron/**/*", "src/**/*", "forge.env.d.ts"]
+  "include": ["electron/**/*", "src/**/*", "tests/**/*", "forge.env.d.ts"]
 }

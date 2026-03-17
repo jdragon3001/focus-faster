@@ -105,6 +105,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getShortcutStatus: (): Promise<Record<string, boolean>> =>
     ipcRenderer.invoke('get-shortcut-status'),
 
+  getApiKeys: (): Promise<{ openaiApiKey: string; anthropicApiKey: string }> =>
+    ipcRenderer.invoke('get-api-keys'),
+
+  saveApiKeys: (keys: { openaiApiKey: string; anthropicApiKey: string }): Promise<void> =>
+    ipcRenderer.invoke('save-api-keys', keys),
+
   // ─── Events (main → renderer) ────────────────────────────────────
 
   onCompletionSuggestion: (

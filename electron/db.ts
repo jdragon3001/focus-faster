@@ -9,11 +9,17 @@ let db: Database.Database;
 
 // ---------- Lifecycle ----------
 
-export function initDatabase(): void {
-  const dataDir = path.join(app.getPath('userData'), 'data');
-  fs.mkdirSync(dataDir, { recursive: true });
+export function initDatabase(customDbPath?: string): void {
+  let dbPath: string;
+  if (customDbPath) {
+    dbPath = customDbPath;
+  } else {
+    const dataDir = path.join(app.getPath('userData'), 'data');
+    fs.mkdirSync(dataDir, { recursive: true });
+    dbPath = path.join(dataDir, 'focus.db');
+  }
 
-  db = new Database(path.join(dataDir, 'focus.db'));
+  db = new Database(dbPath);
   db.pragma('journal_mode = WAL');
   db.pragma('foreign_keys = ON');
 
@@ -180,11 +186,11 @@ export function searchTasks(query: string): Task[] {
   return db.prepare(`
     SELECT DISTINCT t.* FROM tasks t
     LEFT JOIN log_entries le ON le.task_id = t.id
-    WHERE t.title LIKE ?1 ESCAPE '\\'
-       OR le.transcript LIKE ?1 ESCAPE '\\'
-       OR le.cleaned_text LIKE ?1 ESCAPE '\\'
+    WHERE t.title LIKE @pattern ESCAPE '\\'
+       OR le.transcript LIKE @pattern ESCAPE '\\'
+       OR le.cleaned_text LIKE @pattern ESCAPE '\\'
     ORDER BY t.created_at DESC
-  `).all(pattern) as Task[];
+  `).all({ pattern }) as Task[];
 }
 
 export function deleteTask(id: string): void {

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, globalShortcut, ipcMain, Tray, Menu, nativeImage, screen } from 'electron';
+import { app, BrowserWindow, globalShortcut, ipcMain, Tray, Menu, nativeImage, screen, systemPreferences, session } from 'electron';
 import path from 'node:path';
 import started from 'electron-squirrel-startup';
 import { config } from 'dotenv';
@@ -6,8 +6,9 @@ import { initDatabase, closeDatabase, endSession, updateTask, getAllTasks, delet
 import { initState, getState, updateState, getSettings } from './state';
 import { registerIpcHandlers, setShortcutRegistrar, setDismissTimerClearer, setBlurSuppressionSetter } from './ipc-handlers';
 
-// Load environment variables from .env
+// Load environment variables — try project .env first, then ~/.focus-faster.env for packaged builds
 config();
+config({ path: path.join(require('os').homedir(), '.focus-faster.env'), override: false });
 
 // Handle creating/removing shortcuts on Windows when installing/uninstalling.
 if (started) {
@@ -397,6 +398,20 @@ export { registerGlobalShortcuts };
 
 // App lifecycle
 app.on('ready', () => {
+  // Allow media (microphone) permission requests to pass through to macOS
+  session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
+    if (permission === 'media') {
+      callback(true);
+    } else {
+      callback(false);
+    }
+  });
+
+  // Request microphone access on macOS (shows system dialog if not yet granted)
+  if (process.platform === 'darwin') {
+    systemPreferences.askForMediaAccess('microphone').catch(() => {});
+  }
+
   // Initialize core systems
   initDatabase();
   initState();
@@ -457,8 +472,7 @@ app.on('window-all-closed', () => {
 });
 
 app.on('activate', () => {
-  // Menu bar app: don't auto-show main window on activate.
-  // Main window is accessed via tray icon click or Alt+V shortcut.
+  showMainWindow();
 });
 
 app.on('before-quit', () => {

@@ -2,7 +2,9 @@ import { ipcMain, BrowserWindow } from 'electron';
 import { getState, updateState, broadcastState, setTasksFetcher, getSettings, updateSettings, resetSettings } from './state';
 import type { Settings } from '../src/shared/types';
 import * as db from './db';
-import { analyzeTranscript, generateSessionSummary, parseNewTaskTranscript } from './claude';
+import { analyzeTranscript, generateSessionSummary, parseNewTaskTranscript, setAnthropicKey } from './claude';
+import { loadApiKeys, saveApiKeys } from './keys';
+import type { ApiKeys } from './keys';
 import type { OverlayMode } from '../src/shared/types';
 import OpenAI from 'openai';
 import * as fs from 'fs';
@@ -23,9 +25,22 @@ function broadcastDataChanged(type: string, taskId: string): void {
 }
 
 let openaiClient: OpenAI | null = null;
+let currentOpenAIKey = '';
+
+function applyStoredKeys(): void {
+  const keys = loadApiKeys();
+  if (keys.openaiApiKey) {
+    currentOpenAIKey = keys.openaiApiKey;
+    openaiClient = null;
+  }
+  if (keys.anthropicApiKey) {
+    setAnthropicKey(keys.anthropicApiKey);
+  }
+}
+
 function getOpenAI(): OpenAI {
   if (!openaiClient) {
-    openaiClient = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+    openaiClient = new OpenAI({ apiKey: currentOpenAIKey || process.env.OPENAI_API_KEY });
   }
   return openaiClient;
 }
@@ -48,6 +63,9 @@ export function setBlurSuppressionSetter(fn: (untilMs: number) => void): void {
 }
 
 export function registerIpcHandlers(): void {
+  // Load stored API keys on startup
+  applyStoredKeys();
+
   // Wire up task fetcher so getState() always includes fresh DB tasks
   setTasksFetcher(() => db.getAllTasks());
 
@@ -210,8 +228,8 @@ export function registerIpcHandlers(): void {
     }
 
     // 2. Check for API key early
-    if (!process.env.OPENAI_API_KEY) {
-      return { transcript: null, logEntry: null, error: 'Voice transcription not configured. Add your OpenAI API key to the .env file.' };
+    if (!currentOpenAIKey && !process.env.OPENAI_API_KEY) {
+      return { transcript: null, logEntry: null, error: 'Add your OpenAI API key in Settings to enable voice transcription.' };
     }
 
     // 3. Set transcribing state
@@ -336,8 +354,8 @@ export function registerIpcHandlers(): void {
   // ─── New Task from Voice ─────────────────────────────────────────
 
   ipcMain.handle('submit-new-task-audio', async (_event, audioBuffer: ArrayBuffer) => {
-    if (!process.env.OPENAI_API_KEY) {
-      return { error: 'Voice transcription not configured. Add your OpenAI API key to the .env file.' };
+    if (!currentOpenAIKey && !process.env.OPENAI_API_KEY) {
+      return { error: 'Add your OpenAI API key in Settings to enable voice transcription.' };
     }
 
     updateState({ isTranscribing: true });
@@ -464,5 +482,27 @@ export function registerIpcHandlers(): void {
     }
     broadcastState();
     return updated;
+  });
+
+  // ─── API Keys ──────────────────────────────────────────────────────
+
+  ipcMain.handle('get-api-keys', (): { openaiApiKey: string; anthropicApiKey: string } => {
+    const keys = loadApiKeys();
+    // Mask keys for display — only show last 4 chars
+    return {
+      openaiApiKey: keys.openaiApiKey ? `sk-...${keys.openaiApiKey.slice(-4)}` : '',
+      anthropicApiKey: keys.anthropicApiKey ? `sk-ant-...${keys.anthropicApiKey.slice(-4)}` : '',
+    };
+  });
+
+  ipcMain.handle('save-api-keys', (_event, keys: ApiKeys): void => {
+    saveApiKeys(keys);
+    if (keys.openaiApiKey) {
+      currentOpenAIKey = keys.openaiApiKey;
+      openaiClient = null;
+    }
+    if (keys.anthropicApiKey) {
+      setAnthropicKey(keys.anthropicApiKey);
+    }
   });
 }
