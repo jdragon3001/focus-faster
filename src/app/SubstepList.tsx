@@ -63,7 +63,7 @@ function SortableSubstep({
     <div
       ref={setNodeRef}
       style={style as React.CSSProperties}
-      className="group flex items-start gap-2.5 px-3 py-1.5 rounded-md hover:bg-white/[0.03] transition-colors"
+      className="group flex items-start gap-2.5 px-3 py-1.5 rounded-md hover:bg-slate-50 dark:hover:bg-white/[0.03] transition-colors"
     >
       {/* Drag handle */}
       <button
@@ -87,7 +87,7 @@ function SortableSubstep({
         className={`mt-0.5 w-4 h-4 rounded border flex-shrink-0 flex items-center justify-center transition-colors ${
           step.completed
             ? 'bg-accent-green/20 border-accent-green/40 text-accent-green'
-            : 'border-slate-600 hover:border-slate-400'
+            : 'border-slate-400 hover:border-slate-600 dark:border-slate-600 dark:hover:border-slate-400'
         }`}
       >
         {step.completed && (
@@ -107,15 +107,15 @@ function SortableSubstep({
             if (e.key === 'Enter') onSaveEdit(step.id);
             if (e.key === 'Escape') onCancelEdit();
           }}
-          className="flex-1 bg-slate-800 border border-slate-700 rounded px-2 py-0.5 text-sm text-slate-100 outline-none focus:border-slate-500"
+          className="flex-1 bg-slate-100 border border-slate-300 rounded px-2 py-0.5 text-sm text-slate-900 outline-none focus:border-slate-400 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-100 dark:focus:border-slate-500"
         />
       ) : (
         <span
           onClick={() => onStartEdit(step)}
           className={`flex-1 text-sm cursor-text ${
             step.completed
-              ? 'line-through text-slate-500'
-              : 'text-slate-200'
+              ? 'line-through text-slate-400 dark:text-slate-500'
+              : 'text-slate-700 dark:text-slate-200'
           }`}
         >
           {step.text}
@@ -298,7 +298,7 @@ export function SubstepList({ taskId }: SubstepListProps) {
             if (e.key === 'Enter') handleAdd();
           }}
           placeholder="+ Add a step..."
-          className="w-full bg-transparent border-none text-sm text-slate-300 placeholder:text-slate-600 outline-none py-1"
+          className="w-full bg-transparent border-none text-sm text-slate-600 placeholder:text-slate-400 dark:text-slate-300 dark:placeholder:text-slate-600 outline-none py-1"
           style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
         />
       </div>
@@ -309,11 +309,7 @@ export function SubstepList({ taskId }: SubstepListProps) {
           {suggestions.map((text, idx) => (
             <div
               key={idx}
-              className="group flex items-start gap-2.5 px-3 py-1.5 rounded-md"
-              style={{
-                border: '1px dashed rgba(255, 255, 255, 0.1)',
-                background: 'rgba(255, 255, 255, 0.01)',
-              }}
+              className="group flex items-start gap-2.5 px-3 py-1.5 rounded-md border border-dashed border-slate-300 bg-slate-50 dark:border-white/10 dark:bg-white/[0.01]"
             >
               <button
                 onClick={() => handleAcceptSuggestion(text)}

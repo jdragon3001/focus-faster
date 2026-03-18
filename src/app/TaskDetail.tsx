@@ -144,7 +144,7 @@ export function TaskDetail({ taskId }: TaskDetailProps) {
   }
 
   return (
-    <div className="flex-1 flex flex-col min-w-0 bg-slate-900">
+    <div className="flex-1 flex flex-col min-w-0 bg-white dark:bg-slate-900">
       {/* Title bar drag area */}
       <div
         className="h-7 flex-shrink-0"
@@ -164,13 +164,13 @@ export function TaskDetail({ taskId }: TaskDetailProps) {
               if (e.key === 'Enter') handleSaveTitle();
               if (e.key === 'Escape') setIsEditingTitle(false);
             }}
-            className="w-full text-xl font-semibold bg-slate-800 border border-slate-700 rounded-md px-3 py-1.5 text-slate-100 outline-none focus:border-slate-500"
+            className="w-full text-xl font-semibold bg-slate-100 border border-slate-300 rounded-md px-3 py-1.5 text-slate-900 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-100 outline-none focus:border-slate-400 dark:focus:border-slate-500"
             style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
           />
         ) : (
           <h1
             onClick={handleStartEditTitle}
-            className="text-xl font-semibold text-slate-100 cursor-text hover:text-white transition-colors"
+            className="text-xl font-semibold text-slate-900 dark:text-slate-100 cursor-text hover:text-black dark:hover:text-white transition-colors"
             style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
           >
             {task.title}
@@ -194,7 +194,7 @@ export function TaskDetail({ taskId }: TaskDetailProps) {
       </div>
 
       {/* Divider */}
-      <div className="mx-6 border-t border-white/5" />
+      <div className="mx-6 border-t border-slate-200 dark:border-white/5" />
 
       {/* Log section */}
       <div className="px-6 pt-4 pb-2 flex-shrink-0">
@@ -207,12 +207,12 @@ export function TaskDetail({ taskId }: TaskDetailProps) {
       </div>
 
       {/* Action buttons */}
-      <div className="px-6 py-4 border-t border-white/5 flex gap-3 flex-shrink-0">
+      <div className="px-6 py-4 border-t border-slate-200 dark:border-white/5 flex gap-3 flex-shrink-0">
         {hasActiveSession ? (
           <>
             <button
               onClick={handleEndSession}
-              className="px-4 py-2 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-300 text-sm transition-colors"
+              className="px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 dark:bg-slate-700 dark:hover:bg-slate-600 dark:text-slate-300 text-sm transition-colors"
               style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
             >
               End Session

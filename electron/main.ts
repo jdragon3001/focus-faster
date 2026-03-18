@@ -61,6 +61,8 @@ function createOverlayWindow(): BrowserWindow {
 
   win.webContents.once('did-finish-load', () => {
     overlayReady = true;
+    // Push current settings so renderer gets correct theme without polling
+    win.webContents.send('settings-changed', getSettings());
     // If a mode was queued while loading, show it now
     if (pendingOverlayMode) {
       const mode = pendingOverlayMode;
@@ -121,6 +123,8 @@ function createMainWindow(): BrowserWindow {
   // Show window once content is ready
   win.once('ready-to-show', () => {
     win.show();
+    // Push current settings so renderer gets correct theme without polling
+    win.webContents.send('settings-changed', getSettings());
   });
 
   // Null out reference when destroyed

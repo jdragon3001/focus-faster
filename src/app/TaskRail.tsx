@@ -208,15 +208,15 @@ export function TaskRail({ selectedTaskId, onSelectTask, onShowSettings }: TaskR
             Tasks
           </h2>
           <div
-            className="flex bg-slate-800/50 rounded p-0.5 gap-0.5"
+            className="flex bg-slate-100 dark:bg-slate-800/50 rounded p-0.5 gap-0.5"
             style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
           >
             <button
               onClick={() => { setShowCompleted(false); setSelectedIds(new Set()); }}
               className={`px-1.5 py-0.5 rounded text-[9px] transition-colors ${
                 !showCompleted
-                  ? 'bg-white/10 text-slate-300'
-                  : 'text-slate-600 hover:text-slate-500'
+                  ? 'bg-white text-slate-700 shadow-sm dark:bg-white/10 dark:text-slate-300'
+                  : 'text-slate-400 hover:text-slate-600 dark:text-slate-600 dark:hover:text-slate-500'
               }`}
             >
               Active
@@ -225,8 +225,8 @@ export function TaskRail({ selectedTaskId, onSelectTask, onShowSettings }: TaskR
               onClick={() => setShowCompleted(true)}
               className={`px-1.5 py-0.5 rounded text-[9px] transition-colors ${
                 showCompleted
-                  ? 'bg-white/10 text-slate-300'
-                  : 'text-slate-600 hover:text-slate-500'
+                  ? 'bg-white text-slate-700 shadow-sm dark:bg-white/10 dark:text-slate-300'
+                  : 'text-slate-400 hover:text-slate-600 dark:text-slate-600 dark:hover:text-slate-500'
               }`}
             >
               Done
@@ -238,7 +238,7 @@ export function TaskRail({ selectedTaskId, onSelectTask, onShowSettings }: TaskR
           placeholder="Search..."
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          className="w-full bg-slate-800/50 border border-white/5 rounded-md px-2.5 py-1 text-xs text-slate-300 placeholder:text-slate-600 outline-none focus:border-slate-600 transition-colors"
+          className="w-full bg-slate-100 border border-slate-200 text-slate-700 placeholder:text-slate-400 dark:bg-slate-800/50 dark:border-white/5 dark:text-slate-300 dark:placeholder:text-slate-600 rounded-md px-2.5 py-1 text-xs outline-none focus:border-slate-400 dark:focus:border-slate-600 transition-colors"
           style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
         />
       </div>
@@ -275,7 +275,7 @@ export function TaskRail({ selectedTaskId, onSelectTask, onShowSettings }: TaskR
       <div className="flex-1 overflow-y-auto px-2 pb-4">
         {groups.map((group) => (
           <div key={group.label} className="mb-3">
-            <div className="px-2 py-1 text-[10px] uppercase tracking-wider text-slate-600 font-medium">
+            <div className="px-2 py-1 text-[10px] uppercase tracking-wider text-slate-400 dark:text-slate-600 font-medium">
               {group.label}
             </div>
             {group.tasks.map((task) => {
@@ -293,8 +293,8 @@ export function TaskRail({ selectedTaskId, onSelectTask, onShowSettings }: TaskR
                   }}
                   className={`group/task w-full text-left px-2.5 py-1.5 rounded-md text-sm flex items-center gap-2 transition-colors ${
                     isSelected
-                      ? 'bg-white/10 text-slate-100'
-                      : 'text-slate-400 hover:bg-white/5 hover:text-slate-200'
+                      ? 'bg-slate-200 text-slate-900 dark:bg-white/10 dark:text-slate-100'
+                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-white/5 dark:hover:text-slate-200'
                   }`}
                   style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
                 >
@@ -358,12 +358,12 @@ export function TaskRail({ selectedTaskId, onSelectTask, onShowSettings }: TaskR
 
       {/* Settings gear */}
       <div
-        className="px-4 py-3 border-t border-white/5 flex-shrink-0"
+        className="px-4 py-3 border-t border-slate-200 dark:border-white/5 flex-shrink-0"
         style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
       >
         <button
           onClick={onShowSettings}
-          className="text-slate-600 hover:text-slate-400 transition-colors"
+          className="text-slate-400 hover:text-slate-600 dark:text-slate-600 dark:hover:text-slate-400 transition-colors"
           title="Settings"
         >
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -376,17 +376,17 @@ export function TaskRail({ selectedTaskId, onSelectTask, onShowSettings }: TaskR
       {contextMenu && (
         <div
           ref={menuRef}
-          className="fixed z-50 bg-slate-800 border border-slate-700 rounded-md shadow-xl py-1 min-w-[120px]"
+          className="fixed z-50 bg-white border border-slate-200 shadow-lg dark:bg-slate-800 dark:border-slate-700 rounded-md shadow-xl py-1 min-w-[120px]"
           style={{ left: contextMenu.x, top: contextMenu.y }}
         >
           <button
-            className="w-full text-left px-3 py-1.5 text-sm text-slate-300 hover:bg-white/10 transition-colors"
+            className="w-full text-left px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/10 transition-colors"
             onClick={() => handleToggleComplete(contextMenu.taskId, contextMenu.status)}
           >
             {contextMenu.status === 'active' ? 'Mark as Done' : 'Reopen'}
           </button>
           <button
-            className="w-full text-left px-3 py-1.5 text-sm text-red-400 hover:bg-white/10 transition-colors"
+            className="w-full text-left px-3 py-1.5 text-sm text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 transition-colors"
             onClick={() => handleDeleteTask(contextMenu.taskId)}
           >
             Delete

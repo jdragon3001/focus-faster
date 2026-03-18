@@ -163,6 +163,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
     };
   },
 
+  onSettingsChanged: (callback: (settings: unknown) => void): (() => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, settings: unknown) => callback(settings);
+    ipcRenderer.on('settings-changed', listener);
+    return () => { ipcRenderer.removeListener('settings-changed', listener); };
+  },
+
   showOverlay: (mode: string): Promise<void> =>
     ipcRenderer.invoke('show-overlay', mode),
 

@@ -162,6 +162,10 @@ export const ipc = {
     return window.electronAPI.onDataChanged(callback);
   },
 
+  onSettingsChanged(callback: (settings: Settings) => void): () => void {
+    return window.electronAPI.onSettingsChanged(callback as (settings: unknown) => void);
+  },
+
   showOverlay(mode: string): Promise<void> {
     return window.electronAPI.showOverlay(mode);
   },

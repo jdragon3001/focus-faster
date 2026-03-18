@@ -46,6 +46,7 @@ export interface Settings {
   overlayDismiss: 'manual' | number; // 'manual' or seconds (e.g. 3, 5)
   newTaskDismiss: number; // seconds to show new task result before switching to task mode
   hideMainOnOverlay: boolean; // hide main window when overlay shortcuts are used
+  theme: 'light' | 'dark';
 }
 
 export interface AppState {

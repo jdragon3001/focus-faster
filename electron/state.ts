@@ -28,6 +28,7 @@ export const DEFAULT_SETTINGS: Settings = {
   overlayDismiss: 3,
   newTaskDismiss: 2.5,
   hideMainOnOverlay: true,
+  theme: 'dark',
 };
 
 interface PersistedSettings {

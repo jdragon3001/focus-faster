@@ -1,4 +1,4 @@
-import { safeStorage, app } from 'electron';
+import { app } from 'electron';
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -8,19 +8,13 @@ export interface ApiKeys {
 }
 
 function getKeysFilePath(): string {
-  return path.join(app.getPath('userData'), 'data', 'keys.enc');
+  return path.join(app.getPath('userData'), 'data', 'keys.json');
 }
 
 export function saveApiKeys(keys: ApiKeys): void {
   const filePath = getKeysFilePath();
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
-
-  if (safeStorage.isEncryptionAvailable()) {
-    const encrypted = safeStorage.encryptString(JSON.stringify(keys));
-    fs.writeFileSync(filePath, encrypted);
-  } else {
-    fs.writeFileSync(filePath, JSON.stringify(keys), 'utf-8');
-  }
+  fs.writeFileSync(filePath, JSON.stringify(keys), 'utf-8');
 }
 
 export function loadApiKeys(): ApiKeys {
@@ -29,11 +23,7 @@ export function loadApiKeys(): ApiKeys {
     return { openaiApiKey: '', anthropicApiKey: '' };
   }
   try {
-    const data = fs.readFileSync(filePath);
-    const json = safeStorage.isEncryptionAvailable()
-      ? safeStorage.decryptString(data)
-      : data.toString('utf-8');
-    return JSON.parse(json) as ApiKeys;
+    return JSON.parse(fs.readFileSync(filePath, 'utf-8')) as ApiKeys;
   } catch {
     return { openaiApiKey: '', anthropicApiKey: '' };
   }

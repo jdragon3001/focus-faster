@@ -124,11 +124,11 @@ export function LogTimeline({ taskId }: LogTimelineProps) {
           <div key={session.id}>
             {/* Session divider */}
             <div className="flex items-center gap-3 px-4 py-3 select-none">
-              <div className="h-px flex-1 bg-white/5" />
+              <div className="h-px flex-1 bg-slate-200 dark:bg-white/5" />
               <span className="text-[10px] uppercase tracking-wider text-slate-500 font-medium whitespace-nowrap">
                 Session {idx + 1} &middot; {dateLabel}
               </span>
-              <div className="h-px flex-1 bg-white/5" />
+              <div className="h-px flex-1 bg-slate-200 dark:bg-white/5" />
             </div>
 
             {/* Log entries */}
@@ -136,7 +136,7 @@ export function LogTimeline({ taskId }: LogTimelineProps) {
               {sessionEntries.map((entry) => (
                 <div
                   key={entry.id}
-                  className="group flex items-start gap-3 px-4 py-1.5 hover:bg-white/[0.02] transition-colors"
+                  className="group flex items-start gap-3 px-4 py-1.5 hover:bg-slate-50 dark:hover:bg-white/[0.02] transition-colors"
                 >
                   <span className="text-[11px] text-slate-500 mt-0.5 w-14 flex-shrink-0 tabular-nums">
                     {formatShortTime(entry.created_at)}
@@ -152,11 +152,11 @@ export function LogTimeline({ taskId }: LogTimelineProps) {
                         if (e.key === 'Enter') handleSaveEdit(entry.id);
                         if (e.key === 'Escape') setEditingId(null);
                       }}
-                      className="flex-1 bg-slate-800 border border-slate-700 rounded px-2 py-0.5 text-sm text-slate-100 outline-none focus:border-slate-500"
+                      className="flex-1 bg-slate-100 border border-slate-300 rounded px-2 py-0.5 text-sm text-slate-900 outline-none focus:border-slate-400 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-100 dark:focus:border-slate-500"
                       style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
                     />
                   ) : (
-                    <span className="flex-1 text-sm text-slate-300 leading-relaxed">
+                    <span className="flex-1 text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
                       {entry.cleaned_text || entry.transcript}
                     </span>
                   )}

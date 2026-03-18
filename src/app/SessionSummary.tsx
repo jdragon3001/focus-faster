@@ -29,11 +29,11 @@ export function SessionSummary({ session }: SessionSummaryProps) {
   const timeRange = `${formatTime(session.started_at)}\u2013${formatTime(session.ended_at)}`;
 
   return (
-    <div className="mx-4 my-3 px-4 py-3 rounded-lg bg-slate-800/50 border border-white/5">
+    <div className="mx-4 my-3 px-4 py-3 rounded-lg bg-slate-100 border border-slate-200 dark:bg-slate-800/50 dark:border-white/5">
       <div className="text-[10px] uppercase tracking-wider text-slate-500 mb-2 font-medium">
         Session Summary &middot; {duration} &middot; {timeRange}
       </div>
-      <p className="text-sm text-slate-300 leading-relaxed whitespace-pre-wrap">
+      <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-wrap">
         {session.summary}
       </p>
     </div>

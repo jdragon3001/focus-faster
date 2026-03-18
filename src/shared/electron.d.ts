@@ -59,6 +59,7 @@ export interface ElectronAPI {
   onStopRecording(callback: () => void): () => void;
   onAutoRecord(callback: () => void): () => void;
   onDataChanged(callback: (data: { type: string; taskId: string }) => void): () => void;
+  onSettingsChanged(callback: (settings: unknown) => void): () => void;
 
   // Overlay
   showOverlay(mode: string): Promise<void>;

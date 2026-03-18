@@ -78,7 +78,9 @@ function drawCardShape(
     ctx.lineTo(0, R);
     ctx.quadraticCurveTo(0, 0, R, 0);
     ctx.closePath();
-    ctx.fillStyle = 'rgba(10, 10, 12, 0.82)';
+    ctx.fillStyle = document.documentElement.classList.contains('dark')
+      ? 'rgba(10, 10, 12, 0.82)'
+      : 'rgba(255, 255, 255, 0.90)';
     ctx.fill();
     ctx.restore();
     return;
@@ -125,7 +127,9 @@ function drawCardShape(
   ctx.quadraticCurveTo(first.x, first.y, startX, startY);
   ctx.closePath();
 
-  ctx.fillStyle = 'rgba(10, 10, 12, 0.82)';
+  ctx.fillStyle = document.documentElement.classList.contains('dark')
+    ? 'rgba(10, 10, 12, 0.82)'
+    : 'rgba(255, 255, 255, 0.90)';
   ctx.fill();
   ctx.restore();
 }

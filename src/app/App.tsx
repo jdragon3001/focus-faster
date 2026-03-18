@@ -34,8 +34,8 @@ export function App() {
   const hasTasks = tasks.length > 0;
 
   return (
-    <div className="h-screen flex bg-slate-900 text-slate-100 overflow-hidden">
-      <div className="w-60 flex-shrink-0 flex flex-col bg-slate-950 border-r border-white/5">
+    <div className="h-screen flex bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 overflow-hidden">
+      <div className="w-60 flex-shrink-0 flex flex-col bg-slate-50 dark:bg-slate-950 border-r border-slate-200 dark:border-white/5">
         <TaskRail
           selectedTaskId={selectedTaskId}
           onSelectTask={(id) => { setSelectedTaskId(id); setShowSettings(false); ipc.setCurrentTask(id); }}

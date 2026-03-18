@@ -70,14 +70,10 @@ export function ToastContainer() {
       {toasts.map((toast) => (
         <div
           key={toast.id}
-          className="rounded-lg px-4 py-3 shadow-lg border animate-in slide-in-from-right"
-          style={{
-            background: 'rgba(30, 41, 59, 0.95)',
-            backdropFilter: 'blur(12px)',
-            border: '1px solid rgba(255, 255, 255, 0.08)',
-          }}
+          className="rounded-lg px-4 py-3 shadow-lg border border-slate-200 bg-white/95 dark:border-white/[0.08] dark:bg-slate-800/[0.97] animate-in slide-in-from-right"
+          style={{ backdropFilter: 'blur(12px)' }}
         >
-          <p className="text-sm text-slate-200 mb-3 leading-relaxed">
+          <p className="text-sm text-slate-700 dark:text-slate-200 mb-3 leading-relaxed">
             It sounds like you completed{' '}
             <span className="font-medium text-accent-green">
               &lsquo;{toast.substepText}&rsquo;
@@ -87,7 +83,7 @@ export function ToastContainer() {
           <div className="flex gap-2 justify-end">
             <button
               onClick={() => handleDismiss(toast)}
-              className="px-3 py-1.5 rounded-md text-xs text-slate-400 hover:text-slate-200 hover:bg-white/5 transition-colors"
+              className="px-3 py-1.5 rounded-md text-xs text-slate-500 hover:text-slate-700 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-white/5 transition-colors"
             >
               Dismiss
             </button>

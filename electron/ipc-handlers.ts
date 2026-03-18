@@ -24,6 +24,18 @@ function broadcastDataChanged(type: string, taskId: string): void {
   });
 }
 
+function broadcastSettings(settings: Settings): void {
+  BrowserWindow.getAllWindows().forEach(win => {
+    try {
+      if (!win.isDestroyed() && !win.webContents.isDestroyed()) {
+        win.webContents.send('settings-changed', settings);
+      }
+    } catch {
+      // Window or webContents destroyed mid-iteration — safe to ignore
+    }
+  });
+}
+
 let openaiClient: OpenAI | null = null;
 let currentOpenAIKey = '';
 
@@ -468,6 +480,7 @@ export function registerIpcHandlers(): void {
       lastShortcutStatus = reregisterShortcuts();
     }
     broadcastState();
+    broadcastSettings(updated);
     return updated;
   });
 
@@ -481,6 +494,7 @@ export function registerIpcHandlers(): void {
       lastShortcutStatus = reregisterShortcuts();
     }
     broadcastState();
+    broadcastSettings(updated);
     return updated;
   });
 

@@ -105,7 +105,7 @@ function ShortcutInput({
       className={`px-3 py-1.5 rounded-md text-xs font-mono transition-colors ${
         recording
           ? 'bg-accent-purple/20 text-accent-purple border border-accent-purple/30'
-          : 'bg-slate-800 text-slate-300 border border-white/5 hover:border-slate-600'
+          : 'bg-slate-100 text-slate-700 border border-slate-200 hover:border-slate-400 dark:bg-slate-800 dark:text-slate-300 dark:border-white/5 dark:hover:border-slate-600'
       }`}
       style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
     >
@@ -160,7 +160,7 @@ export function Settings({ onClose }: SettingsProps) {
   }
 
   return (
-    <div className="flex-1 flex flex-col min-w-0 bg-slate-900">
+    <div className="flex-1 flex flex-col min-w-0 bg-white dark:bg-slate-900">
       {/* Title bar drag area */}
       <div
         className="h-7 flex-shrink-0"
@@ -170,14 +170,14 @@ export function Settings({ onClose }: SettingsProps) {
       {/* Header */}
       <div className="px-6 pb-4 flex-shrink-0 flex items-center justify-between">
         <h1
-          className="text-xl font-semibold text-slate-100"
+          className="text-xl font-semibold text-slate-900 dark:text-slate-100"
           style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
         >
           Settings
         </h1>
         <button
           onClick={onClose}
-          className="text-slate-500 hover:text-slate-300 text-sm transition-colors"
+          className="text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 text-sm transition-colors"
           style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
         >
           Done
@@ -185,9 +185,30 @@ export function Settings({ onClose }: SettingsProps) {
       </div>
 
       <div className="flex-1 overflow-y-auto px-6 pb-6 space-y-6">
+        {/* Appearance */}
+        <section>
+          <h3 className="text-[10px] uppercase tracking-wider text-slate-400 dark:text-slate-500 font-medium mb-3">
+            Appearance
+          </h3>
+          <div className="space-y-1">
+            {(['dark', 'light'] as const).map((t) => (
+              <label key={t} className="flex items-center gap-2 py-1 cursor-pointer" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+                <input
+                  type="radio"
+                  name="theme"
+                  checked={(settings.theme ?? 'dark') === t}
+                  onChange={() => updateSetting('theme', t)}
+                  className="accent-accent-purple"
+                />
+                <span className="text-sm text-slate-700 dark:text-slate-300 capitalize">{t === 'dark' ? 'Dark' : 'Light'}</span>
+              </label>
+            ))}
+          </div>
+        </section>
+
         {/* Keyboard Shortcuts */}
         <section>
-          <h3 className="text-[10px] uppercase tracking-wider text-slate-500 font-medium mb-3">
+          <h3 className="text-[10px] uppercase tracking-wider text-slate-400 dark:text-slate-500 font-medium mb-3">
             Keyboard Shortcuts
           </h3>
           <div className="space-y-2">
@@ -196,7 +217,7 @@ export function Settings({ onClose }: SettingsProps) {
                 key={key}
                 className="flex items-center justify-between"
               >
-                <span className="text-sm text-slate-300">{label}</span>
+                <span className="text-sm text-slate-700 dark:text-slate-300">{label}</span>
                 <ShortcutInput
                   value={settings.shortcuts[key]}
                   onChange={(val) => updateShortcut(key, val)}
@@ -208,7 +229,7 @@ export function Settings({ onClose }: SettingsProps) {
 
         {/* Overlay Behavior */}
         <section>
-          <h3 className="text-[10px] uppercase tracking-wider text-slate-500 font-medium mb-3">
+          <h3 className="text-[10px] uppercase tracking-wider text-slate-400 dark:text-slate-500 font-medium mb-3">
             Overlay Auto-Dismiss
           </h3>
           <div className="space-y-1">
@@ -225,7 +246,7 @@ export function Settings({ onClose }: SettingsProps) {
                   onChange={() => updateSetting('overlayDismiss', opt.value)}
                   className="accent-accent-purple"
                 />
-                <span className="text-sm text-slate-300">{opt.label}</span>
+                <span className="text-sm text-slate-700 dark:text-slate-300">{opt.label}</span>
               </label>
             ))}
           </div>
@@ -233,10 +254,10 @@ export function Settings({ onClose }: SettingsProps) {
 
         {/* New Task Preview Duration */}
         <section>
-          <h3 className="text-[10px] uppercase tracking-wider text-slate-500 font-medium mb-3">
+          <h3 className="text-[10px] uppercase tracking-wider text-slate-400 dark:text-slate-500 font-medium mb-3">
             New Task Preview Duration
           </h3>
-          <p className="text-[10px] text-slate-600 mb-2">
+          <p className="text-[10px] text-slate-500 dark:text-slate-600 mb-2">
             How long to show the created task before closing
           </p>
           <div className="space-y-1">
@@ -253,7 +274,7 @@ export function Settings({ onClose }: SettingsProps) {
                   onChange={() => updateSetting('newTaskDismiss', opt.value)}
                   className="accent-accent-purple"
                 />
-                <span className="text-sm text-slate-300">{opt.label}</span>
+                <span className="text-sm text-slate-700 dark:text-slate-300">{opt.label}</span>
               </label>
             ))}
           </div>
@@ -261,7 +282,7 @@ export function Settings({ onClose }: SettingsProps) {
 
         {/* Task Completion Behavior */}
         <section>
-          <h3 className="text-[10px] uppercase tracking-wider text-slate-500 font-medium mb-3">
+          <h3 className="text-[10px] uppercase tracking-wider text-slate-400 dark:text-slate-500 font-medium mb-3">
             When a Task is Completed
           </h3>
           <div className="space-y-1">
@@ -276,7 +297,7 @@ export function Settings({ onClose }: SettingsProps) {
                 onChange={() => updateSetting('taskCompletionBehavior', 'completed')}
                 className="accent-accent-purple"
               />
-              <span className="text-sm text-slate-300">Move to completed</span>
+              <span className="text-sm text-slate-700 dark:text-slate-300">Move to completed</span>
             </label>
             <label
               className="flex items-center gap-2 py-1 cursor-pointer"
@@ -290,8 +311,8 @@ export function Settings({ onClose }: SettingsProps) {
                 className="accent-accent-purple"
               />
               <div>
-                <span className="text-sm text-slate-300">Delete permanently</span>
-                <p className="text-[10px] text-slate-600 mt-0.5">
+                <span className="text-sm text-slate-700 dark:text-slate-300">Delete permanently</span>
+                <p className="text-[10px] text-slate-500 dark:text-slate-600 mt-0.5">
                   Task and all its data will be removed
                 </p>
               </div>
@@ -301,7 +322,7 @@ export function Settings({ onClose }: SettingsProps) {
 
         {/* Overlay Behavior */}
         <section>
-          <h3 className="text-[10px] uppercase tracking-wider text-slate-500 font-medium mb-3">
+          <h3 className="text-[10px] uppercase tracking-wider text-slate-400 dark:text-slate-500 font-medium mb-3">
             Window Behavior
           </h3>
           <label
@@ -315,8 +336,8 @@ export function Settings({ onClose }: SettingsProps) {
               className="accent-accent-purple"
             />
             <div>
-              <span className="text-sm text-slate-300">Hide main window when using shortcuts</span>
-              <p className="text-[10px] text-slate-600 mt-0.5">
+              <span className="text-sm text-slate-700 dark:text-slate-300">Hide main window when using shortcuts</span>
+              <p className="text-[10px] text-slate-500 dark:text-slate-600 mt-0.5">
                 Minimizes the log window so it doesn't appear behind the overlay
               </p>
             </div>
@@ -325,41 +346,41 @@ export function Settings({ onClose }: SettingsProps) {
 
         {/* API Keys */}
         <section>
-          <h3 className="text-[10px] uppercase tracking-wider text-slate-500 font-medium mb-1">
+          <h3 className="text-[10px] uppercase tracking-wider text-slate-400 dark:text-slate-500 font-medium mb-1">
             API Keys
           </h3>
-          <p className="text-[10px] text-slate-600 mb-3">
+          <p className="text-[10px] text-slate-500 dark:text-slate-600 mb-3">
             Keys are encrypted and stored on your device using macOS Keychain.
           </p>
           <div className="space-y-3">
             <div>
-              <label className="block text-xs text-slate-400 mb-1">OpenAI API Key</label>
+              <label className="block text-xs text-slate-600 dark:text-slate-400 mb-1">OpenAI API Key</label>
               <div className="flex gap-2 items-center">
                 {keyStatus?.openaiApiKey && !openaiInput && (
-                  <span className="text-xs text-slate-500 font-mono">{keyStatus.openaiApiKey}</span>
+                  <span className="text-xs text-slate-400 dark:text-slate-500 font-mono">{keyStatus.openaiApiKey}</span>
                 )}
                 <input
                   type="password"
                   placeholder={keyStatus?.openaiApiKey ? 'Enter new key to replace' : 'sk-...'}
                   value={openaiInput}
                   onChange={e => setOpenaiInput(e.target.value)}
-                  className="flex-1 px-3 py-1.5 rounded-md text-xs bg-slate-800 border border-white/5 text-slate-200 placeholder-slate-600 focus:outline-none focus:border-slate-500"
+                  className="flex-1 px-3 py-1.5 rounded-md text-xs bg-slate-100 border border-slate-200 text-slate-800 placeholder-slate-400 dark:bg-slate-800 dark:border-white/5 dark:text-slate-200 dark:placeholder-slate-600 focus:outline-none focus:border-slate-500"
                   style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
                 />
               </div>
             </div>
             <div>
-              <label className="block text-xs text-slate-400 mb-1">Anthropic API Key</label>
+              <label className="block text-xs text-slate-600 dark:text-slate-400 mb-1">Anthropic API Key</label>
               <div className="flex gap-2 items-center">
                 {keyStatus?.anthropicApiKey && !anthropicInput && (
-                  <span className="text-xs text-slate-500 font-mono">{keyStatus.anthropicApiKey}</span>
+                  <span className="text-xs text-slate-400 dark:text-slate-500 font-mono">{keyStatus.anthropicApiKey}</span>
                 )}
                 <input
                   type="password"
                   placeholder={keyStatus?.anthropicApiKey ? 'Enter new key to replace' : 'sk-ant-...'}
                   value={anthropicInput}
                   onChange={e => setAnthropicInput(e.target.value)}
-                  className="flex-1 px-3 py-1.5 rounded-md text-xs bg-slate-800 border border-white/5 text-slate-200 placeholder-slate-600 focus:outline-none focus:border-slate-500"
+                  className="flex-1 px-3 py-1.5 rounded-md text-xs bg-slate-100 border border-slate-200 text-slate-800 placeholder-slate-400 dark:bg-slate-800 dark:border-white/5 dark:text-slate-200 dark:placeholder-slate-600 focus:outline-none focus:border-slate-500"
                   style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
                 />
               </div>
@@ -384,7 +405,7 @@ export function Settings({ onClose }: SettingsProps) {
               >
                 Save Keys
               </button>
-              {keySaved && <span className="text-xs text-green-400">Saved</span>}
+              {keySaved && <span className="text-xs text-green-600 dark:text-green-400">Saved</span>}
             </div>
           </div>
         </section>
@@ -396,7 +417,7 @@ export function Settings({ onClose }: SettingsProps) {
               const updated = await ipc.resetSettings();
               setSettings(updated);
             }}
-            className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-slate-300 text-sm transition-colors"
+            className="px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-400 dark:hover:text-slate-300 text-sm transition-colors"
             style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
           >
             Reset to Defaults
