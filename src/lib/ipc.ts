@@ -113,7 +113,7 @@ export const ipc = {
 
   // ─── Audio ────────────────────────────────────────────────────────
 
-  submitAudio(audioBuffer: ArrayBuffer): Promise<{ transcript: string; logEntry: LogEntry | null }> {
+  submitAudio(audioBuffer: ArrayBuffer): Promise<{ transcript: string | null; logEntry: LogEntry | null; error?: string }> {
     return window.electronAPI.submitAudio(audioBuffer);
   },
 

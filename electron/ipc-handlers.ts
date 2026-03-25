@@ -252,6 +252,12 @@ export function registerIpcHandlers(): void {
     try {
       // 4. Write audio buffer to a temp file
       const buffer = Buffer.from(audioBuffer);
+
+      // Reject tiny buffers (< 1KB is almost certainly silence/empty)
+      if (buffer.length < 1024) {
+        return { transcript: null, logEntry: null, error: 'Recording was too short. Try again.' };
+      }
+
       fs.writeFileSync(tempFilePath, buffer);
 
       // 5. Call OpenAI Whisper API
@@ -375,6 +381,11 @@ export function registerIpcHandlers(): void {
 
     try {
       const buffer = Buffer.from(audioBuffer);
+
+      if (buffer.length < 1024) {
+        return { error: 'Recording was too short. Please describe your task and try again.' };
+      }
+
       fs.writeFileSync(tempFilePath, buffer);
 
       const openai = getOpenAI();

@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { ipc } from '../lib/ipc';
-import { startRecording, stopRecording } from '../lib/audio';
+import { startRecording, stopRecording, validateRecording } from '../lib/audio';
 
 
 type State = 'recording' | 'processing' | 'done' | 'error' | 'typing';
@@ -99,10 +99,19 @@ export function NewTaskMode() {
   const handleStop = useCallback(async () => {
     try {
       await ipc.setRecording(false);
-      const buffer = await stopRecording();
+      const recording = await stopRecording();
+
+      // Validate recording quality before sending to Whisper
+      const validationError = validateRecording(recording);
+      if (validationError) {
+        setError(validationError);
+        setState('error');
+        return;
+      }
+
       setState('processing');
 
-      const result = await ipc.submitNewTaskAudio(buffer);
+      const result = await ipc.submitNewTaskAudio(recording.buffer);
 
       if (result.error) {
         setError(result.error);

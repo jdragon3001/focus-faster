@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useStore } from '../lib/store';
 import { ipc } from '../lib/ipc';
-import { startRecording, stopRecording } from '../lib/audio';
+import { startRecording, stopRecording, validateRecording } from '../lib/audio';
 
 import type { SubStep, LogEntry, Task } from '../shared/types';
 
@@ -101,11 +101,27 @@ export function TaskOverlay() {
     setSuggestions([]);
     await ipc.setRecording(false);
     try {
-      const buffer = await stopRecording();
+      const recording = await stopRecording();
+
+      // Validate recording quality before sending to Whisper
+      const validationError = validateRecording(recording);
+      if (validationError) {
+        setViewState('idle');
+        setError(validationError);
+        return;
+      }
+
       setViewState('transcribing');
 
-      const result = await ipc.submitAudio(buffer);
-      const displayText = result.logEntry?.cleaned_text || result.transcript;
+      const result = await ipc.submitAudio(recording.buffer);
+
+      if (result.error) {
+        setViewState('idle');
+        setError(result.error);
+        return;
+      }
+
+      const displayText = result.logEntry?.cleaned_text || result.transcript || '';
 
       setDoneText(displayText);
       setViewState('done');

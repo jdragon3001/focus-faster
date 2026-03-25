@@ -376,8 +376,17 @@ describe('IPC: submit-audio', () => {
     invoke('start-session', task.id);
     mockWhisperCreate.mockResolvedValue({ text: '' });
 
-    const result = await invoke('submit-audio', new ArrayBuffer(8)) as { error: string };
+    const result = await invoke('submit-audio', new ArrayBuffer(2048)) as { error: string };
     expect(result.error).toContain('No speech detected');
+  });
+
+  it('returns error for too-small audio buffer', async () => {
+    process.env.OPENAI_API_KEY = 'test-key';
+    const task = invoke('create-task', 'Test') as { id: string };
+    invoke('start-session', task.id);
+
+    const result = await invoke('submit-audio', new ArrayBuffer(8)) as { error: string };
+    expect(result.error).toContain('too short');
   });
 
   it('returns transcript on success', async () => {
@@ -387,7 +396,7 @@ describe('IPC: submit-audio', () => {
     mockWhisperCreate.mockResolvedValue({ text: 'I did some work today' });
     mockAnalyzeTranscript.mockResolvedValue(null);
 
-    const result = await invoke('submit-audio', new ArrayBuffer(8)) as { transcript: string };
+    const result = await invoke('submit-audio', new ArrayBuffer(2048)) as { transcript: string };
     expect(result.transcript).toBe('I did some work today');
   });
 
@@ -405,7 +414,7 @@ describe('IPC: submit-audio', () => {
       suggested_substeps: ['Next step'],
     });
 
-    await invoke('submit-audio', new ArrayBuffer(8));
+    await invoke('submit-audio', new ArrayBuffer(2048));
     // Wait for the async .then() to resolve
     await vi.waitFor(() => {
       expect(mockAnalyzeTranscript).toHaveBeenCalled();
@@ -431,7 +440,7 @@ describe('IPC: submit-audio', () => {
       suggested_substeps: [],
     });
 
-    await invoke('submit-audio', new ArrayBuffer(8));
+    await invoke('submit-audio', new ArrayBuffer(2048));
     await new Promise(r => setTimeout(r, 10));
 
     const subs = invoke('get-substeps', task.id) as Array<{ completed: boolean }>;
@@ -445,7 +454,7 @@ describe('IPC: submit-audio', () => {
     mockWhisperCreate.mockResolvedValue({ text: 'Some work' });
     mockAnalyzeTranscript.mockRejectedValue(new Error('Analysis failed'));
 
-    const result = await invoke('submit-audio', new ArrayBuffer(8)) as { transcript: string };
+    const result = await invoke('submit-audio', new ArrayBuffer(2048)) as { transcript: string };
     expect(result.transcript).toBe('Some work');
     // Should not throw — error is caught
     await new Promise(r => setTimeout(r, 10));
@@ -457,7 +466,7 @@ describe('IPC: submit-audio', () => {
     invoke('start-session', task.id);
     mockWhisperCreate.mockRejectedValue(new Error('401 Unauthorized'));
 
-    const result = await invoke('submit-audio', new ArrayBuffer(8)) as { error: string };
+    const result = await invoke('submit-audio', new ArrayBuffer(2048)) as { error: string };
     expect(result.error).toContain('Invalid OpenAI API key');
   });
 
@@ -467,7 +476,7 @@ describe('IPC: submit-audio', () => {
     invoke('start-session', task.id);
     mockWhisperCreate.mockRejectedValue(new Error('fetch failed'));
 
-    const result = await invoke('submit-audio', new ArrayBuffer(8)) as { error: string };
+    const result = await invoke('submit-audio', new ArrayBuffer(2048)) as { error: string };
     expect(result.error).toContain('Network error');
   });
 
@@ -487,8 +496,15 @@ describe('IPC: submit-new-task-audio', () => {
     process.env.OPENAI_API_KEY = 'test-key';
     mockWhisperCreate.mockResolvedValue({ text: '' });
 
-    const result = await invoke('submit-new-task-audio', new ArrayBuffer(8)) as { error: string };
+    const result = await invoke('submit-new-task-audio', new ArrayBuffer(2048)) as { error: string };
     expect(result.error).toContain('No speech detected');
+  });
+
+  it('returns error for too-small audio buffer', async () => {
+    process.env.OPENAI_API_KEY = 'test-key';
+
+    const result = await invoke('submit-new-task-audio', new ArrayBuffer(8)) as { error: string };
+    expect(result.error).toContain('too short');
   });
 
   it('creates task from parsed transcript', async () => {
@@ -499,7 +515,7 @@ describe('IPC: submit-new-task-audio', () => {
       substeps: ['Read chapter 5', 'Do exercises'],
     });
 
-    const result = await invoke('submit-new-task-audio', new ArrayBuffer(8)) as {
+    const result = await invoke('submit-new-task-audio', new ArrayBuffer(2048)) as {
       task: { id: string; title: string };
       substeps: string[];
     };
@@ -513,7 +529,7 @@ describe('IPC: submit-new-task-audio', () => {
     mockWhisperCreate.mockResolvedValue({ text: 'Working on something' });
     mockParseNewTaskTranscript.mockResolvedValue(null);
 
-    const result = await invoke('submit-new-task-audio', new ArrayBuffer(8)) as {
+    const result = await invoke('submit-new-task-audio', new ArrayBuffer(2048)) as {
       task: { title: string };
     };
     expect(result.task.title).toBe('Working on something');
@@ -524,7 +540,7 @@ describe('IPC: submit-new-task-audio', () => {
     mockWhisperCreate.mockResolvedValue({ text: 'Working on stuff' });
     mockParseNewTaskTranscript.mockResolvedValue({ title: '   ', substeps: [] });
 
-    const result = await invoke('submit-new-task-audio', new ArrayBuffer(8)) as { error: string };
+    const result = await invoke('submit-new-task-audio', new ArrayBuffer(2048)) as { error: string };
     expect(result.error).toContain('Could not determine');
   });
 
@@ -532,7 +548,7 @@ describe('IPC: submit-new-task-audio', () => {
     process.env.OPENAI_API_KEY = 'test-key';
     mockWhisperCreate.mockRejectedValue(new Error('401 Unauthorized'));
 
-    const result = await invoke('submit-new-task-audio', new ArrayBuffer(8)) as { error: string };
+    const result = await invoke('submit-new-task-audio', new ArrayBuffer(2048)) as { error: string };
     expect(result.error).toContain('Invalid OpenAI API key');
   });
 

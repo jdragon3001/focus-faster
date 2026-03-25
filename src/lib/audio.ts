@@ -4,6 +4,8 @@ let analyserNode: AnalyserNode | null = null;
 let mediaStream: MediaStream | null = null;
 let audioChunks: Blob[] = [];
 let recording = false;
+let peakLevel = 0;
+let recordingStartTime = 0;
 
 export async function startRecording(): Promise<void> {
   if (recording) {
@@ -46,14 +48,49 @@ export async function startRecording(): Promise<void> {
 
   mediaRecorder.start(100);
   recording = true;
+  peakLevel = 0;
+  recordingStartTime = Date.now();
+
+  // Sample audio level periodically to track peak volume
+  const levelInterval = setInterval(() => {
+    if (!recording) {
+      clearInterval(levelInterval);
+      return;
+    }
+    const level = getAudioLevel();
+    if (level > peakLevel) peakLevel = level;
+  }, 100);
 }
 
-export async function stopRecording(): Promise<ArrayBuffer> {
+export interface RecordingResult {
+  buffer: ArrayBuffer;
+  durationMs: number;
+  peakLevel: number;
+}
+
+// Minimum thresholds for a valid recording
+const MIN_DURATION_MS = 500;
+const MIN_PEAK_LEVEL = 0.01; // RMS level — very low threshold, just above dead silence
+
+export function validateRecording(result: RecordingResult): string | null {
+  if (result.durationMs < MIN_DURATION_MS) {
+    return 'Recording was too short. Hold the button a bit longer.';
+  }
+  if (result.peakLevel < MIN_PEAK_LEVEL) {
+    return 'No audio detected. Check your microphone and try again.';
+  }
+  return null;
+}
+
+export async function stopRecording(): Promise<RecordingResult> {
   if (!recording || !mediaRecorder) {
     throw new Error('Not recording');
   }
 
-  return new Promise<ArrayBuffer>((resolve, reject) => {
+  const capturedPeak = peakLevel;
+  const capturedStartTime = recordingStartTime;
+
+  return new Promise<RecordingResult>((resolve, reject) => {
     if (!mediaRecorder) {
       reject(new Error('Not recording'));
       return;
@@ -63,6 +100,7 @@ export async function stopRecording(): Promise<ArrayBuffer> {
       try {
         const blob = new Blob(audioChunks, { type: mediaRecorder?.mimeType ?? 'audio/webm' });
         const arrayBuffer = await blob.arrayBuffer();
+        const durationMs = Date.now() - capturedStartTime;
 
         // Clean up
         if (mediaStream) {
@@ -78,8 +116,10 @@ export async function stopRecording(): Promise<ArrayBuffer> {
         mediaStream = null;
         audioChunks = [];
         recording = false;
+        peakLevel = 0;
+        recordingStartTime = 0;
 
-        resolve(arrayBuffer);
+        resolve({ buffer: arrayBuffer, durationMs, peakLevel: capturedPeak });
       } catch (err) {
         reject(err);
       }
