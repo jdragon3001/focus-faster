@@ -150,8 +150,8 @@ export function TaskRail({ selectedTaskId, onSelectTask, onShowSettings }: TaskR
   const groups = groupTasksByDate(visibleTasks);
 
   const handleSelectAll = () => {
-    const allCompletedIds = new Set(completedTasks.map((t) => t.id));
-    setSelectedIds(allCompletedIds);
+    const allIds = new Set(visibleTasks.map((t) => t.id));
+    setSelectedIds(allIds);
   };
 
   const handleDeselectAll = () => {
@@ -169,8 +169,16 @@ export function TaskRail({ selectedTaskId, onSelectTask, onShowSettings }: TaskR
     }
   };
 
-  const handleDeleteAllCompleted = async () => {
-    const ids = completedTasks.map((t) => t.id);
+  const handleMarkSelectedDone = async () => {
+    const idsToComplete = [...selectedIds];
+    for (const id of idsToComplete) {
+      await ipc.updateTask(id, { status: 'completed', ended_at: new Date().toISOString() });
+    }
+    setSelectedIds(new Set());
+  };
+
+  const handleDeleteAllVisible = async () => {
+    const ids = visibleTasks.map((t) => t.id);
     for (const id of ids) {
       await ipc.deleteTask(id);
     }
@@ -222,7 +230,7 @@ export function TaskRail({ selectedTaskId, onSelectTask, onShowSettings }: TaskR
               Active
             </button>
             <button
-              onClick={() => setShowCompleted(true)}
+              onClick={() => { setShowCompleted(true); setSelectedIds(new Set()); }}
               className={`px-1.5 py-0.5 rounded text-[9px] transition-colors ${
                 showCompleted
                   ? 'bg-white text-slate-700 shadow-sm dark:bg-white/10 dark:text-slate-300'
@@ -243,28 +251,34 @@ export function TaskRail({ selectedTaskId, onSelectTask, onShowSettings }: TaskR
         />
       </div>
 
-      {/* Bulk actions for completed tasks */}
-      {showCompleted && completedTasks.length > 0 && (
+      {/* Bulk actions bar — shown when any tasks are selected */}
+      {selectedIds.size > 0 && visibleTasks.length > 0 && (
         <div
           className="px-4 pb-2 flex items-center gap-2"
           style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
         >
           <button
-            onClick={selectedIds.size === completedTasks.length ? handleDeselectAll : handleSelectAll}
+            onClick={selectedIds.size === visibleTasks.length ? handleDeselectAll : handleSelectAll}
             className="text-[10px] text-slate-500 hover:text-slate-300 transition-colors"
           >
-            {selectedIds.size === completedTasks.length ? 'Deselect All' : 'Select All'}
+            {selectedIds.size === visibleTasks.length ? 'Deselect All' : 'Select All'}
           </button>
-          {selectedIds.size > 0 && (
+          {!showCompleted && (
             <button
-              onClick={handleDeleteSelected}
-              className="text-[10px] text-red-500/70 hover:text-red-400 transition-colors"
+              onClick={handleMarkSelectedDone}
+              className="text-[10px] text-accent-green/70 hover:text-accent-green transition-colors"
             >
-              Delete Selected ({selectedIds.size})
+              Mark Done ({selectedIds.size})
             </button>
           )}
           <button
-            onClick={handleDeleteAllCompleted}
+            onClick={handleDeleteSelected}
+            className="text-[10px] text-red-500/70 hover:text-red-400 transition-colors"
+          >
+            Delete Selected ({selectedIds.size})
+          </button>
+          <button
+            onClick={handleDeleteAllVisible}
             className="text-[10px] text-red-500/50 hover:text-red-400 transition-colors ml-auto"
           >
             Delete All
@@ -298,28 +312,34 @@ export function TaskRail({ selectedTaskId, onSelectTask, onShowSettings }: TaskR
                   }`}
                   style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
                 >
-                  {showCompleted && isCompleted && (
+                  <span
+                    className="flex-shrink-0 text-xs relative w-4 h-4 flex items-center justify-center cursor-pointer"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleSelect(task.id);
+                    }}
+                  >
+                    {/* Checkbox — visible on hover or when selected */}
                     <input
                       type="checkbox"
                       checked={selectedIds.has(task.id)}
-                      onChange={(e) => {
-                        e.stopPropagation();
-                        toggleSelect(task.id);
-                      }}
-                      onClick={(e) => e.stopPropagation()}
-                      className="flex-shrink-0 w-3 h-3 accent-slate-500 cursor-pointer"
+                      onChange={() => {}}
+                      className={`absolute inset-0 m-auto w-3 h-3 accent-slate-500 cursor-pointer transition-opacity ${
+                        selectedIds.has(task.id) ? 'opacity-100' : 'opacity-0 group-hover/task:opacity-100'
+                      }`}
                     />
-                  )}
-                  <span
-                    className="flex-shrink-0 text-xs"
-                  >
-                    {isCompleted ? (
-                      <span className="text-accent-green/50">&#10003;</span>
-                    ) : isCurrent ? (
-                      <span className="text-accent-purple">&#9679;</span>
-                    ) : (
-                      <span className="text-slate-600">&#9675;</span>
-                    )}
+                    {/* Status icon — hidden on hover or when selected */}
+                    <span className={`transition-opacity ${
+                      selectedIds.has(task.id) ? 'opacity-0' : 'group-hover/task:opacity-0'
+                    }`}>
+                      {isCompleted ? (
+                        <span className="text-accent-green/50">&#10003;</span>
+                      ) : isCurrent ? (
+                        <span className="text-accent-purple">&#9679;</span>
+                      ) : (
+                        <span className="text-slate-600">&#9675;</span>
+                      )}
+                    </span>
                   </span>
                   <span
                     className={`truncate flex-1 ${

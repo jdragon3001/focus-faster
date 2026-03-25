@@ -367,7 +367,7 @@ describe('IPC: submit-audio', () => {
     invoke('start-session', task.id);
     delete process.env.OPENAI_API_KEY;
     const result = await invoke('submit-audio', new ArrayBuffer(8)) as { error: string };
-    expect(result.error).toContain('not configured');
+    expect(result.error).toContain('OpenAI API key');
   });
 
   it('returns error on empty transcription', async () => {
@@ -480,7 +480,7 @@ describe('IPC: submit-new-task-audio', () => {
   it('returns error when no OPENAI_API_KEY', async () => {
     delete process.env.OPENAI_API_KEY;
     const result = await invoke('submit-new-task-audio', new ArrayBuffer(8)) as { error: string };
-    expect(result.error).toContain('not configured');
+    expect(result.error).toContain('OpenAI API key');
   });
 
   it('returns error on empty transcription', async () => {
