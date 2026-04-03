@@ -123,6 +123,9 @@ export function TaskList() {
       setIsTranscribingNewTask(true);
       const formData = new FormData();
       formData.append('audio', blob, `recording.${blob.type.includes('mp4') ? 'mp4' : 'webm'}`);
+      if (activeGroupId) {
+        formData.append('group_id', activeGroupId);
+      }
 
       const res = await api.upload<{ task: Task; transcript: string }>('/audio/new-task', formData);
       setIsTranscribingNewTask(false);
