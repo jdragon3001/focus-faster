@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import type { Task } from '../shared/types';
+import type { Task, Group } from '../shared/types';
 import { ipc } from '../lib/ipc';
 import { useStore } from '../lib/store';
 
@@ -73,9 +73,13 @@ export function TaskRail({ selectedTaskId, onSelectTask, onShowSettings }: TaskR
   const [searchResults, setSearchResults] = useState<Task[] | null>(null);
   const [showCompleted, setShowCompleted] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [groupDropdownOpen, setGroupDropdownOpen] = useState(false);
   const searchTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const menuRef = useRef<HTMLDivElement>(null);
+  const groupDropdownRef = useRef<HTMLDivElement>(null);
   const currentTaskId = useStore((s) => s.currentTaskId);
+  const storeGroups = useStore((s) => s.groups);
+  const activeGroupId = useStore((s) => s.activeGroupId);
 
   const fetchTasks = useCallback(async () => {
     const data = await ipc.getTasks();
@@ -89,6 +93,30 @@ export function TaskRail({ selectedTaskId, onSelectTask, onShowSettings }: TaskR
     });
     return unsub;
   }, [fetchTasks]);
+
+  // Close group dropdown on click outside
+  useEffect(() => {
+    if (!groupDropdownOpen) return;
+    const handleClick = (e: MouseEvent) => {
+      if (groupDropdownRef.current && !groupDropdownRef.current.contains(e.target as Node)) {
+        setGroupDropdownOpen(false);
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setGroupDropdownOpen(false); };
+    document.addEventListener('mousedown', handleClick);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleClick);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [groupDropdownOpen]);
+
+  const activeGroup = storeGroups.find((g) => g.id === activeGroupId);
+
+  const handleSetActiveGroup = async (groupId: string | null) => {
+    await ipc.setActiveGroup(groupId);
+    setGroupDropdownOpen(false);
+  };
 
   // Debounced search
   useEffect(() => {
@@ -212,9 +240,54 @@ export function TaskRail({ selectedTaskId, onSelectTask, onShowSettings }: TaskR
 
       <div className="px-4 pb-2">
         <div className="flex items-center justify-between mb-2">
-          <h2 className="text-[10px] uppercase tracking-wider text-slate-500 font-medium">
-            Tasks
-          </h2>
+          {/* Group dropdown */}
+          <div className="relative" ref={groupDropdownRef} style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+            <button
+              onClick={() => setGroupDropdownOpen(!groupDropdownOpen)}
+              className="flex items-center gap-1 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white transition-colors"
+            >
+              <span className="truncate max-w-[100px]">{activeGroup ? activeGroup.name : 'All Tasks'}</span>
+              <svg className="w-3 h-3 text-slate-400 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+              </svg>
+            </button>
+
+            {groupDropdownOpen && (
+              <div className="absolute top-full left-0 mt-1 z-50 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md shadow-xl py-1 min-w-[160px]">
+                <button
+                  onClick={() => handleSetActiveGroup(null)}
+                  className={`w-full text-left px-3 py-1.5 text-sm transition-colors ${
+                    !activeGroupId
+                      ? 'text-accent-purple bg-accent-purple/10'
+                      : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10'
+                  }`}
+                >
+                  All Tasks
+                </button>
+                {storeGroups.map((g) => (
+                  <button
+                    key={g.id}
+                    onClick={() => handleSetActiveGroup(g.id)}
+                    className={`w-full text-left px-3 py-1.5 text-sm transition-colors ${
+                      activeGroupId === g.id
+                        ? 'text-accent-purple bg-accent-purple/10'
+                        : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10'
+                    }`}
+                  >
+                    {g.name}
+                    {g.is_default && <span className="ml-1 text-[10px] text-text-muted">(default)</span>}
+                  </button>
+                ))}
+                <div className="border-t border-slate-200 dark:border-white/5 my-1" />
+                <button
+                  onClick={() => { setGroupDropdownOpen(false); onShowSettings(); }}
+                  className="w-full text-left px-3 py-1.5 text-sm text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors"
+                >
+                  Manage groups...
+                </button>
+              </div>
+            )}
+          </div>
           <div
             className="flex bg-slate-100 dark:bg-slate-800/50 rounded p-0.5 gap-0.5"
             style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}

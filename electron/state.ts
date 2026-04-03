@@ -34,6 +34,7 @@ export const DEFAULT_SETTINGS: Settings = {
 interface PersistedSettings {
   overlayPosition: { x: number; y: number };
   currentTaskId: string | null;
+  activeGroupId?: string | null;
   userSettings?: Partial<Settings>;
 }
 
@@ -43,6 +44,8 @@ const DEFAULT_STATE: AppState = {
   currentTaskId: null,
   activeSession: null,
   tasks: [],
+  groups: [],
+  activeGroupId: null,
   overlayMode: 'hidden',
   overlayPosition: { x: 24, y: 24 },
   isRecording: false,
@@ -75,6 +78,7 @@ function persistSettings(): void {
     const settings: PersistedSettings = {
       overlayPosition: state.overlayPosition,
       currentTaskId: state.currentTaskId,
+      activeGroupId: state.activeGroupId,
       userSettings,
     };
     fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2), 'utf-8');
@@ -89,6 +93,7 @@ export function initState(): void {
     ...DEFAULT_STATE,
     ...(persisted.overlayPosition != null ? { overlayPosition: persisted.overlayPosition } : {}),
     ...(persisted.currentTaskId !== undefined ? { currentTaskId: persisted.currentTaskId } : {}),
+    ...(persisted.activeGroupId !== undefined ? { activeGroupId: persisted.activeGroupId } : {}),
   };
   // Merge persisted user settings with defaults
   if (persisted.userSettings) {
@@ -148,7 +153,9 @@ export function updateState(partial: Partial<AppState>): void {
   const taskIdChanged =
     partial.currentTaskId !== undefined && partial.currentTaskId !== prevCurrentTaskId;
 
-  if (positionChanged || taskIdChanged) {
+  const groupIdChanged = partial.activeGroupId !== undefined;
+
+  if (positionChanged || taskIdChanged || groupIdChanged) {
     persistSettings();
   }
 }

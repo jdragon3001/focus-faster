@@ -1,5 +1,15 @@
+export interface Group {
+  id: string;
+  name: string;
+  color: string | null;
+  order: number;
+  is_default: boolean;
+  created_at: string;
+}
+
 export interface Task {
   id: string;
+  group_id: string | null;
   title: string;
   status: 'active' | 'completed';
   created_at: string;
@@ -53,6 +63,8 @@ export interface AppState {
   currentTaskId: string | null;
   activeSession: Session | null;
   tasks: Task[];
+  groups: Group[];
+  activeGroupId: string | null;
   overlayMode: OverlayMode;
   overlayPosition: { x: number; y: number };
   isRecording: boolean;

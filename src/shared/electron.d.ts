@@ -1,4 +1,4 @@
-import type { AppState, Task, SubStep, LogEntry, Session, OverlayMode, Settings } from './types';
+import type { AppState, Task, SubStep, LogEntry, Session, OverlayMode, Settings, Group } from './types';
 
 export interface ElectronAPI {
   // State
@@ -8,8 +8,15 @@ export interface ElectronAPI {
   setOverlayMode(mode: OverlayMode): Promise<void>;
   saveOverlayPosition(position: { x: number; y: number }): Promise<void>;
 
+  // Groups
+  getGroups(): Promise<Group[]>;
+  createGroup(name: string, color?: string): Promise<Group>;
+  updateGroup(id: string, updates: { name?: string; color?: string; order?: number }): Promise<Group | undefined>;
+  deleteGroup(id: string): Promise<void>;
+  setActiveGroup(groupId: string | null): Promise<void>;
+
   // Tasks
-  createTask(title: string): Promise<Task | null>;
+  createTask(title: string, groupId?: string): Promise<Task | null>;
   updateTask(
     taskId: string,
     updates: { title?: string; status?: 'active' | 'completed'; ended_at?: string | null }

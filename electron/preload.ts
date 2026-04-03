@@ -23,10 +23,26 @@ contextBridge.exposeInMainWorld('electronAPI', {
   saveOverlayPosition: (position: { x: number; y: number }): Promise<void> =>
     ipcRenderer.invoke('save-overlay-position', position),
 
+  // ─── Groups ───────────────────────────────────────────────────────
+
+  getGroups: (): Promise<unknown> => ipcRenderer.invoke('get-groups'),
+
+  createGroup: (name: string, color?: string): Promise<unknown> =>
+    ipcRenderer.invoke('create-group', name, color),
+
+  updateGroup: (id: string, updates: Record<string, unknown>): Promise<unknown> =>
+    ipcRenderer.invoke('update-group', id, updates),
+
+  deleteGroup: (id: string): Promise<void> =>
+    ipcRenderer.invoke('delete-group', id),
+
+  setActiveGroup: (groupId: string | null): Promise<void> =>
+    ipcRenderer.invoke('set-active-group', groupId),
+
   // ─── Tasks ────────────────────────────────────────────────────────
 
-  createTask: (title: string): Promise<unknown> =>
-    ipcRenderer.invoke('create-task', title),
+  createTask: (title: string, groupId?: string): Promise<unknown> =>
+    ipcRenderer.invoke('create-task', title, groupId),
 
   updateTask: (
     taskId: string,

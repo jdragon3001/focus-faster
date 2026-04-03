@@ -1,4 +1,4 @@
-import type { AppState, Task, SubStep, LogEntry, Session, OverlayMode, Settings } from '../shared/types';
+import type { AppState, Task, SubStep, LogEntry, Session, OverlayMode, Settings, Group } from '../shared/types';
 
 export const ipc = {
   // ─── State ────────────────────────────────────────────────────────
@@ -23,10 +23,32 @@ export const ipc = {
     return window.electronAPI.saveOverlayPosition(position);
   },
 
+  // ─── Groups ───────────────────────────────────────────────────────
+
+  getGroups(): Promise<Group[]> {
+    return window.electronAPI.getGroups();
+  },
+
+  createGroup(name: string, color?: string): Promise<Group> {
+    return window.electronAPI.createGroup(name, color);
+  },
+
+  updateGroup(id: string, updates: { name?: string; color?: string; order?: number }): Promise<Group | undefined> {
+    return window.electronAPI.updateGroup(id, updates);
+  },
+
+  deleteGroup(id: string): Promise<void> {
+    return window.electronAPI.deleteGroup(id);
+  },
+
+  setActiveGroup(groupId: string | null): Promise<void> {
+    return window.electronAPI.setActiveGroup(groupId);
+  },
+
   // ─── Tasks ────────────────────────────────────────────────────────
 
-  createTask(title: string): Promise<Task | null> {
-    return window.electronAPI.createTask(title);
+  createTask(title: string, groupId?: string): Promise<Task | null> {
+    return window.electronAPI.createTask(title, groupId);
   },
 
   updateTask(

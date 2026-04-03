@@ -7,3 +7,9 @@ data/
 *.db
 test-results/
 playwright-report/
+server/data/
+server/dist/
+server/node_modules/
+server/.env
+web/node_modules/
+web/dist/

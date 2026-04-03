@@ -1,0 +1,181 @@
+import { useState, useEffect, useRef } from 'react';
+import { useTaskDetailStore } from '../stores/task-detail';
+import { api } from '../lib/api';
+import type { Session, LogEntry } from '../types';
+
+function formatTime(iso: string): string {
+  const d = new Date(iso);
+  let h = d.getHours();
+  const m = d.getMinutes();
+  const ampm = h >= 12 ? 'pm' : 'am';
+  h = h % 12 || 12;
+  return `${h}:${m.toString().padStart(2, '0')}${ampm}`;
+}
+
+function formatSessionDate(iso: string): string {
+  const d = new Date(iso);
+  const now = new Date();
+  const isToday = d.toDateString() === now.toDateString();
+  const yesterday = new Date(now);
+  yesterday.setDate(yesterday.getDate() - 1);
+  const isYesterday = d.toDateString() === yesterday.toDateString();
+
+  if (isToday) return 'Today';
+  if (isYesterday) return 'Yesterday';
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
+
+function SessionDivider({ session, index }: { session: Session; index: number }) {
+  return (
+    <div className="flex items-center gap-3 px-4 py-3">
+      <div className="h-px flex-1 bg-slate-200 dark:bg-white/5" />
+      <span className="text-[10px] uppercase tracking-wider text-slate-500 font-medium whitespace-nowrap">
+        Session {index + 1} &middot; {formatSessionDate(session.started_at)}
+      </span>
+      <div className="h-px flex-1 bg-slate-200 dark:bg-white/5" />
+    </div>
+  );
+}
+
+function SessionSummaryCard({ summary }: { summary: string }) {
+  return (
+    <div className="mx-4 my-2 px-4 py-3 rounded-lg bg-slate-100 dark:bg-slate-800/50 border border-slate-200 dark:border-white/5">
+      <div className="text-[10px] uppercase tracking-wider text-slate-500 font-medium mb-1">Summary</div>
+      <p className="text-sm text-slate-600 dark:text-slate-400">{summary}</p>
+    </div>
+  );
+}
+
+function LogEntryRow({ entry }: { entry: LogEntry }) {
+  const deleteLogEntry = useTaskDetailStore((s) => s.deleteLogEntry);
+  const [editing, setEditing] = useState(false);
+  const [editText, setEditText] = useState('');
+
+  const text = entry.cleaned_text || entry.transcript;
+
+  const handleStartEdit = () => {
+    setEditing(true);
+    setEditText(text);
+  };
+
+  const handleSaveEdit = async () => {
+    const trimmed = editText.trim();
+    if (trimmed && trimmed !== text) {
+      await api.patch(`/logs/${entry.id}`, { cleaned_text: trimmed });
+      // The SSE event will update the store, or we can update optimistically
+      useTaskDetailStore.getState().handleLogEntryUpdated({
+        taskId: entry.task_id,
+        entry: { ...entry, cleaned_text: trimmed },
+      });
+    }
+    setEditing(false);
+  };
+
+  return (
+    <div className="group/log flex items-start gap-3 px-4 py-1.5 hover:bg-slate-50 dark:hover:bg-white/[0.02] transition-colors">
+      <span className="text-[11px] text-text-muted tabular-nums flex-shrink-0 mt-0.5 w-14">
+        {formatTime(entry.created_at)}
+      </span>
+
+      {editing ? (
+        <input
+          autoFocus
+          value={editText}
+          onChange={(e) => setEditText(e.target.value)}
+          onBlur={handleSaveEdit}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') handleSaveEdit();
+            if (e.key === 'Escape') setEditing(false);
+          }}
+          className="flex-1 bg-slate-100 dark:bg-slate-800/50 border border-slate-200 dark:border-white/5 text-slate-700 dark:text-slate-300 rounded-md px-2 py-0.5 text-sm outline-none focus:border-slate-400 dark:focus:border-slate-600"
+        />
+      ) : (
+        <p
+          onClick={handleStartEdit}
+          className="flex-1 text-sm text-slate-700 dark:text-slate-300 leading-relaxed cursor-text"
+        >
+          {text}
+        </p>
+      )}
+
+      {!editing && (
+        <div className="flex gap-1 opacity-0 group-hover/log:opacity-100 transition-opacity flex-shrink-0">
+          <button
+            onClick={handleStartEdit}
+            className="text-slate-400 hover:text-slate-300 transition-colors"
+            title="Edit"
+          >
+            <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+            </svg>
+          </button>
+          <button
+            onClick={() => deleteLogEntry(entry.id)}
+            className="text-slate-400 hover:text-red-400 transition-colors"
+            title="Delete"
+          >
+            <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function LogTimeline() {
+  const { sessions, logEntries } = useTaskDetailStore();
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const prevCountRef = useRef(0);
+
+  // Auto-scroll to bottom when new entries arrive
+  useEffect(() => {
+    if (logEntries.length > prevCountRef.current && scrollRef.current) {
+      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    }
+    prevCountRef.current = logEntries.length;
+  }, [logEntries.length]);
+
+  if (sessions.length === 0 && logEntries.length === 0) {
+    return (
+      <div className="flex-1 flex items-center justify-center text-text-muted text-sm">
+        No log entries yet. Start a session and record audio to begin.
+      </div>
+    );
+  }
+
+  const sortedSessions = [...sessions].sort(
+    (a, b) => new Date(a.started_at).getTime() - new Date(b.started_at).getTime(),
+  );
+
+  // Group entries by session
+  const entriesBySession = new Map<string, LogEntry[]>();
+  for (const entry of logEntries) {
+    const list = entriesBySession.get(entry.session_id) ?? [];
+    list.push(entry);
+    entriesBySession.set(entry.session_id, list);
+  }
+  for (const [, list] of entriesBySession) {
+    list.sort((a, b) => a.created_at.localeCompare(b.created_at));
+  }
+
+  return (
+    <div ref={scrollRef} className="flex-1 overflow-y-auto min-h-0">
+      {sortedSessions.map((session, idx) => {
+        const sessionEntries = entriesBySession.get(session.id) ?? [];
+        return (
+          <div key={session.id}>
+            <SessionDivider session={session} index={idx} />
+            {sessionEntries.map((entry) => (
+              <LogEntryRow key={entry.id} entry={entry} />
+            ))}
+            {session.ended_at && session.summary && (
+              <SessionSummaryCard summary={session.summary} />
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}

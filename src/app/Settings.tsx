@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
-import type { Settings as SettingsType } from '../shared/types';
+import type { Settings as SettingsType, Group } from '../shared/types';
 import { ipc } from '../lib/ipc';
+import { useStore } from '../lib/store';
 import { formatShortcut } from '../lib/shortcuts';
 
 interface SettingsProps {
@@ -120,6 +121,10 @@ export function Settings({ onClose }: SettingsProps) {
   const [openaiInput, setOpenaiInput] = useState('');
   const [anthropicInput, setAnthropicInput] = useState('');
   const [keySaved, setKeySaved] = useState(false);
+  const [newGroupName, setNewGroupName] = useState('');
+  const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
+  const [editGroupName, setEditGroupName] = useState('');
+  const storeGroups = useStore((s) => s.groups);
 
   const fetchData = useCallback(async () => {
     const s = await ipc.getSettings();
@@ -277,6 +282,74 @@ export function Settings({ onClose }: SettingsProps) {
                 <span className="text-sm text-slate-700 dark:text-slate-300">{opt.label}</span>
               </label>
             ))}
+          </div>
+        </section>
+
+        {/* Groups */}
+        <section>
+          <h3 className="text-[10px] uppercase tracking-wider text-slate-400 dark:text-slate-500 font-medium mb-3">
+            Groups
+          </h3>
+          <div className="space-y-1.5">
+            {storeGroups.map((g) => (
+              <div key={g.id} className="group/group flex items-center gap-2" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+                {editingGroupId === g.id ? (
+                  <input
+                    value={editGroupName}
+                    onChange={(e) => setEditGroupName(e.target.value)}
+                    onBlur={async () => {
+                      const name = editGroupName.trim();
+                      if (name && name !== g.name) await ipc.updateGroup(g.id, { name });
+                      setEditingGroupId(null);
+                    }}
+                    onKeyDown={async (e) => {
+                      if (e.key === 'Enter') {
+                        const name = editGroupName.trim();
+                        if (name && name !== g.name) await ipc.updateGroup(g.id, { name });
+                        setEditingGroupId(null);
+                      }
+                      if (e.key === 'Escape') setEditingGroupId(null);
+                    }}
+                    autoFocus
+                    className="flex-1 bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 rounded-md px-2.5 py-1 text-sm outline-none"
+                  />
+                ) : (
+                  <span
+                    onClick={() => { if (!g.is_default) { setEditingGroupId(g.id); setEditGroupName(g.name); } }}
+                    className={`flex-1 text-sm ${g.is_default ? 'text-text-muted' : 'text-slate-700 dark:text-slate-300 cursor-text'}`}
+                  >
+                    {g.name}
+                    {g.is_default && <span className="ml-1 text-[10px] text-text-muted">(default)</span>}
+                  </span>
+                )}
+                {!g.is_default && (
+                  <button
+                    onClick={() => ipc.deleteGroup(g.id)}
+                    className="opacity-0 group-hover/group:opacity-100 text-slate-400 hover:text-red-400 text-xs transition-opacity"
+                  >
+                    {'\u2715'}
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+          <div className="mt-2" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+            <input
+              type="text"
+              value={newGroupName}
+              onChange={(e) => setNewGroupName(e.target.value)}
+              onKeyDown={async (e) => {
+                if (e.key === 'Enter') {
+                  const name = newGroupName.trim();
+                  if (name) {
+                    await ipc.createGroup(name);
+                    setNewGroupName('');
+                  }
+                }
+              }}
+              placeholder="New group..."
+              className="w-full bg-transparent border border-dashed border-slate-300 dark:border-white/10 text-slate-700 dark:text-slate-300 placeholder:text-slate-400 dark:placeholder:text-slate-600 rounded-md px-2.5 py-1 text-xs outline-none focus:border-accent-purple/50 transition-colors"
+            />
           </div>
         </section>
 

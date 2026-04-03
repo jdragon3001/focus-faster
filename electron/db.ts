@@ -3,7 +3,7 @@ import { randomUUID } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import { app } from 'electron';
-import type { Task, SubStep, LogEntry, Session } from '../src/shared/types';
+import type { Task, SubStep, LogEntry, Session, Group } from '../src/shared/types';
 
 let db: Database.Database;
 
@@ -24,14 +24,43 @@ export function initDatabase(customDbPath?: string): void {
   db.pragma('foreign_keys = ON');
 
   db.exec(`
+    CREATE TABLE IF NOT EXISTS groups (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      color TEXT,
+      "order" INTEGER NOT NULL DEFAULT 0,
+      is_default INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS tasks (
       id TEXT PRIMARY KEY,
+      group_id TEXT REFERENCES groups(id),
       title TEXT NOT NULL,
       status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active', 'completed')),
       created_at TEXT NOT NULL,
       ended_at TEXT
     );
 
+    CREATE TABLE IF NOT EXISTS substeps (`);
+
+  // Migration: add group_id column to tasks if missing (existing DBs)
+  const taskCols = db.prepare("PRAGMA table_info(tasks)").all() as { name: string }[];
+  if (!taskCols.some((c) => c.name === 'group_id')) {
+    db.exec('ALTER TABLE tasks ADD COLUMN group_id TEXT REFERENCES groups(id)');
+  }
+
+  // Ensure a default group exists
+  const defaultGroup = db.prepare('SELECT id FROM groups WHERE is_default = 1').get() as { id: string } | undefined;
+  if (!defaultGroup) {
+    const gId = randomUUID();
+    const now = new Date().toISOString();
+    db.prepare('INSERT INTO groups (id, name, "order", is_default, created_at) VALUES (?, ?, ?, ?, ?)').run(gId, 'General', 0, 1, now);
+    // Assign existing tasks to the default group
+    db.prepare('UPDATE tasks SET group_id = ? WHERE group_id IS NULL').run(gId);
+  }
+
+  db.exec(`
     CREATE TABLE IF NOT EXISTS substeps (
       id TEXT PRIMARY KEY,
       task_id TEXT NOT NULL REFERENCES tasks(id),
@@ -81,7 +110,7 @@ function mapSubstep(row: Record<string, unknown>): SubStep {
 const stmts = {
   get insertTask() {
     return db.prepare(
-      'INSERT INTO tasks (id, title, status, created_at) VALUES (?, ?, ?, ?)'
+      'INSERT INTO tasks (id, group_id, title, status, created_at) VALUES (?, ?, ?, ?, ?)'
     );
   },
   get getTask() {
@@ -153,10 +182,18 @@ const stmts = {
 
 // ---------- Task CRUD ----------
 
-export function createTask(title: string): Task {
+export function createTask(title: string, groupId?: string): Task {
   const id = randomUUID();
   const now = new Date().toISOString();
-  stmts.insertTask.run(id, title, 'active', now);
+
+  // Default to the default group if not specified
+  let gId = groupId;
+  if (!gId) {
+    const defaultGroup = db.prepare('SELECT id FROM groups WHERE is_default = 1').get() as { id: string } | undefined;
+    gId = defaultGroup?.id;
+  }
+
+  stmts.insertTask.run(id, gId, title, 'active', now);
   return stmts.getTask.get(id) as Task;
 }
 
@@ -164,13 +201,16 @@ export function getTask(id: string): Task | undefined {
   return stmts.getTask.get(id) as Task | undefined;
 }
 
-export function getAllTasks(): Task[] {
+export function getAllTasks(groupId?: string | null): Task[] {
+  if (groupId) {
+    return db.prepare('SELECT * FROM tasks WHERE group_id = ? ORDER BY created_at DESC').all(groupId) as Task[];
+  }
   return stmts.getAllTasks.all() as Task[];
 }
 
 export function updateTask(
   id: string,
-  fields: Partial<Pick<Task, 'title' | 'status' | 'ended_at'>>
+  fields: Partial<Pick<Task, 'title' | 'status' | 'ended_at' | 'group_id'>>
 ): Task | undefined {
   const keys = Object.keys(fields) as (keyof typeof fields)[];
   if (keys.length === 0) return getTask(id);
@@ -349,4 +389,50 @@ export function updateSession(
 
 export function getSessionsByTask(taskId: string): Session[] {
   return stmts.getSessionsByTask.all(taskId) as Session[];
+}
+
+// ---------- Group CRUD ----------
+
+function mapGroup(row: Record<string, unknown>): Group {
+  return {
+    ...(row as unknown as Group),
+    is_default: Boolean(row.is_default),
+  };
+}
+
+export function getAllGroups(): Group[] {
+  const rows = db.prepare('SELECT * FROM groups ORDER BY "order" ASC').all() as Record<string, unknown>[];
+  return rows.map(mapGroup);
+}
+
+export function createGroup(name: string, color?: string): Group {
+  const id = randomUUID();
+  const now = new Date().toISOString();
+  const maxOrder = db.prepare('SELECT MAX("order") as max_order FROM groups').get() as { max_order: number | null };
+  const order = (maxOrder.max_order ?? 0) + 1;
+  db.prepare('INSERT INTO groups (id, name, color, "order", is_default, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(id, name, color ?? null, order, 0, now);
+  return mapGroup(db.prepare('SELECT * FROM groups WHERE id = ?').get(id) as Record<string, unknown>);
+}
+
+export function updateGroup(id: string, fields: Partial<Pick<Group, 'name' | 'color' | 'order'>>): Group | undefined {
+  const keys = Object.keys(fields) as (keyof typeof fields)[];
+  if (keys.length === 0) {
+    const row = db.prepare('SELECT * FROM groups WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+    return row ? mapGroup(row) : undefined;
+  }
+  const setClauses = keys.map((k) => k === 'order' ? '"order" = ?' : `${k} = ?`).join(', ');
+  const values = keys.map((k) => fields[k] as string | number | null);
+  db.prepare(`UPDATE groups SET ${setClauses} WHERE id = ?`).run(...values, id);
+  const row = db.prepare('SELECT * FROM groups WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+  return row ? mapGroup(row) : undefined;
+}
+
+export function deleteGroup(id: string): void {
+  const group = db.prepare('SELECT is_default FROM groups WHERE id = ?').get(id) as { is_default: number } | undefined;
+  if (!group || group.is_default) return; // Can't delete default group
+
+  // Move tasks to default group
+  const defaultGroup = db.prepare('SELECT id FROM groups WHERE is_default = 1').get() as { id: string };
+  db.prepare('UPDATE tasks SET group_id = ? WHERE group_id = ?').run(defaultGroup.id, id);
+  db.prepare('DELETE FROM groups WHERE id = ?').run(id);
 }

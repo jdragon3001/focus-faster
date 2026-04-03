@@ -6,6 +6,8 @@ export const useStore = create<AppState>(() => ({
   currentTaskId: null,
   activeSession: null,
   tasks: [],
+  groups: [],
+  activeGroupId: null,
   overlayMode: 'hidden',
   overlayPosition: { x: 24, y: 24 },
   isRecording: false,

@@ -79,7 +79,13 @@ export function registerIpcHandlers(): void {
   applyStoredKeys();
 
   // Wire up task fetcher so getState() always includes fresh DB tasks
-  setTasksFetcher(() => db.getAllTasks());
+  setTasksFetcher(() => {
+    const state = getState();
+    return db.getAllTasks(state.activeGroupId);
+  });
+
+  // Initialize groups in state
+  updateState({ groups: db.getAllGroups() });
 
   // ─── State ────────────────────────────────────────────────────────
 
@@ -117,32 +123,67 @@ export function registerIpcHandlers(): void {
   });
 
 
+  // ─── Groups ───────────────────────────────────────────────────────
+
+  ipcMain.handle('get-groups', () => {
+    return db.getAllGroups();
+  });
+
+  ipcMain.handle('create-group', (_event, name: string, color?: string) => {
+    const group = db.createGroup(name, color);
+    updateState({ groups: db.getAllGroups() });
+    return group;
+  });
+
+  ipcMain.handle('update-group', (_event, id: string, updates: { name?: string; color?: string; order?: number }) => {
+    const group = db.updateGroup(id, updates);
+    updateState({ groups: db.getAllGroups() });
+    return group;
+  });
+
+  ipcMain.handle('delete-group', (_event, id: string) => {
+    db.deleteGroup(id);
+    const state = getState();
+    const updates: Partial<import('../src/shared/types').AppState> = { groups: db.getAllGroups() };
+    if (state.activeGroupId === id) {
+      updates.activeGroupId = null;
+    }
+    updateState(updates);
+  });
+
+  ipcMain.handle('set-active-group', (_event, groupId: string | null) => {
+    updateState({ activeGroupId: groupId });
+  });
+
   // ─── Tasks ────────────────────────────────────────────────────────
 
-  ipcMain.handle('create-task', (_event, title: string) => {
+  ipcMain.handle('create-task', (_event, title: string, groupId?: string) => {
     if (!title || !title.trim()) return null;
-    const task = db.createTask(title.trim());
-    updateState({ tasks: db.getAllTasks(), currentTaskId: task.id });
+    const state = getState();
+    const gId = groupId ?? state.activeGroupId ?? undefined;
+    const task = db.createTask(title.trim(), gId);
+    updateState({ tasks: db.getAllTasks(state.activeGroupId), currentTaskId: task.id });
     return task;
   });
 
-  ipcMain.handle('update-task', (_event, taskId: string, updates: { title?: string; status?: 'active' | 'completed'; ended_at?: string | null }) => {
+  ipcMain.handle('update-task', (_event, taskId: string, updates: { title?: string; status?: 'active' | 'completed'; ended_at?: string | null; group_id?: string }) => {
     const task = db.updateTask(taskId, updates);
-    updateState({ tasks: db.getAllTasks() });
+    const st = getState();
+    updateState({ tasks: db.getAllTasks(st.activeGroupId) });
     return task;
   });
 
   ipcMain.handle('delete-task', (_event, taskId: string) => {
-    const state = getState();
+    const st = getState();
     // End active session before deleting to avoid race with async summary generation
-    if (state.currentTaskId === taskId && state.activeSession) {
-      db.endSession(state.activeSession.id);
+    if (st.currentTaskId === taskId && st.activeSession) {
+      db.endSession(st.activeSession.id);
     }
     db.deleteTask(taskId);
-    if (state.currentTaskId === taskId) {
-      updateState({ tasks: db.getAllTasks(), currentTaskId: null, activeSession: null });
+    if (st.currentTaskId === taskId) {
+      updateState({ tasks: db.getAllTasks(st.activeGroupId), currentTaskId: null, activeSession: null });
     } else {
-      updateState({ tasks: db.getAllTasks() });
+      updateState({ tasks: db.getAllTasks(st.activeGroupId) });
     }
   });
 
@@ -150,8 +191,8 @@ export function registerIpcHandlers(): void {
     return db.searchTasks(query);
   });
 
-  ipcMain.handle('get-tasks', () => {
-    return db.getAllTasks();
+  ipcMain.handle('get-tasks', (_event, groupId?: string | null) => {
+    return db.getAllTasks(groupId);
   });
 
   // ─── Substeps ─────────────────────────────────────────────────────
@@ -406,9 +447,10 @@ export function registerIpcHandlers(): void {
         if (!fallbackTitle) {
           return { error: 'Could not determine a task name. Please try again.' };
         }
-        const task = db.createTask(fallbackTitle);
+        const st = getState();
+        const task = db.createTask(fallbackTitle, st.activeGroupId ?? undefined);
         const session = db.createSession(task.id);
-        updateState({ tasks: db.getAllTasks(), currentTaskId: task.id, activeSession: session });
+        updateState({ tasks: db.getAllTasks(st.activeGroupId), currentTaskId: task.id, activeSession: session });
         return { task, substeps: [], transcript: transcription.text };
       }
 
@@ -416,7 +458,8 @@ export function registerIpcHandlers(): void {
       if (!title) {
         return { error: 'Could not determine a task name. Please try again.' };
       }
-      const task = db.createTask(title);
+      const st2 = getState();
+      const task = db.createTask(title, st2.activeGroupId ?? undefined);
       const session = db.createSession(task.id);
 
       // Create any substeps the user explicitly mentioned
@@ -427,7 +470,7 @@ export function registerIpcHandlers(): void {
         broadcastDataChanged('substeps', task.id);
       }
 
-      updateState({ tasks: db.getAllTasks(), currentTaskId: task.id, activeSession: session });
+      updateState({ tasks: db.getAllTasks(st2.activeGroupId), currentTaskId: task.id, activeSession: session });
       return { task, substeps: parsed.substeps, transcript: transcription.text };
     } catch (error) {
       console.error('[new-task] Failed:', error);
