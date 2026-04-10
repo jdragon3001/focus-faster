@@ -96,6 +96,12 @@ groups.patch('/:id', async (c) => {
 });
 
 // DELETE /groups/:id
+//
+// Preserves user data: any tasks that were in the deleted group are
+// reassigned to the user's default group BEFORE the DELETE runs. We can't
+// rely on the schema's ON DELETE CASCADE because that would silently
+// destroy every task that lived in the group — a destructive surprise the
+// user never asked for.
 groups.delete('/:id', (c) => {
   const userId = c.get('userId');
   const id = c.req.param('id');
@@ -113,12 +119,18 @@ groups.delete('/:id', (c) => {
     throw new HTTPException(400, { message: 'Cannot delete the default group' });
   }
 
-  // Move tasks from this group to the default group
   const defaultGroup = db.prepare(
     'SELECT id FROM groups WHERE user_id = ? AND is_default = 1',
-  ).get(userId) as { id: string };
+  ).get(userId) as { id: string } | undefined;
+
+  if (!defaultGroup) {
+    // Should never happen — a default group is created on user registration
+    // — but fail loudly rather than corrupt data.
+    throw new HTTPException(500, { message: 'Default group missing for user' });
+  }
 
   const txn = db.transaction(() => {
+    // Reassign tasks first so the cascade from DELETE finds nothing to drop.
     db.prepare(
       'UPDATE tasks SET group_id = ? WHERE group_id = ? AND user_id = ?',
     ).run(defaultGroup.id, id, userId);
@@ -126,7 +138,7 @@ groups.delete('/:id', (c) => {
   });
   txn();
 
-  emitEvent(userId, 'group-deleted', { groupId: id });
+  emitEvent(userId, 'group-deleted', { groupId: id, reassignedTo: defaultGroup.id });
   return c.json({ success: true });
 });
 

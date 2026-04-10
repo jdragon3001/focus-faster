@@ -13,6 +13,15 @@ vi.mock('@anthropic-ai/sdk', () => ({
 
 import { analyzeTranscript, parseNewTaskTranscript, generateSessionSummary } from '../../electron/claude';
 
+const baseAnalyze = {
+  taskId: 'task-1',
+  taskTitle: 'Test',
+  substeps: [],
+  recentLogs: [],
+  candidateTasks: [],
+  rawTranscript: 'Did some work',
+};
+
 describe('analyzeTranscript', () => {
   beforeEach(() => {
     process.env.ANTHROPIC_API_KEY = 'test-key';
@@ -25,40 +34,37 @@ describe('analyzeTranscript', () => {
 
   it('returns null when API key is missing', async () => {
     delete process.env.ANTHROPIC_API_KEY;
-    const result = await analyzeTranscript({
-      taskTitle: 'Test',
-      substeps: [],
-      recentLogs: [],
-      rawTranscript: 'Did some work',
-    });
+    const result = await analyzeTranscript({ ...baseAnalyze });
     expect(result).toBeNull();
   });
 
-  it('parses valid API response', async () => {
+  it('parses valid unified response', async () => {
     mockCreate.mockResolvedValue({
       content: [{
         type: 'text',
         text: JSON.stringify({
           cleaned_text: 'Implemented the login form',
-          confidence: 0.92,
+          task_match: { fits_current_task: true, confidence: 0.92, suggested_task_id: null },
           completed_substeps: [{ id: 'sub-1', confidence: 0.88 }],
-          suggested_substeps: ['Add error handling'],
+          new_done_items: ['Added form validation'],
+          new_todo_items: ['Add error handling'],
         }),
       }],
     });
 
     const result = await analyzeTranscript({
+      ...baseAnalyze,
       taskTitle: 'Build login page',
       substeps: [{ id: 'sub-1', text: 'Create form', completed: false }],
-      recentLogs: [],
       rawTranscript: 'I built the login form today',
     });
 
     expect(result).toEqual({
       cleaned_text: 'Implemented the login form',
-      confidence: 0.92,
+      task_match: { fits_current_task: true, confidence: 0.92, suggested_task_id: null },
       completed_substeps: [{ id: 'sub-1', confidence: 0.88 }],
-      suggested_substeps: ['Add error handling'],
+      new_done_items: ['Added form validation'],
+      new_todo_items: ['Add error handling'],
     });
   });
 
@@ -68,24 +74,22 @@ describe('analyzeTranscript', () => {
         type: 'text',
         text: JSON.stringify({
           cleaned_text: 42,
-          confidence: 'high',
+          task_match: 'whatever',
           completed_substeps: 'none',
-          suggested_substeps: null,
+          new_done_items: null,
+          new_todo_items: null,
         }),
       }],
     });
 
-    const result = await analyzeTranscript({
-      taskTitle: 'Test',
-      substeps: [],
-      recentLogs: [],
-      rawTranscript: 'Did work',
-    });
+    const result = await analyzeTranscript({ ...baseAnalyze, rawTranscript: 'Did work' });
 
     expect(result?.cleaned_text).toBe('Did work');
-    expect(result?.confidence).toBe(0.5);
+    expect(result?.task_match.fits_current_task).toBe(true);
+    expect(result?.task_match.confidence).toBe(0.5);
     expect(result?.completed_substeps).toEqual([]);
-    expect(result?.suggested_substeps).toEqual([]);
+    expect(result?.new_done_items).toEqual([]);
+    expect(result?.new_todo_items).toEqual([]);
   });
 
   it('filters invalid items from completed_substeps', async () => {
@@ -94,39 +98,53 @@ describe('analyzeTranscript', () => {
         type: 'text',
         text: JSON.stringify({
           cleaned_text: 'Work done',
-          confidence: 0.8,
+          task_match: { fits_current_task: true, confidence: 0.8, suggested_task_id: null },
           completed_substeps: [
             { id: 'valid', confidence: 0.9 },
             { id: 123, confidence: 0.9 },
             { confidence: 0.9 },
             null,
           ],
-          suggested_substeps: [],
+          new_done_items: [],
+          new_todo_items: [],
         }),
       }],
     });
 
-    const result = await analyzeTranscript({
-      taskTitle: 'Test',
-      substeps: [],
-      recentLogs: [],
-      rawTranscript: 'Work done',
-    });
+    const result = await analyzeTranscript({ ...baseAnalyze, rawTranscript: 'Work done' });
 
     expect(result?.completed_substeps).toHaveLength(1);
     expect(result?.completed_substeps[0].id).toBe('valid');
   });
 
-  it('returns null on API error', async () => {
-    mockCreate.mockRejectedValue(new Error('API timeout'));
-
-    const result = await analyzeTranscript({
-      taskTitle: 'Test',
-      substeps: [],
-      recentLogs: [],
-      rawTranscript: 'Work',
+  it('surfaces a wrong-task suggestion', async () => {
+    mockCreate.mockResolvedValue({
+      content: [{
+        type: 'text',
+        text: JSON.stringify({
+          cleaned_text: 'Worked on taxes',
+          task_match: { fits_current_task: false, confidence: 0.9, suggested_task_id: 'other-task' },
+          completed_substeps: [],
+          new_done_items: [],
+          new_todo_items: [],
+        }),
+      }],
     });
 
+    const result = await analyzeTranscript({
+      ...baseAnalyze,
+      candidateTasks: [{ id: 'other-task', title: 'Do taxes' }],
+      rawTranscript: 'I just downloaded my bank statements for taxes',
+    });
+
+    expect(result?.task_match.fits_current_task).toBe(false);
+    expect(result?.task_match.suggested_task_id).toBe('other-task');
+    expect(result?.task_match.confidence).toBeCloseTo(0.9);
+  });
+
+  it('returns null on API error', async () => {
+    mockCreate.mockRejectedValue(new Error('API timeout'));
+    const result = await analyzeTranscript({ ...baseAnalyze, rawTranscript: 'Work' });
     expect(result).toBeNull();
   });
 });
@@ -147,33 +165,52 @@ describe('parseNewTaskTranscript', () => {
     expect(result).toBeNull();
   });
 
-  it('parses task with substeps', async () => {
+  it('parses task with substeps and no duplicate', async () => {
     mockCreate.mockResolvedValue({
       content: [{
         type: 'text',
         text: JSON.stringify({
           title: 'Complete F420 homework',
           substeps: ['Finish the reading', 'Write the essay', 'Submit assignment'],
+          possible_duplicate_of: null,
         }),
       }],
     });
 
     const result = await parseNewTaskTranscript(
-      "I'm doing homework for F420, I need to finish the reading, write the essay, and submit it"
+      "I'm doing homework for F420, I need to finish the reading, write the essay, and submit it",
     );
 
     expect(result?.title).toBe('Complete F420 homework');
     expect(result?.substeps).toEqual(['Finish the reading', 'Write the essay', 'Submit assignment']);
+    expect(result?.possible_duplicate_of).toBeNull();
+  });
+
+  it('detects a possible duplicate', async () => {
+    mockCreate.mockResolvedValue({
+      content: [{
+        type: 'text',
+        text: JSON.stringify({
+          title: 'Do taxes',
+          substeps: [],
+          possible_duplicate_of: { id: 'task-existing', confidence: 0.9 },
+        }),
+      }],
+    });
+
+    const result = await parseNewTaskTranscript(
+      'I need to do my taxes',
+      [{ id: 'task-existing', title: 'Do taxes' }],
+    );
+
+    expect(result?.possible_duplicate_of).toEqual({ id: 'task-existing', confidence: 0.9 });
   });
 
   it('parses task with no substeps', async () => {
     mockCreate.mockResolvedValue({
       content: [{
         type: 'text',
-        text: JSON.stringify({
-          title: 'Write tests',
-          substeps: [],
-        }),
+        text: JSON.stringify({ title: 'Write tests', substeps: [], possible_duplicate_of: null }),
       }],
     });
 
@@ -189,6 +226,7 @@ describe('parseNewTaskTranscript', () => {
         text: JSON.stringify({
           title: 'Big task',
           substeps: ['1', '2', '3', '4', '5', '6', '7'],
+          possible_duplicate_of: null,
         }),
       }],
     });
@@ -201,10 +239,7 @@ describe('parseNewTaskTranscript', () => {
     mockCreate.mockResolvedValue({
       content: [{
         type: 'text',
-        text: JSON.stringify({
-          title: 12345,
-          substeps: [],
-        }),
+        text: JSON.stringify({ title: 12345, substeps: [], possible_duplicate_of: null }),
       }],
     });
 

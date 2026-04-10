@@ -17,6 +17,23 @@ function formatDurationMs(ms: number): string {
   return mins > 0 ? `${hrs}h ${mins}m` : `${hrs}h`;
 }
 
+function sessionDurationMs(session: Session): number {
+  const start = new Date(session.started_at).getTime();
+  if (session.ended_at) {
+    return Math.max(0, new Date(session.ended_at).getTime() - start);
+  }
+  // Cap open sessions at last heartbeat so time only counts while present.
+  const capIso = session.last_heartbeat_at ?? session.started_at;
+  return Math.max(0, new Date(capIso).getTime() - start);
+}
+
+const HEARTBEAT_INTERVAL_MS = 15_000;
+
+function isPresent(): boolean {
+  if (typeof document === 'undefined') return true;
+  return document.visibilityState === 'visible' && document.hasFocus();
+}
+
 export function TaskDetail({ taskId }: TaskDetailProps) {
   const [task, setTask] = useState<Task | null>(null);
   const [sessions, setSessions] = useState<Session[]>([]);
@@ -77,11 +94,56 @@ export function TaskDetail({ taskId }: TaskDetailProps) {
     return () => clearInterval(interval);
   }, [hasActiveSession, activeSession]);
 
-  // Calculate total time across all sessions
-  const totalTimeMs = sessions.reduce((acc, s) => {
-    const end = s.ended_at ? new Date(s.ended_at).getTime() : Date.now();
-    return acc + (end - new Date(s.started_at).getTime());
-  }, 0);
+  // Total time across all sessions — caps open sessions at last_heartbeat_at
+  // so the app being left open without focus doesn't inflate time.
+  const totalTimeMs = sessions.reduce((acc, s) => acc + sessionDurationMs(s), 0);
+
+  // Presence-based session lifecycle: start when viewing an active task,
+  // end on unmount / task switch. The main process sweeper closes idle.
+  useEffect(() => {
+    if (!task || task.status !== 'active') return;
+    if (!isCurrentTask) return;
+    let cancelled = false;
+    let startedId: string | null = null;
+
+    (async () => {
+      if (activeSession && activeSession.task_id === task.id) {
+        startedId = activeSession.id;
+        return;
+      }
+      const session = await ipc.startSession(task.id);
+      if (cancelled && session) {
+        void ipc.endSession(session.id);
+        return;
+      }
+      if (session) startedId = session.id;
+    })();
+
+    return () => {
+      cancelled = true;
+      if (startedId) void ipc.endSession(startedId);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [task?.id, task?.status, isCurrentTask]);
+
+  // Heartbeat while the active session is live and window is present.
+  useEffect(() => {
+    if (!activeSession) return;
+    const ping = () => {
+      if (!isPresent()) return;
+      void ipc.sessionHeartbeat(activeSession.id);
+    };
+    ping();
+    const interval = window.setInterval(ping, HEARTBEAT_INTERVAL_MS);
+    const onVis = () => ping();
+    document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('focus', onVis);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('focus', onVis);
+    };
+  }, [activeSession?.id]);
 
   const handleStartEditTitle = () => {
     if (!task) return;
@@ -99,17 +161,9 @@ export function TaskDetail({ taskId }: TaskDetailProps) {
     }
   };
 
-  const handleEndSession = async () => {
-    if (activeSession) {
-      await ipc.endSession(activeSession.id);
-    }
-  };
-
   const handleMarkComplete = async () => {
     if (!task) return;
-    if (activeSession) {
-      await ipc.endSession(activeSession.id);
-    }
+    // Presence-based session effect handles ending on status change.
     const settings = await ipc.getSettings();
     if (settings.taskCompletionBehavior === 'delete') {
       await ipc.deleteTask(task.id);
@@ -123,16 +177,17 @@ export function TaskDetail({ taskId }: TaskDetailProps) {
 
   const handleResumeTask = async () => {
     if (!task) return;
-    // End existing session if there is one
-    if (activeSession) {
-      await ipc.endSession(activeSession.id);
-    }
-    // If task was completed, reactivate it
     if (task.status === 'completed') {
       await ipc.updateTask(task.id, { status: 'active', ended_at: null });
     }
     await ipc.setCurrentTask(task.id);
-    await ipc.startSession(task.id);
+    // Session starts automatically via presence effect.
+  };
+
+  const handleVoiceLog = async () => {
+    if (!task) return;
+    await ipc.setCurrentTask(task.id);
+    await window.electronAPI.showOverlay('task');
   };
 
   if (!task) {
@@ -207,16 +262,21 @@ export function TaskDetail({ taskId }: TaskDetailProps) {
       </div>
 
       {/* Action buttons */}
-      <div className="px-6 py-4 border-t border-slate-200 dark:border-white/5 flex gap-3 flex-shrink-0">
-        {hasActiveSession ? (
+      <div className="px-6 py-4 border-t border-slate-200 dark:border-white/5 flex gap-3 items-center flex-shrink-0">
+        {task.status === 'active' ? (
           <>
             <button
-              onClick={handleEndSession}
-              className="px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 dark:bg-slate-700 dark:hover:bg-slate-600 dark:text-slate-300 text-sm transition-colors"
+              onClick={handleVoiceLog}
+              className="flex items-center gap-2 px-4 py-2.5 rounded-lg bg-accent-purple/15 hover:bg-accent-purple/25 text-accent-purple text-sm font-medium transition-colors"
               style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+              title="Open the overlay to log via voice"
             >
-              End Session
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8} aria-hidden>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M19 11a7 7 0 01-14 0m7 7v4m-4 0h8M12 1a3 3 0 00-3 3v7a3 3 0 006 0V4a3 3 0 00-3-3z" />
+              </svg>
+              Voice log
             </button>
+            <div className="flex-1" />
             <button
               onClick={handleMarkComplete}
               className={`px-4 py-2 rounded-lg text-sm transition-colors ${
@@ -235,7 +295,7 @@ export function TaskDetail({ taskId }: TaskDetailProps) {
             className="px-4 py-2 rounded-lg bg-accent-purple/20 text-accent-purple hover:bg-accent-purple/30 text-sm font-medium transition-colors"
             style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
           >
-            {task.status === 'completed' ? 'Reopen Task' : 'Resume Task'}
+            Reopen Task
           </button>
         )}
       </div>

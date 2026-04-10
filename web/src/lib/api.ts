@@ -101,6 +101,26 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return json;
 }
 
+/**
+ * Fire-and-forget POST that uses fetch keepalive, so the request can outlive
+ * a page unload. Returns nothing — on failure the server-side sweeper will
+ * eventually reconcile. Goes through the same base path as `api.*` so
+ * deployment topology stays in one place.
+ */
+function keepalivePost(path: string): void {
+  const token = getAccessToken();
+  if (!token) return;
+  try {
+    void fetch(path, {
+      method: 'POST',
+      keepalive: true,
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  } catch {
+    // best effort — sweeper will catch it
+  }
+}
+
 export const api = {
   get: <T>(path: string) => request<T>('GET', path),
   post: <T>(path: string, body?: unknown) => request<T>('POST', path, body),
@@ -109,4 +129,5 @@ export const api = {
   delete: <T>(path: string) => request<T>('DELETE', path),
 
   upload: <T>(path: string, formData: FormData) => request<T>('POST', path, formData),
+  keepalivePost,
 };

@@ -166,4 +166,115 @@ describe('log-entries routes', () => {
     });
     expect(res.status).toBe(404);
   });
+
+  // ─── /logs/:id/move ──────────────────────────────────────────────
+
+  async function createLog(taskIdArg: string, sessionIdArg: string, text = 'entry'): Promise<string> {
+    const res = await ctx.app.request(`/tasks/${taskIdArg}/logs`, {
+      method: 'POST',
+      headers: authHeaders(ctx.accessToken),
+      body: jsonBody({ session_id: sessionIdArg, transcript: text }),
+    });
+    const body = await res.json() as { data: { id: string } };
+    return body.data.id;
+  }
+
+  it('POST /logs/:id/move → moves entry to another active task with a fresh session', async () => {
+    const entryId = await createLog(taskId, sessionId);
+    const targetTaskId = await createTask(ctx, 'Target task');
+
+    const res = await ctx.app.request(`/logs/${entryId}/move`, {
+      method: 'POST',
+      headers: authHeaders(ctx.accessToken),
+      body: jsonBody({ target_task_id: targetTaskId }),
+    });
+
+    expect(res.status).toBe(200);
+    const body = await res.json() as { success: boolean; data: { task_id: string; session_id: string } };
+    expect(body.success).toBe(true);
+    expect(body.data.task_id).toBe(targetTaskId);
+    // New session was created on the target
+    expect(body.data.session_id).not.toBe(sessionId);
+
+    // Source task no longer has the entry
+    const sourceList = await ctx.app.request(`/tasks/${taskId}/logs`, {
+      method: 'GET',
+      headers: authHeaders(ctx.accessToken),
+    });
+    const sourceBody = await sourceList.json() as { data: { id: string }[] };
+    expect(sourceBody.data.find((e) => e.id === entryId)).toBeUndefined();
+
+    // Target task has it
+    const targetList = await ctx.app.request(`/tasks/${targetTaskId}/logs`, {
+      method: 'GET',
+      headers: authHeaders(ctx.accessToken),
+    });
+    const targetBody = await targetList.json() as { data: { id: string }[] };
+    expect(targetBody.data.find((e) => e.id === entryId)).toBeDefined();
+  });
+
+  it('POST /logs/:id/move → 400 when moving onto a completed task', async () => {
+    const entryId = await createLog(taskId, sessionId);
+    const targetTaskId = await createTask(ctx, 'Done already');
+    // Mark target as completed
+    await ctx.app.request(`/tasks/${targetTaskId}`, {
+      method: 'PATCH',
+      headers: authHeaders(ctx.accessToken),
+      body: jsonBody({ status: 'completed', ended_at: new Date().toISOString() }),
+    });
+
+    const res = await ctx.app.request(`/logs/${entryId}/move`, {
+      method: 'POST',
+      headers: authHeaders(ctx.accessToken),
+      body: jsonBody({ target_task_id: targetTaskId }),
+    });
+
+    expect(res.status).toBe(400);
+
+    // Entry must not have moved
+    const sourceList = await ctx.app.request(`/tasks/${taskId}/logs`, {
+      method: 'GET',
+      headers: authHeaders(ctx.accessToken),
+    });
+    const sourceBody = await sourceList.json() as { data: { id: string }[] };
+    expect(sourceBody.data.find((e) => e.id === entryId)).toBeDefined();
+  });
+
+  it('POST /logs/:id/move → 404 when target task belongs to a different user', async () => {
+    const entryId = await createLog(taskId, sessionId);
+    const otherCtx = await createTestApp();
+    const otherTaskId = await createTask(otherCtx, 'Foreign task');
+
+    const res = await ctx.app.request(`/logs/${entryId}/move`, {
+      method: 'POST',
+      headers: authHeaders(ctx.accessToken),
+      body: jsonBody({ target_task_id: otherTaskId }),
+    });
+
+    expect(res.status).toBe(404);
+  });
+
+  it('POST /logs/:id/move → 404 when log entry belongs to a different user', async () => {
+    const entryId = await createLog(taskId, sessionId);
+    const otherCtx = await createTestApp();
+    const otherTaskId = await createTask(otherCtx, 'Their task');
+
+    const res = await otherCtx.app.request(`/logs/${entryId}/move`, {
+      method: 'POST',
+      headers: authHeaders(otherCtx.accessToken),
+      body: jsonBody({ target_task_id: otherTaskId }),
+    });
+
+    expect(res.status).toBe(404);
+  });
+
+  it('POST /logs/:id/move → 400 without target_task_id', async () => {
+    const entryId = await createLog(taskId, sessionId);
+    const res = await ctx.app.request(`/logs/${entryId}/move`, {
+      method: 'POST',
+      headers: authHeaders(ctx.accessToken),
+      body: jsonBody({}),
+    });
+    expect(res.status).toBe(400);
+  });
 });

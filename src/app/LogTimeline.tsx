@@ -33,6 +33,7 @@ export function LogTimeline({ taskId }: LogTimelineProps) {
   const [sessions, setSessions] = useState<Session[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editText, setEditText] = useState('');
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const prevCountRef = useRef(0);
 
@@ -133,48 +134,70 @@ export function LogTimeline({ taskId }: LogTimelineProps) {
 
             {/* Log entries */}
             <div className="space-y-0.5">
-              {sessionEntries.map((entry) => (
-                <div
-                  key={entry.id}
-                  className="group flex items-start gap-3 px-4 py-1.5 hover:bg-slate-50 dark:hover:bg-white/[0.02] transition-colors"
-                >
-                  <span className="text-[11px] text-slate-500 mt-0.5 w-14 flex-shrink-0 tabular-nums">
-                    {formatShortTime(entry.created_at)}
-                  </span>
+              {sessionEntries.map((entry) => {
+                const isExpanded = expandedId === entry.id;
+                const hasRaw = Boolean(entry.cleaned_text) && entry.transcript !== entry.cleaned_text;
+                const awaitingClean = !entry.cleaned_text;
+                return (
+                  <div
+                    key={entry.id}
+                    onClick={() => {
+                      if (editingId === entry.id) return;
+                      setExpandedId(isExpanded ? null : entry.id);
+                    }}
+                    className="group px-4 py-1.5 hover:bg-slate-50 dark:hover:bg-white/[0.02] transition-colors cursor-pointer"
+                    style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+                  >
+                    <div className="flex items-start gap-3">
+                      <span className="text-[11px] text-slate-500 mt-0.5 w-14 flex-shrink-0 tabular-nums">
+                        {formatShortTime(entry.created_at)}
+                      </span>
 
-                  {editingId === entry.id ? (
-                    <input
-                      autoFocus
-                      value={editText}
-                      onChange={(e) => setEditText(e.target.value)}
-                      onBlur={() => handleSaveEdit(entry.id)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') handleSaveEdit(entry.id);
-                        if (e.key === 'Escape') setEditingId(null);
-                      }}
-                      className="flex-1 bg-slate-100 border border-slate-300 rounded px-2 py-0.5 text-sm text-slate-900 outline-none focus:border-slate-400 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-100 dark:focus:border-slate-500"
-                      style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
-                    />
-                  ) : (
-                    <span className="flex-1 text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
-                      {entry.cleaned_text || entry.transcript}
-                    </span>
-                  )}
+                      {editingId === entry.id ? (
+                        <input
+                          autoFocus
+                          value={editText}
+                          onClick={(e) => e.stopPropagation()}
+                          onChange={(e) => setEditText(e.target.value)}
+                          onBlur={() => handleSaveEdit(entry.id)}
+                          onKeyDown={(e) => {
+                            e.stopPropagation();
+                            if (e.key === 'Enter') handleSaveEdit(entry.id);
+                            if (e.key === 'Escape') setEditingId(null);
+                          }}
+                          className="flex-1 bg-slate-100 border border-slate-300 rounded px-2 py-0.5 text-sm text-slate-900 outline-none focus:border-slate-400 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-100 dark:focus:border-slate-500"
+                        />
+                      ) : (
+                        <span className={`flex-1 text-sm leading-relaxed ${awaitingClean ? 'text-slate-400 italic dark:text-slate-500' : 'text-slate-700 dark:text-slate-300'}`}>
+                          {entry.cleaned_text || entry.transcript}
+                          {awaitingClean && <span className="ml-2 text-[10px] text-slate-400">transcribing…</span>}
+                        </span>
+                      )}
 
-                  {editingId !== entry.id && (
-                    <button
-                      onClick={() => handleStartEdit(entry)}
-                      className="opacity-0 group-hover:opacity-100 text-slate-600 hover:text-slate-400 transition-opacity flex-shrink-0 mt-0.5"
-                      style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
-                      title="Edit"
-                    >
-                      <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
-                      </svg>
-                    </button>
-                  )}
-                </div>
-              ))}
+                      {editingId !== entry.id && (
+                        <button
+                          onClick={(e) => { e.stopPropagation(); handleStartEdit(entry); }}
+                          className="opacity-0 group-hover:opacity-100 text-slate-600 hover:text-slate-400 transition-opacity flex-shrink-0 mt-0.5"
+                          title="Edit"
+                        >
+                          <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                            <path strokeLinecap="round" strokeLinejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+                          </svg>
+                        </button>
+                      )}
+                    </div>
+
+                    {isExpanded && editingId !== entry.id && hasRaw && (
+                      <div className="mt-1.5 ml-[4.25rem] pl-3 border-l border-slate-200 dark:border-white/10 text-[11px] text-slate-500 dark:text-slate-400 italic leading-relaxed">
+                        <div className="text-[9px] uppercase tracking-wider text-slate-400 dark:text-slate-600 not-italic font-medium mb-0.5">
+                          Raw transcript
+                        </div>
+                        {entry.transcript}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
 
             {/* Session summary (if session ended and has summary) */}

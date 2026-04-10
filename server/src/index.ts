@@ -5,6 +5,7 @@ import { setJwtSecret } from './lib/config.js';
 import { setAnthropicKey } from './services/claude.js';
 import { setOpenAIKey } from './services/whisper.js';
 import { cleanupExpiredTokens } from './services/auth.js';
+import { startSessionSweeper, stopSessionSweeper } from './services/session-sweeper.js';
 import { logger } from './lib/logger.js';
 import { createApp } from './app.js';
 
@@ -48,10 +49,14 @@ const tokenCleanupInterval = setInterval(() => {
   }
 }, 24 * 60 * 60 * 1000);
 
+// Presence-based session sweeper — closes sessions whose heartbeats have gone stale.
+startSessionSweeper();
+
 // Graceful shutdown
 function shutdown() {
   logger.info('Shutting down');
   clearInterval(tokenCleanupInterval);
+  stopSessionSweeper();
   closeDatabase();
   server.close();
   process.exit(0);

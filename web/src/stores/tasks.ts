@@ -21,7 +21,7 @@ interface TasksState {
   fetchGroups: () => Promise<void>;
   createTask: (title: string, groupId?: string) => Promise<Task | null>;
   updateTask: (id: string, updates: Partial<Pick<Task, 'title' | 'status' | 'ended_at' | 'group_id'>>) => Promise<void>;
-  deleteTask: (id: string) => Promise<void>;
+  deleteTask: (id: string) => Promise<boolean>;
   createGroup: (name: string, color?: string) => Promise<Group | null>;
   updateGroup: (id: string, updates: Partial<Pick<Group, 'name' | 'color' | 'order'>>) => Promise<void>;
   deleteGroup: (id: string) => Promise<void>;
@@ -93,12 +93,12 @@ export const useTasksStore = create<TasksState>((set, get) => ({
 
   deleteTask: async (id) => {
     const res = await api.delete(`/tasks/${id}`);
-    if (res.success) {
-      set((s) => ({
-        tasks: s.tasks.filter((t) => t.id !== id),
-        currentTaskId: s.currentTaskId === id ? null : s.currentTaskId,
-      }));
-    }
+    if (!res.success) return false;
+    set((s) => ({
+      tasks: s.tasks.filter((t) => t.id !== id),
+      currentTaskId: s.currentTaskId === id ? null : s.currentTaskId,
+    }));
+    return true;
   },
 
   createGroup: async (name, color) => {

@@ -28,7 +28,9 @@ export type EventType =
   | 'group-created' | 'group-updated' | 'group-deleted'
   | 'transcript-analyzed'
   | 'completion-suggestion'
-  | 'substep-suggestions';
+  | 'substep-suggestions'
+  | 'task-mismatch'
+  | 'possible-duplicate';
 
 export function emitEvent(userId: string, type: EventType, data: unknown): void {
   emitter.emit(`user:${userId}`, { type, data, timestamp: Date.now() });

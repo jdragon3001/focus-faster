@@ -200,7 +200,7 @@ export function TaskList() {
   const activeGroup = groups.find((g) => g.id === activeGroupId);
 
   return (
-    <div className="w-60 flex-shrink-0 flex flex-col bg-slate-50 dark:bg-slate-950 border-r border-slate-200 dark:border-white/5 h-full select-none">
+    <div className="w-full md:w-60 flex-shrink-0 flex flex-col bg-slate-50 dark:bg-slate-950 border-r border-slate-200 dark:border-white/5 h-full select-none">
       {/* Header */}
       <div className="px-4 pt-4 pb-2">
         {/* Group dropdown + Active/Done toggle */}

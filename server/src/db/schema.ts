@@ -76,9 +76,11 @@ export const SCHEMA_SQL = `
     task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
     started_at TEXT NOT NULL,
     ended_at TEXT,
+    last_heartbeat_at TEXT,
     summary TEXT
   );
   CREATE INDEX IF NOT EXISTS idx_sessions_task ON sessions(task_id);
+  -- idx_sessions_open is created by applyColumnMigrations after last_heartbeat_at exists.
 
   CREATE TABLE IF NOT EXISTS log_entries (
     id TEXT PRIMARY KEY,

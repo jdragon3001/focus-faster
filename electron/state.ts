@@ -4,9 +4,12 @@ import path from 'node:path';
 import type { AppState, Settings } from '../src/shared/types';
 import type { Task } from '../src/shared/types';
 
-// Injected by ipc-handlers after DB is ready
-let tasksFetcher: (() => Task[]) | null = null;
-export function setTasksFetcher(fn: () => Task[]): void {
+// Injected by ipc-handlers after DB is ready. Receives the raw module state
+// as an argument — NOT the result of getState() — so the fetcher can read
+// fields like activeGroupId without re-entering getState and causing an
+// infinite recursion (getState → tasksFetcher → getState → …).
+let tasksFetcher: ((state: AppState) => Task[]) | null = null;
+export function setTasksFetcher(fn: (state: AppState) => Task[]): void {
   tasksFetcher = fn;
 }
 
@@ -134,7 +137,7 @@ export function updateSettings(partial: Partial<Settings>): Settings {
 }
 
 export function getState(): AppState {
-  return { ...state, tasks: tasksFetcher ? tasksFetcher() : state.tasks };
+  return { ...state, tasks: tasksFetcher ? tasksFetcher(state) : state.tasks };
 }
 
 export function updateState(partial: Partial<AppState>): void {

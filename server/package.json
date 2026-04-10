@@ -4,6 +4,7 @@
   "description": "Focus API server — Hono + SQLite",
   "type": "module",
   "scripts": {
+    "predev": "lsof -ti:3002 | xargs kill -9 2>/dev/null || true",
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
     "start": "node dist/index.js",

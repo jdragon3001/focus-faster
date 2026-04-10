@@ -114,6 +114,73 @@ logEntries.patch('/logs/:id', async (c) => {
   return c.json({ success: true, data: entry });
 });
 
+// POST /logs/:id/move — reassign a log entry to a different task.
+// Creates a fresh session on the target task for the moved entry so the
+// sessions view stays coherent.
+logEntries.post('/logs/:id/move', async (c) => {
+  const userId = c.get('userId');
+  const id = c.req.param('id');
+
+  const db = getDb();
+  const existing = db.prepare(`
+    SELECT le.* FROM log_entries le
+    JOIN tasks t ON t.id = le.task_id
+    WHERE le.id = ? AND t.user_id = ?
+  `).get(id, userId) as LogEntry | undefined;
+
+  if (!existing) {
+    throw new HTTPException(404, { message: 'Log entry not found' });
+  }
+
+  const body = await c.req.json<{ target_task_id?: string }>();
+  if (!body.target_task_id) {
+    throw new HTTPException(400, { message: 'target_task_id is required' });
+  }
+  if (body.target_task_id === existing.task_id) {
+    return c.json({ success: true, data: existing });
+  }
+
+  const now = new Date().toISOString();
+  const newSessionId = randomUUID();
+  const sourceTaskId = existing.task_id;
+  const targetTaskId = body.target_task_id;
+
+  // Perform ownership + status checks inside the transaction so a concurrent
+  // delete/complete of the target task can't slip between the check and the
+  // insert. Throwing inside the txn callback rolls everything back cleanly.
+  const txn = db.transaction(() => {
+    const target = db.prepare(
+      'SELECT id, status FROM tasks WHERE id = ? AND user_id = ?',
+    ).get(targetTaskId, userId) as { id: string; status: 'active' | 'completed' } | undefined;
+
+    if (!target) {
+      throw new HTTPException(404, { message: 'Target task not found' });
+    }
+    if (target.status !== 'active') {
+      throw new HTTPException(400, { message: 'Cannot move a log entry onto a completed task' });
+    }
+
+    // Always create a dedicated "moved" session so the origin is visually
+    // clear in the target task's timeline. Starts and ends at the move time.
+    db.prepare(
+      'INSERT INTO sessions (id, task_id, started_at, ended_at, last_heartbeat_at) VALUES (?, ?, ?, ?, ?)',
+    ).run(newSessionId, targetTaskId, now, now, now);
+
+    db.prepare(
+      'UPDATE log_entries SET task_id = ?, session_id = ? WHERE id = ?',
+    ).run(targetTaskId, newSessionId, id);
+  });
+  txn();
+
+  const moved = db.prepare('SELECT * FROM log_entries WHERE id = ?').get(id) as LogEntry;
+
+  // Tell both task views about the move.
+  emitEvent(userId, 'log-entry-deleted', { taskId: sourceTaskId, entryId: id });
+  emitEvent(userId, 'log-entry-created', { taskId: targetTaskId, entry: moved });
+
+  return c.json({ success: true, data: moved });
+});
+
 // DELETE /logs/:id
 logEntries.delete('/logs/:id', (c) => {
   const userId = c.get('userId');

@@ -2,9 +2,10 @@ import { useEffect, useState, useRef } from 'react';
 import { useTasksStore } from '../stores/tasks';
 import { useTaskDetailStore } from '../stores/task-detail';
 import { useSettingsStore } from '../stores/settings';
+import { useSessionHeartbeat } from '../hooks/useSessionHeartbeat';
 import { SubstepList } from './SubstepList';
 import { LogTimeline } from './LogTimeline';
-import { RecordButton } from './RecordButton';
+import { LogComposer } from './LogComposer';
 
 function formatDurationMs(ms: number): string {
   const totalMin = Math.floor(ms / 60000);
@@ -12,6 +13,17 @@ function formatDurationMs(ms: number): string {
   const hrs = Math.floor(totalMin / 60);
   const mins = totalMin % 60;
   return mins > 0 ? `${hrs}h ${mins}m` : `${hrs}h`;
+}
+
+function sessionDurationMs(session: { started_at: string; ended_at: string | null; last_heartbeat_at: string | null }): number {
+  const start = new Date(session.started_at).getTime();
+  if (session.ended_at) {
+    return Math.max(0, new Date(session.ended_at).getTime() - start);
+  }
+  // For open sessions, cap at last heartbeat so time only counts while
+  // the user was actually present. Falls back to started_at if missing.
+  const capIso = session.last_heartbeat_at ?? session.started_at;
+  return Math.max(0, new Date(capIso).getTime() - start);
 }
 
 export function TaskDetail() {
@@ -33,7 +45,44 @@ export function TaskDetail() {
     }
   }, [currentTaskId, fetchTaskDetail, clear]);
 
-  // Live session timer
+  // Presence-based session lifecycle: start a session when viewing an active
+  // task, end it on unmount / task switch. The useSessionHeartbeat hook
+  // handles visibility pings, and the server sweeper closes anything idle.
+  useEffect(() => {
+    if (!task || task.status !== 'active') return;
+    let cancelled = false;
+    let startedSessionId: string | null = null;
+
+    (async () => {
+      const current = useTaskDetailStore.getState().activeSession;
+      if (current && current.task_id === task.id) {
+        startedSessionId = current.id;
+        return;
+      }
+      const session = await startSession(task.id);
+      if (cancelled) {
+        // Switched away before it came back — end it immediately.
+        if (session) void endSession(session.id);
+        return;
+      }
+      if (session) startedSessionId = session.id;
+    })();
+
+    return () => {
+      cancelled = true;
+      if (startedSessionId) {
+        void endSession(startedSessionId);
+      }
+    };
+    // We intentionally depend only on task.id + status so we don't churn the
+    // session on unrelated store updates.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [task?.id, task?.status]);
+
+  // Heartbeat while the active session is live.
+  useSessionHeartbeat(activeSession?.id ?? null);
+
+  // Live session timer — ticks while present.
   useEffect(() => {
     if (!activeSession) {
       setSessionElapsed(0);
@@ -48,11 +97,9 @@ export function TaskDetail() {
     return () => clearInterval(interval);
   }, [activeSession]);
 
-  // Total time across all sessions
-  const totalTimeMs = sessions.reduce((acc, s) => {
-    const end = s.ended_at ? new Date(s.ended_at).getTime() : Date.now();
-    return acc + (end - new Date(s.started_at).getTime());
-  }, 0);
+  // Total time across all sessions — caps open sessions at last_heartbeat_at
+  // so tabs/apps left open don't inflate the number.
+  const totalTimeMs = sessions.reduce((acc, s) => acc + sessionDurationMs(s), 0);
 
   if (!currentTaskId || !task) {
     return (
@@ -70,34 +117,17 @@ export function TaskDetail() {
     setEditingTitle(false);
   };
 
-  const handleStartSession = async () => {
-    await startSession(task.id);
-  };
-
-  const handleEndSession = async () => {
-    if (activeSession) {
-      await endSession(activeSession.id);
-    }
-  };
-
   const handleResumeTask = async () => {
-    // End existing session if any
-    if (activeSession) {
-      await endSession(activeSession.id);
-    }
-    // Reactivate if completed
+    // Flipping status back to 'active' triggers the presence-based session
+    // effect above, which starts a fresh session automatically.
     if (task.status === 'completed') {
       await updateTask(task.id, { status: 'active', ended_at: null });
     }
-    // Start new session
-    await startSession(task.id);
   };
 
   const handleComplete = async () => {
-    // End active session first
-    if (activeSession) {
-      await endSession(activeSession.id);
-    }
+    // The session effect cleanup will end the active session automatically
+    // when status flips or the component unmounts.
     if (completionBehavior === 'delete') {
       await deleteTask(task.id);
       setCurrentTask(null);
@@ -113,6 +143,16 @@ export function TaskDetail() {
 
   return (
     <div className="flex-1 flex flex-col bg-white dark:bg-slate-900 min-h-0">
+      {/* Mobile back button */}
+      <button
+        onClick={() => setCurrentTask(null)}
+        className="md:hidden flex items-center gap-1 px-4 pt-4 text-sm text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
+      >
+        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+          <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+        </svg>
+        Back
+      </button>
       {/* Title + time info */}
       <div className="px-6 pt-5 pb-4">
         {editingTitle ? (
@@ -159,25 +199,24 @@ export function TaskDetail() {
         <LogTimeline />
       </div>
 
-      {/* Actions footer */}
-      <div className="px-6 py-4 border-t border-slate-200 dark:border-white/5 flex gap-3 items-center">
-        {task.status === 'active' ? (
-          activeSession ? (
+      {/* Composer + actions footer */}
+      <div
+        className="px-4 md:px-6 py-3 border-t border-slate-200 dark:border-white/5 flex flex-col gap-2"
+        style={{ paddingBottom: 'calc(0.75rem + env(safe-area-inset-bottom, 0px))' }}
+      >
+        {task.status === 'active' && (
+          <LogComposer taskId={task.id} />
+        )}
+        <div className="flex gap-2 items-center flex-wrap">
+          {task.status === 'active' ? (
             <>
-              <RecordButton taskId={task.id} sessionId={activeSession.id} />
-              <button
-                onClick={handleEndSession}
-                className="px-4 py-2 rounded-lg bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 text-slate-600 dark:text-slate-300 text-sm font-medium transition-colors"
-              >
-                End Session
-              </button>
               <div className="flex-1" />
               <button
                 onClick={handleComplete}
-                className={`px-4 py-2 rounded-lg text-sm transition-colors ${
+                className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
                   completionBehavior === 'delete'
                     ? 'bg-red-900/20 hover:bg-red-900/30 text-red-400 hover:text-red-300'
-                    : 'bg-slate-800 hover:bg-accent-rose/20 text-slate-400 hover:text-accent-rose'
+                    : 'bg-accent-green/10 text-accent-green hover:bg-accent-green/20'
                 }`}
               >
                 {completionBehavior === 'delete' ? 'Complete & Delete' : 'Mark Complete'}
@@ -187,40 +226,20 @@ export function TaskDetail() {
             <>
               <button
                 onClick={handleResumeTask}
-                className="px-4 py-2 rounded-lg bg-accent-purple/20 text-accent-purple hover:bg-accent-purple/30 text-sm font-medium transition-colors"
+                className="px-3 py-1.5 rounded-md bg-accent-purple/20 text-accent-purple hover:bg-accent-purple/30 text-xs font-medium transition-colors"
               >
-                Resume Task
+                Reopen Task
               </button>
               <div className="flex-1" />
               <button
-                onClick={handleComplete}
-                className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-                  completionBehavior === 'delete'
-                    ? 'bg-red-900/20 hover:bg-red-900/30 text-red-400 hover:text-red-300'
-                    : 'bg-accent-green/10 text-accent-green hover:bg-accent-green/20'
-                }`}
+                onClick={handleDelete}
+                className="px-3 py-1.5 rounded-md bg-red-900/30 hover:bg-red-800/40 text-red-400 hover:text-red-300 text-xs font-medium transition-colors"
               >
-                {completionBehavior === 'delete' ? 'Complete & Delete' : 'Complete'}
+                Delete
               </button>
             </>
-          )
-        ) : (
-          <>
-            <button
-              onClick={handleResumeTask}
-              className="px-4 py-2 rounded-lg bg-accent-purple/20 text-accent-purple hover:bg-accent-purple/30 text-sm font-medium transition-colors"
-            >
-              Reopen Task
-            </button>
-            <div className="flex-1" />
-            <button
-              onClick={handleDelete}
-              className="px-4 py-2 rounded-lg bg-red-900/30 hover:bg-red-800/40 text-red-400 hover:text-red-300 text-sm font-medium transition-colors"
-            >
-              Delete
-            </button>
-          </>
-        )}
+          )}
+        </div>
       </div>
     </div>
   );

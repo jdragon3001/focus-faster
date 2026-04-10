@@ -39,6 +39,7 @@ export interface Session {
   task_id: string;
   started_at: string;
   ended_at: string | null;
+  last_heartbeat_at: string | null;
   summary: string | null;
 }
 

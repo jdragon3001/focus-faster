@@ -78,13 +78,32 @@ sessions.post('/tasks/:taskId/sessions', (c) => {
   const now = new Date().toISOString();
 
   db.prepare(
-    'INSERT INTO sessions (id, task_id, started_at) VALUES (?, ?, ?)',
-  ).run(id, taskId, now);
+    'INSERT INTO sessions (id, task_id, started_at, last_heartbeat_at) VALUES (?, ?, ?, ?)',
+  ).run(id, taskId, now, now);
 
   const session = db.prepare('SELECT * FROM sessions WHERE id = ?').get(id) as Session;
 
   emitEvent(userId, 'session-started', { taskId, session });
   return c.json({ success: true, data: session }, 201);
+});
+
+// POST /sessions/:id/heartbeat — presence ping from client
+sessions.post('/sessions/:id/heartbeat', (c) => {
+  const userId = c.get('userId');
+  const id = c.req.param('id');
+  const existing = getOwnedSession(id, userId);
+
+  if (existing.ended_at) {
+    // Session already closed (likely by sweeper). Tell the client so it can
+    // start a fresh one rather than keep pinging a dead row.
+    return c.json({ success: false, error: 'session_ended' }, 410);
+  }
+
+  const db = getDb();
+  const now = new Date().toISOString();
+  db.prepare('UPDATE sessions SET last_heartbeat_at = ? WHERE id = ?').run(now, id);
+
+  return c.json({ success: true, data: { last_heartbeat_at: now } });
 });
 
 // POST /sessions/:id/end

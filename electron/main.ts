@@ -1,8 +1,8 @@
-import { app, BrowserWindow, globalShortcut, ipcMain, Tray, Menu, nativeImage, screen, systemPreferences, session } from 'electron';
+import { app, BrowserWindow, globalShortcut, ipcMain, Tray, Menu, nativeImage, screen, systemPreferences, session, powerMonitor } from 'electron';
 import path from 'node:path';
 import started from 'electron-squirrel-startup';
 import { config } from 'dotenv';
-import { initDatabase, closeDatabase, endSession, updateTask, getAllTasks, deleteTask } from './db';
+import { initDatabase, closeDatabase, endSession, updateTask, getAllTasks, deleteTask, sweepIdleSessions, heartbeatSession } from './db';
 import { initState, getState, updateState, getSettings } from './state';
 import { registerIpcHandlers, setShortcutRegistrar, setDismissTimerClearer, setBlurSuppressionSetter } from './ipc-handlers';
 
@@ -19,7 +19,36 @@ let overlayWindow: BrowserWindow | null = null;
 let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let trayRebuildInterval: ReturnType<typeof setInterval> | null = null;
+let sessionSweepInterval: ReturnType<typeof setInterval> | null = null;
 let isQuitting = false;
+
+// Broadcast swept session closures to renderers so they clear their local state.
+function broadcastSweptSessions(): void {
+  const closed = sweepIdleSessions();
+  if (closed.length === 0) return;
+  const state = getState();
+  for (const session of closed) {
+    if (state.activeSession?.id === session.id) {
+      updateState({ activeSession: null });
+    }
+  }
+  // Also notify renderers explicitly in case they track sessions separately.
+  const payload = closed.map((s) => ({ taskId: s.task_id, session: s }));
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('sessions-swept', payload);
+  }
+  if (overlayWindow && !overlayWindow.isDestroyed()) {
+    overlayWindow.webContents.send('sessions-swept', payload);
+  }
+}
+
+function endActiveSessionIfAny(): void {
+  const state = getState();
+  if (state.activeSession) {
+    endSession(state.activeSession.id);
+    updateState({ activeSession: null });
+  }
+}
 
 const preloadPath = path.join(__dirname, 'preload.js');
 
@@ -440,6 +469,26 @@ app.on('ready', () => {
   rebuildTrayMenu();
   trayRebuildInterval = setInterval(rebuildTrayMenu, 2000);
 
+  // Presence-based session tracking: sweep any idle sessions every 30s.
+  // Renderers tick heartbeatSession via IPC while their windows are focused.
+  sessionSweepInterval = setInterval(broadcastSweptSessions, 30_000);
+
+  // Window focus drives the heartbeat — when a window loses focus, stop;
+  // regain focus, resume. Actual heartbeats come from renderer IPC pings.
+  // If the laptop sleeps, close the active session cleanly.
+  powerMonitor.on('suspend', () => {
+    endActiveSessionIfAny();
+  });
+  powerMonitor.on('lock-screen', () => {
+    endActiveSessionIfAny();
+  });
+
+  // Heartbeat from either renderer.
+  ipcMain.handle('session-heartbeat', (_e, sessionId: string) => {
+    if (!sessionId) return null;
+    return heartbeatSession(sessionId);
+  });
+
   // Show overlay from renderer (e.g., EmptyState "Create a Task" button)
   ipcMain.handle('show-overlay', (_event: Electron.IpcMainInvokeEvent, mode: string) => {
     showOverlay(mode as 'task' | 'new-task');
@@ -481,12 +530,19 @@ app.on('activate', () => {
 
 app.on('before-quit', () => {
   isQuitting = true;
+  // End any active session cleanly — otherwise the sweeper would close it
+  // on next launch, inflating duration by the downtime.
+  endActiveSessionIfAny();
 });
 
 app.on('will-quit', () => {
   if (trayRebuildInterval) {
     clearInterval(trayRebuildInterval);
     trayRebuildInterval = null;
+  }
+  if (sessionSweepInterval) {
+    clearInterval(sessionSweepInterval);
+    sessionSweepInterval = null;
   }
   globalShortcut.unregisterAll();
   closeDatabase();

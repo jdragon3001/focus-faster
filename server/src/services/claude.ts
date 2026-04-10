@@ -22,18 +22,30 @@ function getClient(): Anthropic {
 
 // ---------- Analyze Transcript ----------
 
-interface AnalyzeContext {
+export interface CandidateTask {
+  id: string;
+  title: string;
+}
+
+export interface AnalyzeContext {
+  taskId: string;
   taskTitle: string;
   substeps: { id: string; text: string; completed: boolean }[];
   recentLogs: string[];
+  candidateTasks: CandidateTask[]; // other active tasks the user might actually mean
   rawTranscript: string;
 }
 
-interface AnalyzeResult {
+export interface AnalyzeResult {
   cleaned_text: string;
-  confidence: number;
+  task_match: {
+    fits_current_task: boolean;
+    confidence: number; // 0-1, how confident the model is about fits_current_task
+    suggested_task_id: string | null; // null if no better candidate
+  };
   completed_substeps: { id: string; confidence: number }[];
-  suggested_substeps: string[];
+  new_done_items: string[];  // things the user said they already did, not matching any existing substep
+  new_todo_items: string[];  // things the user said they still need to do
 }
 
 export async function analyzeTranscript(context: AnalyzeContext): Promise<AnalyzeResult> {
@@ -45,109 +57,193 @@ export async function analyzeTranscript(context: AnalyzeContext): Promise<Analyz
 
   const recentLogList = context.recentLogs.map((l) => `- ${l}`).join('\n');
 
+  const candidateList = context.candidateTasks
+    .filter((t) => t.id !== context.taskId)
+    .map((t) => `- (id: ${t.id}) ${t.title}`)
+    .join('\n');
+
   const response = await ai.messages.create({
     model: 'claude-sonnet-4-20250514',
     max_tokens: 1024,
-    system: `You are analyzing a voice-transcribed work log entry for a task tracking app.
+    system: `You are analyzing a voice-transcribed work log for a task-tracking app.
 
-Given the task context and the new transcript, return a JSON object with:
-1. "cleaned_text": Convert the transcript into a concise changelog-style entry. Write in past tense, third person (e.g. "Downloaded bank statements and imported into Excel"). Remove filler words, false starts, and verbal tics. Distill to the essential actions taken. Keep it to 1-2 sentences max. No commentary or labels.
-2. "confidence": A number from 0 to 1 representing your overall confidence in the accuracy of this analysis (how clearly the transcript maps to the task context).
-3. "completed_substeps": Array of objects { "id": "<substep_id>", "confidence": <0-1> } for substeps the transcript indicates were finished. The confidence score (0-1) represents how certain you are that this specific substep was completed. Only include substeps you believe were completed. Return an empty array if none.
-4. "suggested_substeps": Array of 1-2 brief, specific next sub-steps the user hasn't mentioned. Empty array if none are obvious.
+The user is currently viewing a specific task and just spoke about their work. Your job is to figure out:
+- Whether they're actually talking about the current task or might be on the wrong one
+- Which existing sub-steps they completed
+- Any NEW things they said they finished ("I did X") that don't match existing sub-steps
+- Any NEW things they said they still need to do ("I need to X", "still have to X")
 
-Return ONLY valid JSON. No markdown, no code fences, no commentary.`,
+Return a JSON object with this exact shape:
+{
+  "cleaned_text": "<concise past-tense changelog sentence, 1-2 sentences max, no filler words>",
+  "task_match": {
+    "fits_current_task": <boolean>,
+    "confidence": <number 0-1 — how certain you are of fits_current_task>,
+    "suggested_task_id": <string or null — id of a candidate task that fits better, or null>
+  },
+  "completed_substeps": [ { "id": "<existing_substep_id>", "confidence": <0-1> } ],
+  "new_done_items": [ "<brief actionable past-tense item>", ... ],
+  "new_todo_items": [ "<brief actionable future item>", ... ]
+}
+
+CRITICAL rules:
+- "new_done_items" are things the user DID that are NOT already in the sub-step list. Do not duplicate existing sub-steps here.
+- "new_todo_items" are things the user said they still HAVE TO DO. Only include if clearly stated ("I need to", "still have to", "then I'll", "after that"). Never invent or suggest unprompted.
+- If the transcript clearly describes work on a DIFFERENT task from the candidate list, set fits_current_task=false and put that candidate's id in suggested_task_id.
+- If the user only vaguely described work, default fits_current_task=true and keep confidence low.
+- Keep item titles short (under 8 words), imperative-ish, no numbering.
+- Return ONLY valid JSON. No markdown, no code fences, no commentary.`,
     messages: [
       {
         role: 'user',
-        content: `Task: ${context.taskTitle}
+        content: `Current task: (id: ${context.taskId}) ${context.taskTitle}
 
 Current sub-steps:
 ${substepList || '(none)'}
 
-Recent log entries:
+Recent log entries on this task:
 ${recentLogList || '(none)'}
 
-New transcript to analyze:
+Other active tasks the user has (candidates if this seems mismatched):
+${candidateList || '(none)'}
+
+New voice transcript to analyze:
 "${context.rawTranscript}"`,
       },
     ],
   });
 
   const text = response.content[0].type === 'text' ? response.content[0].text : '';
+  return parseAnalyzeResult(text, context.rawTranscript);
+}
 
+export function parseAnalyzeResult(jsonText: string, fallbackText: string): AnalyzeResult {
   try {
-    const parsed = JSON.parse(text);
+    const parsed = JSON.parse(jsonText) as Record<string, unknown>;
+    const match = (parsed.task_match ?? {}) as Record<string, unknown>;
+
     return {
-      cleaned_text: typeof parsed.cleaned_text === 'string' ? parsed.cleaned_text : context.rawTranscript,
-      confidence: typeof parsed.confidence === 'number' ? parsed.confidence : 0.5,
+      cleaned_text: typeof parsed.cleaned_text === 'string' ? parsed.cleaned_text : fallbackText,
+      task_match: {
+        fits_current_task: match.fits_current_task !== false, // default true
+        confidence: typeof match.confidence === 'number' ? clamp01(match.confidence) : 0.5,
+        suggested_task_id: typeof match.suggested_task_id === 'string' ? match.suggested_task_id : null,
+      },
       completed_substeps: Array.isArray(parsed.completed_substeps)
         ? parsed.completed_substeps.filter(
-            (s: unknown) =>
+            (s: unknown): s is { id: string; confidence: number } =>
               typeof s === 'object' && s !== null &&
               typeof (s as Record<string, unknown>).id === 'string' &&
               typeof (s as Record<string, unknown>).confidence === 'number',
-          )
+          ).map((s) => ({ id: s.id, confidence: clamp01(s.confidence) }))
         : [],
-      suggested_substeps: Array.isArray(parsed.suggested_substeps)
-        ? parsed.suggested_substeps.filter((s: unknown) => typeof s === 'string')
+      new_done_items: Array.isArray(parsed.new_done_items)
+        ? parsed.new_done_items
+            .filter((s: unknown): s is string => typeof s === 'string' && s.trim().length > 0)
+            .slice(0, 10)
+            .map((s) => s.trim().slice(0, MAX_SUBSTEP_LENGTH))
+        : [],
+      new_todo_items: Array.isArray(parsed.new_todo_items)
+        ? parsed.new_todo_items
+            .filter((s: unknown): s is string => typeof s === 'string' && s.trim().length > 0)
+            .slice(0, 10)
+            .map((s) => s.trim().slice(0, MAX_SUBSTEP_LENGTH))
         : [],
     };
   } catch {
     return {
-      cleaned_text: context.rawTranscript,
-      confidence: 0.5,
+      cleaned_text: fallbackText,
+      task_match: { fits_current_task: true, confidence: 0.5, suggested_task_id: null },
       completed_substeps: [],
-      suggested_substeps: [],
+      new_done_items: [],
+      new_todo_items: [],
     };
   }
 }
 
-// ---------- Parse New Task Transcript ----------
+// Hard cap on any substep/item title Claude produces. Keeps a misbehaving
+// model response from flooding the DB or breaking UI layout.
+const MAX_SUBSTEP_LENGTH = 200;
 
-interface ParseResult {
-  title: string;
-  substeps: string[];
+function clamp01(n: number): number {
+  if (Number.isNaN(n)) return 0.5;
+  if (n < 0) return 0;
+  if (n > 1) return 1;
+  return n;
 }
 
-export async function parseNewTaskTranscript(rawTranscript: string): Promise<ParseResult> {
+// ---------- Parse New Task Transcript ----------
+
+export interface ParseResult {
+  title: string;
+  substeps: string[];
+  possible_duplicate_of: { id: string; confidence: number } | null;
+}
+
+export async function parseNewTaskTranscript(
+  rawTranscript: string,
+  existingTasks: CandidateTask[] = [],
+): Promise<ParseResult> {
   const ai = getClient();
+
+  const existingList = existingTasks
+    .map((t) => `- (id: ${t.id}) ${t.title}`)
+    .join('\n');
 
   const response = await ai.messages.create({
     model: 'claude-sonnet-4-20250514',
     max_tokens: 512,
     system: `You are parsing a voice transcript where someone describes a new task they're about to work on.
 
-Extract:
+Return JSON with:
 1. "title": A concise task title (2-6 words) capturing what they're doing.
-2. "substeps": An array of sub-steps or milestones the user EXPLICITLY mentioned. Each should be brief and actionable (under 10 words). Maximum 5 substeps.
+2. "substeps": Array of sub-steps the user EXPLICITLY mentioned. Brief, actionable, under 10 words each. Max 5. If they didn't break it down, return [].
+3. "possible_duplicate_of": If one of the user's existing active tasks clearly matches what they just described (same work, same project), return { "id": "<existing_task_id>", "confidence": <0-1> }. Only set this if you're reasonably sure (>0.6) it's the same task. Otherwise null.
 
-CRITICAL: Only include sub-steps the user actually described. If they just said what they're working on with no breakdown, return an empty array. Do NOT invent, infer, or suggest sub-steps they didn't mention.
+CRITICAL:
+- Do NOT invent or infer sub-steps the user didn't mention.
+- Only flag a duplicate if the existing task title clearly refers to the same work.
 
 Examples:
-- "I'm doing homework for F420" → title: "Complete F420 homework", substeps: []
-- "I'm doing homework for F420, I need to finish the reading, write the essay, and submit it" → title: "Complete F420 homework", substeps: ["Finish the reading", "Write the essay", "Submit assignment"]
+- "I'm doing homework for F420" → { "title": "Complete F420 homework", "substeps": [], "possible_duplicate_of": null }
+- "I need to do my taxes, download the statements, then import them" → { "title": "Do taxes", "substeps": ["Download bank statements", "Import statements"], "possible_duplicate_of": null }
 
 Return ONLY valid JSON. No markdown, no code fences, no commentary.`,
     messages: [
-      { role: 'user', content: `Transcript: "${rawTranscript}"` },
+      {
+        role: 'user',
+        content: `Existing active tasks:
+${existingList || '(none)'}
+
+New transcript:
+"${rawTranscript}"`,
+      },
     ],
   });
 
   const text = response.content[0].type === 'text' ? response.content[0].text : '';
+  return parseNewTaskResult(text, rawTranscript);
+}
 
+export function parseNewTaskResult(jsonText: string, fallbackTranscript: string): ParseResult {
   try {
-    const parsed = JSON.parse(text);
+    const parsed = JSON.parse(jsonText) as Record<string, unknown>;
+    const dup = parsed.possible_duplicate_of as Record<string, unknown> | null | undefined;
     return {
-      title: typeof parsed.title === 'string' ? parsed.title : rawTranscript.slice(0, 50),
+      title: typeof parsed.title === 'string' ? parsed.title : fallbackTranscript.slice(0, 50),
       substeps: Array.isArray(parsed.substeps)
-        ? parsed.substeps.filter((s: unknown) => typeof s === 'string').slice(0, 5)
+        ? parsed.substeps.filter((s: unknown): s is string => typeof s === 'string').slice(0, 5)
         : [],
+      possible_duplicate_of:
+        dup && typeof dup.id === 'string' && typeof dup.confidence === 'number'
+          ? { id: dup.id, confidence: clamp01(dup.confidence) }
+          : null,
     };
   } catch {
     return {
-      title: rawTranscript.slice(0, 50),
+      title: fallbackTranscript.slice(0, 50),
       substeps: [],
+      possible_duplicate_of: null,
     };
   }
 }

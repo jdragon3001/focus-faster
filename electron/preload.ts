@@ -87,6 +87,31 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getSessions: (taskId: string): Promise<unknown> =>
     ipcRenderer.invoke('get-sessions', taskId),
 
+  sessionHeartbeat: (sessionId: string): Promise<unknown> =>
+    ipcRenderer.invoke('session-heartbeat', sessionId),
+
+  onSessionsSwept: (callback: (payload: { taskId: string; session: unknown }[]) => void): (() => void) => {
+    const listener = (_e: Electron.IpcRendererEvent, data: { taskId: string; session: unknown }[]) => callback(data);
+    ipcRenderer.on('sessions-swept', listener);
+    return () => { ipcRenderer.removeListener('sessions-swept', listener); };
+  },
+
+  onTaskMismatch: (
+    callback: (d: { entryId: string; currentTaskId: string; suggestedTaskId: string; suggestedTaskTitle: string; confidence: number }) => void,
+  ): (() => void) => {
+    const listener = (_e: Electron.IpcRendererEvent, d: Parameters<typeof callback>[0]) => callback(d);
+    ipcRenderer.on('task-mismatch', listener);
+    return () => { ipcRenderer.removeListener('task-mismatch', listener); };
+  },
+
+  onPossibleDuplicate: (
+    callback: (d: { newTaskId: string; newTaskTitle: string; existingTaskId: string; existingTaskTitle: string; confidence: number }) => void,
+  ): (() => void) => {
+    const listener = (_e: Electron.IpcRendererEvent, d: Parameters<typeof callback>[0]) => callback(d);
+    ipcRenderer.on('possible-duplicate', listener);
+    return () => { ipcRenderer.removeListener('possible-duplicate', listener); };
+  },
+
   // ─── Audio ────────────────────────────────────────────────────────
 
   submitAudio: (audioBuffer: ArrayBuffer): Promise<{ transcript: string; logEntry: unknown }> =>

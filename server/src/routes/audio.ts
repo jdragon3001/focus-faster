@@ -90,7 +90,16 @@ audio.post('/transcribe', async (c) => {
     'SELECT cleaned_text, transcript FROM log_entries WHERE task_id = ? ORDER BY created_at DESC LIMIT 5',
   ).all(taskId) as { cleaned_text: string | null; transcript: string }[];
 
+  // Candidate active tasks for wrong-task detection. Cap to recent 20
+  // so the prompt doesn't get huge for users with lots of tasks.
+  const candidateTasks = db.prepare(
+    `SELECT id, title FROM tasks
+     WHERE user_id = ? AND status = 'active' AND id != ?
+     ORDER BY created_at DESC LIMIT 20`,
+  ).all(userId, taskId) as { id: string; title: string }[];
+
   analyzeTranscript({
+    taskId,
     taskTitle: task.title,
     substeps: substeps.map((s) => ({
       id: s.id,
@@ -98,6 +107,7 @@ audio.post('/transcribe', async (c) => {
       completed: Boolean(s.completed),
     })),
     recentLogs: recentLogs.map((l) => l.cleaned_text || l.transcript),
+    candidateTasks,
     rawTranscript: transcript,
   }).then((result) => {
     // Update cleaned_text
@@ -108,21 +118,37 @@ audio.post('/transcribe', async (c) => {
       cleaned_text: result.cleaned_text,
     });
 
-    // Handle substep completions
+    // Wrong-task detection — surface only when we're reasonably confident.
+    if (
+      !result.task_match.fits_current_task &&
+      result.task_match.confidence >= 0.6 &&
+      result.task_match.suggested_task_id
+    ) {
+      const suggested = candidateTasks.find((t) => t.id === result.task_match.suggested_task_id);
+      if (suggested) {
+        emitEvent(userId, 'task-mismatch', {
+          entryId,
+          currentTaskId: taskId,
+          suggestedTaskId: suggested.id,
+          suggestedTaskTitle: suggested.title,
+          confidence: result.task_match.confidence,
+        });
+      }
+    }
+
+    // Handle existing-substep completions
     for (const completed of result.completed_substeps) {
       if (completed.confidence >= 0.85) {
-        // Auto-complete high-confidence substeps
-        const now = new Date().toISOString();
+        const completedNow = new Date().toISOString();
         db.prepare(
           'UPDATE substeps SET completed = 1, completed_at = ? WHERE id = ? AND task_id = ? AND completed = 0',
-        ).run(now, completed.id, taskId);
+        ).run(completedNow, completed.id, taskId);
 
         const updated = db.prepare('SELECT * FROM substeps WHERE id = ?').get(completed.id) as SubStep | undefined;
         if (updated) {
           emitEvent(userId, 'substep-updated', { taskId, substep: transformSubstep(updated) });
         }
       } else {
-        // Send suggestion for low-confidence completions
         emitEvent(userId, 'completion-suggestion', {
           substepId: completed.id,
           substepText: substeps.find((s) => s.id === completed.id)?.text ?? '',
@@ -130,12 +156,32 @@ audio.post('/transcribe', async (c) => {
       }
     }
 
-    // Send substep suggestions
-    if (result.suggested_substeps.length > 0) {
-      emitEvent(userId, 'substep-suggestions', {
-        taskId,
-        suggestions: result.suggested_substeps,
-      });
+    // Auto-insert new DONE items as already-completed substeps.
+    // Order = max(existing) + N * 1000 to append.
+    const maxOrderRow = db.prepare(
+      'SELECT COALESCE(MAX("order"), 0) as max FROM substeps WHERE task_id = ?',
+    ).get(taskId) as { max: number };
+    let nextOrder = maxOrderRow.max + 1000;
+    const insertSubstep = db.prepare(
+      'INSERT INTO substeps (id, task_id, text, completed, completed_at, "order", created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    );
+
+    for (const title of result.new_done_items) {
+      const id = randomUUID();
+      const ts = new Date().toISOString();
+      insertSubstep.run(id, taskId, title, 1, ts, nextOrder, ts);
+      nextOrder += 1000;
+      const row = db.prepare('SELECT * FROM substeps WHERE id = ?').get(id) as SubStep;
+      emitEvent(userId, 'substep-created', { taskId, substep: transformSubstep(row) });
+    }
+
+    for (const title of result.new_todo_items) {
+      const id = randomUUID();
+      const ts = new Date().toISOString();
+      insertSubstep.run(id, taskId, title, 0, null, nextOrder, ts);
+      nextOrder += 1000;
+      const row = db.prepare('SELECT * FROM substeps WHERE id = ?').get(id) as SubStep;
+      emitEvent(userId, 'substep-created', { taskId, substep: transformSubstep(row) });
     }
   }).catch((err) => {
     logger.error('Claude analysis failed', err, { taskId, entryId });
@@ -169,13 +215,20 @@ audio.post('/new-task', async (c) => {
     throw new HTTPException(422, { message });
   }
 
-  // Parse task from transcript — this one we DO await (same as Electron app)
+  // Parse task from transcript — this one we DO await (same as Electron app).
+  // Pass existing active tasks so Claude can flag likely duplicates.
+  const existingTasks = db.prepare(
+    `SELECT id, title FROM tasks WHERE user_id = ? AND status = 'active' ORDER BY created_at DESC LIMIT 20`,
+  ).all(userId) as { id: string; title: string }[];
+
   let title: string;
   let substepTexts: string[];
+  let possibleDuplicate: { id: string; confidence: number } | null = null;
   try {
-    const parsed = await parseNewTaskTranscript(transcript);
+    const parsed = await parseNewTaskTranscript(transcript, existingTasks);
     title = parsed.title;
     substepTexts = parsed.substeps;
+    possibleDuplicate = parsed.possible_duplicate_of;
   } catch {
     // Fallback: use raw transcript
     title = transcript.slice(0, 80);
@@ -212,8 +265,8 @@ audio.post('/new-task', async (c) => {
     ).run(taskId, userId, resolvedGroupId, title, 'active', now);
 
     db.prepare(
-      'INSERT INTO sessions (id, task_id, started_at) VALUES (?, ?, ?)',
-    ).run(sessionId, taskId, now);
+      'INSERT INTO sessions (id, task_id, started_at, last_heartbeat_at) VALUES (?, ?, ?, ?)',
+    ).run(sessionId, taskId, now, now);
 
     for (let i = 0; i < substepTexts.length; i++) {
       db.prepare(
@@ -229,6 +282,19 @@ audio.post('/new-task', async (c) => {
   ).all(taskId) as SubStep[];
 
   emitEvent(userId, 'task-created', { task });
+
+  if (possibleDuplicate && possibleDuplicate.confidence >= 0.6) {
+    const existing = existingTasks.find((t) => t.id === possibleDuplicate.id);
+    if (existing) {
+      emitEvent(userId, 'possible-duplicate', {
+        newTaskId: task.id,
+        newTaskTitle: task.title,
+        existingTaskId: existing.id,
+        existingTaskTitle: existing.title,
+        confidence: possibleDuplicate.confidence,
+      });
+    }
+  }
 
   return c.json({
     success: true,

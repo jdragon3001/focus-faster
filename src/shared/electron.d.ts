@@ -45,6 +45,16 @@ export interface ElectronAPI {
   startSession(taskId: string): Promise<Session | null>;
   endSession(sessionId: string): Promise<Session | null>;
   getSessions(taskId: string): Promise<Session[]>;
+  sessionHeartbeat(sessionId: string): Promise<Session | null>;
+  onSessionsSwept(callback: (payload: { taskId: string; session: Session }[]) => void): () => void;
+
+  // Voice-driven mismatch / duplicate warnings
+  onTaskMismatch(
+    callback: (data: { entryId: string; currentTaskId: string; suggestedTaskId: string; suggestedTaskTitle: string; confidence: number }) => void,
+  ): () => void;
+  onPossibleDuplicate(
+    callback: (data: { newTaskId: string; newTaskTitle: string; existingTaskId: string; existingTaskTitle: string; confidence: number }) => void,
+  ): () => void;
 
   // Audio
   submitAudio(audioBuffer: ArrayBuffer): Promise<{ transcript: string; logEntry: LogEntry | null }>;

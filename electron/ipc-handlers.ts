@@ -78,11 +78,10 @@ export function registerIpcHandlers(): void {
   // Load stored API keys on startup
   applyStoredKeys();
 
-  // Wire up task fetcher so getState() always includes fresh DB tasks
-  setTasksFetcher(() => {
-    const state = getState();
-    return db.getAllTasks(state.activeGroupId);
-  });
+  // Wire up task fetcher so getState() always includes fresh DB tasks.
+  // Receives raw state as an argument — must NOT call getState() here or
+  // we'd re-enter the fetcher and blow the stack.
+  setTasksFetcher((s) => db.getAllTasks(s.activeGroupId));
 
   // Initialize groups in state
   updateState({ groups: db.getAllGroups() });
@@ -322,10 +321,18 @@ export function registerIpcHandlers(): void {
       const recentLogs = db.getLogEntries(taskId).slice(-5);
       const currentTask = db.getTask(taskId);
 
+      // Candidate active tasks for wrong-task detection
+      const candidateTasks = db.getAllTasks(null)
+        .filter(t => t.status === 'active' && t.id !== taskId)
+        .slice(0, 20)
+        .map(t => ({ id: t.id, title: t.title }));
+
       analyzeTranscript({
+        taskId,
         taskTitle: currentTask?.title || '',
         substeps: substeps.map(s => ({ id: s.id, text: s.text, completed: s.completed })),
         recentLogs: recentLogs.map(l => ({ text: l.cleaned_text || l.transcript, created_at: l.created_at })),
+        candidateTasks,
         rawTranscript: transcription.text,
       }).then(analysis => {
         if (!analysis) return;
@@ -333,6 +340,30 @@ export function registerIpcHandlers(): void {
         // Update cleaned text
         db.updateLogEntry(logEntry.id, { cleaned_text: analysis.cleaned_text });
         broadcastDataChanged('log-entries', taskId);
+
+        // Wrong-task detection → push event to renderers
+        if (
+          !analysis.task_match.fits_current_task &&
+          analysis.task_match.confidence >= 0.6 &&
+          analysis.task_match.suggested_task_id
+        ) {
+          const suggested = candidateTasks.find(t => t.id === analysis.task_match.suggested_task_id);
+          if (suggested) {
+            BrowserWindow.getAllWindows().forEach(win => {
+              try {
+                if (!win.isDestroyed() && !win.webContents.isDestroyed()) {
+                  win.webContents.send('task-mismatch', {
+                    entryId: logEntry.id,
+                    currentTaskId: taskId,
+                    suggestedTaskId: suggested.id,
+                    suggestedTaskTitle: suggested.title,
+                    confidence: analysis.task_match.confidence,
+                  });
+                }
+              } catch { /* destroyed */ }
+            });
+          }
+        }
 
         // Handle substep completions based on confidence
         if (analysis.completed_substeps.length > 0) {
@@ -342,14 +373,12 @@ export function registerIpcHandlers(): void {
             if (!substep || substep.completed) continue;
 
             if (confidence >= 0.85) {
-              // High confidence — auto-mark complete
               db.updateSubstep(substepId, {
                 completed: true,
                 completed_at: new Date().toISOString(),
               });
               anyAutoCompleted = true;
             } else {
-              // Low confidence — send suggestion to renderers
               BrowserWindow.getAllWindows().forEach(win => {
                 try {
                   if (!win.isDestroyed() && !win.webContents.isDestroyed()) {
@@ -367,18 +396,20 @@ export function registerIpcHandlers(): void {
           }
         }
 
-        // Send substep suggestions to renderers
-        if (analysis.suggested_substeps.length > 0) {
-          BrowserWindow.getAllWindows().forEach(win => {
-            try {
-              if (!win.isDestroyed() && !win.webContents.isDestroyed()) {
-                win.webContents.send('substep-suggestions', {
-                  taskId,
-                  suggestions: analysis.suggested_substeps,
-                });
-              }
-            } catch { /* destroyed */ }
-          });
+        // Auto-insert new done items as completed substeps
+        let anyCreated = false;
+        for (const title of analysis.new_done_items) {
+          const substep = db.createSubstep(taskId, title);
+          db.updateSubstep(substep.id, { completed: true, completed_at: new Date().toISOString() });
+          anyCreated = true;
+        }
+        // Auto-insert new todo items as pending substeps
+        for (const title of analysis.new_todo_items) {
+          db.createSubstep(taskId, title);
+          anyCreated = true;
+        }
+        if (anyCreated) {
+          broadcastDataChanged('substeps', taskId);
         }
 
         // Broadcast updated state so cleaned_text shows in UI
@@ -439,8 +470,13 @@ export function registerIpcHandlers(): void {
         return { error: 'No speech detected. Please describe your task and try again.' };
       }
 
-      // Parse with Claude — extract title + any substeps the user actually mentioned
-      const parsed = await parseNewTaskTranscript(transcription.text);
+      // Parse with Claude — extract title, substeps, and detect possible duplicate
+      const existingTasks = db.getAllTasks(null)
+        .filter(t => t.status === 'active')
+        .slice(0, 20)
+        .map(t => ({ id: t.id, title: t.title }));
+
+      const parsed = await parseNewTaskTranscript(transcription.text, existingTasks);
 
       if (!parsed) {
         const fallbackTitle = transcription.text.trim().slice(0, 80);
@@ -471,6 +507,28 @@ export function registerIpcHandlers(): void {
       }
 
       updateState({ tasks: db.getAllTasks(st2.activeGroupId), currentTaskId: task.id, activeSession: session });
+
+      // Surface a possible-duplicate warning to renderers.
+      const duplicate = parsed.possible_duplicate_of;
+      if (duplicate && duplicate.confidence >= 0.6) {
+        const existing = existingTasks.find(t => t.id === duplicate.id);
+        if (existing) {
+          BrowserWindow.getAllWindows().forEach(win => {
+            try {
+              if (!win.isDestroyed() && !win.webContents.isDestroyed()) {
+                win.webContents.send('possible-duplicate', {
+                  newTaskId: task.id,
+                  newTaskTitle: task.title,
+                  existingTaskId: existing.id,
+                  existingTaskTitle: existing.title,
+                  confidence: duplicate.confidence,
+                });
+              }
+            } catch { /* destroyed */ }
+          });
+        }
+      }
+
       return { task, substeps: parsed.substeps, transcript: transcription.text };
     } catch (error) {
       console.error('[new-task] Failed:', error);

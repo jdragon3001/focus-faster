@@ -133,6 +133,10 @@ export const ipc = {
     return window.electronAPI.getSessions(taskId);
   },
 
+  sessionHeartbeat(sessionId: string): Promise<Session | null> {
+    return window.electronAPI.sessionHeartbeat(sessionId);
+  },
+
   // ─── Audio ────────────────────────────────────────────────────────
 
   submitAudio(audioBuffer: ArrayBuffer): Promise<{ transcript: string | null; logEntry: LogEntry | null; error?: string }> {

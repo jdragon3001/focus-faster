@@ -41,8 +41,7 @@ export function initDatabase(customDbPath?: string): void {
       created_at TEXT NOT NULL,
       ended_at TEXT
     );
-
-    CREATE TABLE IF NOT EXISTS substeps (`);
+  `);
 
   // Migration: add group_id column to tasks if missing (existing DBs)
   const taskCols = db.prepare("PRAGMA table_info(tasks)").all() as { name: string }[];
@@ -76,6 +75,7 @@ export function initDatabase(customDbPath?: string): void {
       task_id TEXT NOT NULL REFERENCES tasks(id),
       started_at TEXT NOT NULL,
       ended_at TEXT,
+      last_heartbeat_at TEXT,
       summary TEXT
     );
 
@@ -88,6 +88,50 @@ export function initDatabase(customDbPath?: string): void {
       created_at TEXT NOT NULL
     );
   `);
+
+  // Migration: add last_heartbeat_at column if missing (existing DBs)
+  const sessionCols = db.prepare("PRAGMA table_info(sessions)").all() as { name: string }[];
+  if (!sessionCols.some((c) => c.name === 'last_heartbeat_at')) {
+    db.exec('ALTER TABLE sessions ADD COLUMN last_heartbeat_at TEXT');
+    db.exec('UPDATE sessions SET last_heartbeat_at = started_at WHERE ended_at IS NULL AND last_heartbeat_at IS NULL');
+  }
+
+  // On startup, immediately sweep any orphaned sessions from a prior crash.
+  sweepIdleSessions();
+}
+
+// ---------- Session Sweeper ----------
+
+export const SESSION_IDLE_CUTOFF_MS = 60_000;
+
+export function sweepIdleSessions(now: Date = new Date()): Session[] {
+  if (!db) return [];
+  const cutoffIso = new Date(now.getTime() - SESSION_IDLE_CUTOFF_MS).toISOString();
+  const rows = db.prepare(`
+    SELECT * FROM sessions
+    WHERE ended_at IS NULL
+      AND (last_heartbeat_at IS NULL OR last_heartbeat_at < ?)
+  `).all(cutoffIso) as Session[];
+
+  const update = db.prepare(
+    'UPDATE sessions SET ended_at = COALESCE(last_heartbeat_at, started_at) WHERE id = ? AND ended_at IS NULL',
+  );
+
+  const closed: Session[] = [];
+  for (const row of rows) {
+    const r = update.run(row.id);
+    if (r.changes > 0) {
+      const updated = db.prepare('SELECT * FROM sessions WHERE id = ?').get(row.id) as Session | undefined;
+      if (updated) closed.push(updated);
+    }
+  }
+  return closed;
+}
+
+export function heartbeatSession(id: string): Session | undefined {
+  const now = new Date().toISOString();
+  db.prepare('UPDATE sessions SET last_heartbeat_at = ? WHERE id = ? AND ended_at IS NULL').run(now, id);
+  return stmts.getSession.get(id) as Session | undefined;
 }
 
 export function closeDatabase(): void {
@@ -167,7 +211,7 @@ const stmts = {
   // Sessions
   get insertSession() {
     return db.prepare(
-      'INSERT INTO sessions (id, task_id, started_at) VALUES (?, ?, ?)'
+      'INSERT INTO sessions (id, task_id, started_at, last_heartbeat_at) VALUES (?, ?, ?, ?)'
     );
   },
   get getSession() {
@@ -359,7 +403,7 @@ export function getLogEntriesBySession(sessionId: string): LogEntry[] {
 export function createSession(taskId: string): Session {
   const id = randomUUID();
   const now = new Date().toISOString();
-  stmts.insertSession.run(id, taskId, now);
+  stmts.insertSession.run(id, taskId, now, now);
   return stmts.getSession.get(id) as Session;
 }
 

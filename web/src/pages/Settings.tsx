@@ -4,6 +4,7 @@ import { api } from '../lib/api';
 import { useAuthStore } from '../stores/auth';
 import { useTasksStore } from '../stores/tasks';
 import { useSettingsStore } from '../stores/settings';
+import type { Group, Task } from '../types';
 
 export function Settings() {
   const { user, logout } = useAuthStore();
@@ -14,6 +15,31 @@ export function Settings() {
   const [newGroupName, setNewGroupName] = useState('');
   const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
   const [editGroupName, setEditGroupName] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState<Group | null>(null);
+  const [deleteCount, setDeleteCount] = useState<number | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const requestDeleteGroup = async (g: Group) => {
+    setDeleteTarget(g);
+    setDeleteCount(null);
+    // Fetch count of tasks in this group (active + completed)
+    const [activeRes, doneRes] = await Promise.all([
+      api.get<Task[]>(`/tasks?group_id=${g.id}&status=active&limit=1`),
+      api.get<Task[]>(`/tasks?group_id=${g.id}&status=completed&limit=1`),
+    ]);
+    const active = (activeRes as { meta?: { total?: number } }).meta?.total ?? 0;
+    const done = (doneRes as { meta?: { total?: number } }).meta?.total ?? 0;
+    setDeleteCount(active + done);
+  };
+
+  const confirmDeleteGroup = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    await deleteGroup(deleteTarget.id);
+    setDeleting(false);
+    setDeleteTarget(null);
+    setDeleteCount(null);
+  };
 
   useEffect(() => {
     fetchSettings();
@@ -128,8 +154,8 @@ export function Settings() {
                 )}
                 {!g.is_default && (
                   <button
-                    onClick={() => deleteGroup(g.id)}
-                    className="opacity-0 group-hover/group:opacity-100 text-slate-400 hover:text-red-400 text-xs transition-opacity"
+                    onClick={() => requestDeleteGroup(g)}
+                    className="md:opacity-0 md:group-hover/group:opacity-100 text-slate-400 hover:text-red-400 text-xs transition-opacity"
                   >
                     {'\u2715'}
                   </button>
@@ -193,6 +219,54 @@ export function Settings() {
           </div>
         </section>
       </div>
+
+      {/* Delete group confirmation modal */}
+      {deleteTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4"
+          onClick={() => !deleting && setDeleteTarget(null)}
+        >
+          <div
+            className="w-full max-w-sm bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shadow-xl p-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100 mb-2">
+              Delete &quot;{deleteTarget.name}&quot;?
+            </h3>
+            <p className="text-sm text-slate-600 dark:text-slate-400 mb-4">
+              {deleteCount === null ? (
+                <>Loading task count&hellip;</>
+              ) : deleteCount === 0 ? (
+                <>This group is empty. It will be permanently deleted.</>
+              ) : (
+                <>
+                  This will permanently delete this group and{' '}
+                  <span className="font-semibold text-red-500">
+                    {deleteCount} task{deleteCount === 1 ? '' : 's'}
+                  </span>{' '}
+                  inside it. This cannot be undone.
+                </>
+              )}
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                onClick={() => setDeleteTarget(null)}
+                disabled={deleting}
+                className="px-3 py-1.5 rounded-md text-sm text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={confirmDeleteGroup}
+                disabled={deleting || deleteCount === null}
+                className="px-3 py-1.5 rounded-md text-sm bg-red-600 hover:bg-red-700 text-white font-medium transition-colors disabled:opacity-50"
+              >
+                {deleting ? 'Deleting…' : 'Delete'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

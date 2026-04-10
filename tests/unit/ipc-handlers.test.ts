@@ -409,9 +409,10 @@ describe('IPC: submit-audio', () => {
     mockWhisperCreate.mockResolvedValue({ text: 'I finished the thing' });
     mockAnalyzeTranscript.mockResolvedValue({
       cleaned_text: 'Finished the thing',
-      confidence: 0.95,
+      task_match: { fits_current_task: true, confidence: 0.95, suggested_task_id: null },
       completed_substeps: [{ id: sub.id, confidence: 0.9 }],
-      suggested_substeps: ['Next step'],
+      new_done_items: [],
+      new_todo_items: [],
     });
 
     await invoke('submit-audio', new ArrayBuffer(2048));
@@ -435,9 +436,10 @@ describe('IPC: submit-audio', () => {
     mockWhisperCreate.mockResolvedValue({ text: 'Might have done it' });
     mockAnalyzeTranscript.mockResolvedValue({
       cleaned_text: 'Might have done it',
-      confidence: 0.6,
+      task_match: { fits_current_task: true, confidence: 0.6, suggested_task_id: null },
       completed_substeps: [{ id: sub.id, confidence: 0.5 }],
-      suggested_substeps: [],
+      new_done_items: [],
+      new_todo_items: [],
     });
 
     await invoke('submit-audio', new ArrayBuffer(2048));
@@ -513,6 +515,7 @@ describe('IPC: submit-new-task-audio', () => {
     mockParseNewTaskTranscript.mockResolvedValue({
       title: 'CS101 Homework',
       substeps: ['Read chapter 5', 'Do exercises'],
+      possible_duplicate_of: null,
     });
 
     const result = await invoke('submit-new-task-audio', new ArrayBuffer(2048)) as {
@@ -538,7 +541,7 @@ describe('IPC: submit-new-task-audio', () => {
   it('handles parsed result with empty title', async () => {
     process.env.OPENAI_API_KEY = 'test-key';
     mockWhisperCreate.mockResolvedValue({ text: 'Working on stuff' });
-    mockParseNewTaskTranscript.mockResolvedValue({ title: '   ', substeps: [] });
+    mockParseNewTaskTranscript.mockResolvedValue({ title: '   ', substeps: [], possible_duplicate_of: null });
 
     const result = await invoke('submit-new-task-audio', new ArrayBuffer(2048)) as { error: string };
     expect(result.error).toContain('Could not determine');

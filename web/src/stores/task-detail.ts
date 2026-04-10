@@ -22,6 +22,8 @@ interface TaskDetailState {
   endSession: (id: string) => Promise<void>;
 
   // Log entries
+  addLogEntry: (taskId: string, text: string) => Promise<LogEntry | null>;
+  ensureSession: (taskId: string) => Promise<Session | null>;
   deleteLogEntry: (id: string) => Promise<void>;
 
   // SSE handlers
@@ -100,6 +102,31 @@ export const useTaskDetailStore = create<TaskDetailState>((set, get) => ({
         activeSession: s.activeSession?.id === id ? null : s.activeSession,
       }));
     }
+  },
+
+  ensureSession: async (taskId) => {
+    // Sessions are now presence-based — started explicitly when TaskDetail
+    // mounts for an active task. This just returns the current one if present,
+    // and as a safety net, starts one if somehow missing.
+    const existing = get().activeSession;
+    if (existing) return existing;
+    return get().startSession(taskId);
+  },
+
+  addLogEntry: async (taskId, text) => {
+    const trimmed = text.trim();
+    if (!trimmed) return null;
+    const session = await get().ensureSession(taskId);
+    if (!session) return null;
+    const res = await api.post<LogEntry>(`/tasks/${taskId}/logs`, {
+      session_id: session.id,
+      transcript: trimmed,
+    });
+    if (res.success && res.data) {
+      set((s) => ({ logEntries: [...s.logEntries, res.data!] }));
+      return res.data;
+    }
+    return null;
   },
 
   deleteLogEntry: async (id) => {
