@@ -142,5 +142,5 @@ export function createDefaultGroup(userId: string): void {
 
   db.prepare(
     'INSERT INTO groups (id, user_id, name, color, "order", is_default, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-  ).run(id, userId, 'Default', null, 0, 1, now);
+  ).run(id, userId, 'Ungrouped', null, 0, 1, now);
 }

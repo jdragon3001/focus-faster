@@ -4,15 +4,6 @@ interface SessionSummaryProps {
   session: Session;
 }
 
-function formatTime(iso: string): string {
-  const d = new Date(iso);
-  let h = d.getHours();
-  const m = d.getMinutes();
-  const ampm = h >= 12 ? 'pm' : 'am';
-  h = h % 12 || 12;
-  return `${h}:${m.toString().padStart(2, '0')}${ampm}`;
-}
-
 function formatDuration(startIso: string, endIso: string): string {
   const ms = new Date(endIso).getTime() - new Date(startIso).getTime();
   const totalMin = Math.round(ms / 60000);
@@ -26,16 +17,17 @@ export function SessionSummary({ session }: SessionSummaryProps) {
   if (!session.summary || !session.ended_at) return null;
 
   const duration = formatDuration(session.started_at, session.ended_at);
-  const timeRange = `${formatTime(session.started_at)}\u2013${formatTime(session.ended_at)}`;
 
   return (
-    <div className="mx-4 my-3 px-4 py-3 rounded-lg bg-slate-100 border border-slate-200 dark:bg-slate-800/50 dark:border-white/5">
-      <div className="text-[10px] uppercase tracking-wider text-slate-500 mb-2 font-medium">
-        Session Summary &middot; {duration} &middot; {timeRange}
+    <div className="px-4 py-1.5">
+      <div className="flex items-start gap-3">
+        <span className="text-[11px] text-slate-500 mt-0.5 w-14 flex-shrink-0 tabular-nums">
+          {duration}
+        </span>
+        <p className="flex-1 text-sm leading-relaxed text-slate-500 dark:text-slate-400 italic whitespace-pre-wrap">
+          {session.summary}
+        </p>
       </div>
-      <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-wrap">
-        {session.summary}
-      </p>
     </div>
   );
 }

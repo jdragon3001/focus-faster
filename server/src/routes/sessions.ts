@@ -4,10 +4,8 @@ import { randomUUID } from 'node:crypto';
 import { getDb } from '../db/connection.js';
 import { authMiddleware } from '../middleware/auth.js';
 import { emitEvent } from '../lib/events.js';
-import { generateSessionSummary } from '../services/claude.js';
 import { parsePagination, paginatedResponse } from '../lib/pagination.js';
-import { logger } from '../lib/logger.js';
-import type { AppEnv, Session, SubStep, LogEntry } from '../types.js';
+import type { AppEnv, Session } from '../types.js';
 
 const sessions = new Hono<AppEnv>();
 sessions.use('*', authMiddleware());
@@ -123,34 +121,6 @@ sessions.post('/sessions/:id/end', (c) => {
   const session = db.prepare('SELECT * FROM sessions WHERE id = ?').get(id) as Session;
 
   emitEvent(userId, 'session-ended', { taskId: existing.task_id, session });
-
-  // Generate summary asynchronously
-  const taskTitle = existing.task_title;
-  const substeps = db.prepare(
-    'SELECT * FROM substeps WHERE task_id = ? ORDER BY "order" ASC',
-  ).all(existing.task_id) as SubStep[];
-  const logEntries = db.prepare(
-    'SELECT * FROM log_entries WHERE session_id = ? ORDER BY created_at ASC',
-  ).all(id) as LogEntry[];
-
-  generateSessionSummary({
-    taskTitle,
-    substeps: substeps.map((s) => ({
-      text: s.text,
-      completed: Boolean(s.completed),
-    })),
-    sessionLogs: logEntries.map((e) => ({
-      text: e.cleaned_text || e.transcript,
-    })),
-  }).then((summary) => {
-    if (summary) {
-      db.prepare('UPDATE sessions SET summary = ? WHERE id = ?').run(summary, id);
-      const updated = db.prepare('SELECT * FROM sessions WHERE id = ?').get(id) as Session;
-      emitEvent(userId, 'session-summary', { taskId: existing.task_id, session: updated });
-    }
-  }).catch((err) => {
-    logger.error('Failed to generate session summary', err, { sessionId: id, taskId: existing.task_id });
-  });
 
   return c.json({ success: true, data: session });
 });

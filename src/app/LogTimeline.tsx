@@ -1,7 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import type { LogEntry, Session } from '../shared/types';
 import { ipc } from '../lib/ipc';
-import { SessionSummary } from './SessionSummary';
 
 interface LogTimelineProps {
   taskId: string;
@@ -61,6 +60,20 @@ export function LogTimeline({ taskId }: LogTimelineProps) {
     return unsub;
   }, [taskId, fetchData]);
 
+  // Re-fetch when window regains visibility (catches events missed while hidden)
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') fetchData();
+    };
+    const onFocus = () => fetchData();
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [fetchData]);
+
   // Scroll to bottom when new entries arrive
   useEffect(() => {
     if (entries.length > prevCountRef.current && scrollRef.current) {
@@ -83,17 +96,6 @@ export function LogTimeline({ taskId }: LogTimelineProps) {
     fetchData();
   };
 
-  // Group entries by session
-  const sessionMap = new Map<string, Session>();
-  for (const s of sessions) {
-    sessionMap.set(s.id, s);
-  }
-
-  // Sort sessions by start time
-  const sortedSessions = [...sessions].sort(
-    (a, b) => new Date(a.started_at).getTime() - new Date(b.started_at).getTime()
-  );
-
   // Group entries by session_id
   const entriesBySession = new Map<string, LogEntry[]>();
   for (const entry of entries) {
@@ -106,6 +108,11 @@ export function LogTimeline({ taskId }: LogTimelineProps) {
   for (const [, list] of entriesBySession) {
     list.sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
   }
+
+  // Filter out empty sessions (no log entries and no summary), then sort
+  const sortedSessions = [...sessions]
+    .filter((s) => entriesBySession.has(s.id) || s.summary)
+    .sort((a, b) => new Date(a.started_at).getTime() - new Date(b.started_at).getTime());
 
   if (sortedSessions.length === 0 && entries.length === 0) {
     return (
@@ -200,10 +207,6 @@ export function LogTimeline({ taskId }: LogTimelineProps) {
               })}
             </div>
 
-            {/* Session summary (if session ended and has summary) */}
-            {session.ended_at && session.summary && (
-              <SessionSummary session={session} />
-            )}
           </div>
         );
       })}

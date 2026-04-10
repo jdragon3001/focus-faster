@@ -1,7 +1,8 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useTaskDetailStore } from '../stores/task-detail';
 import { api } from '../lib/api';
 import type { Session, LogEntry } from '../types';
+import { useTasksStore } from '../stores/tasks';
 
 function formatTime(iso: string): string {
   const d = new Date(iso);
@@ -33,15 +34,6 @@ function SessionDivider({ session, index }: { session: Session; index: number })
         Session {index + 1} &middot; {formatSessionDate(session.started_at)}
       </span>
       <div className="h-px flex-1 bg-slate-200 dark:bg-white/5" />
-    </div>
-  );
-}
-
-function SessionSummaryCard({ summary }: { summary: string }) {
-  return (
-    <div className="mx-4 my-2 px-4 py-3 rounded-lg bg-slate-100 dark:bg-slate-800/50 border border-slate-200 dark:border-white/5">
-      <div className="text-[10px] uppercase tracking-wider text-slate-500 font-medium mb-1">Summary</div>
-      <p className="text-sm text-slate-600 dark:text-slate-400">{summary}</p>
     </div>
   );
 }
@@ -159,7 +151,8 @@ function LogEntryRow({ entry }: { entry: LogEntry }) {
 }
 
 export function LogTimeline() {
-  const { sessions, logEntries } = useTaskDetailStore();
+  const { sessions, logEntries, fetchTaskDetail } = useTaskDetailStore();
+  const currentTaskId = useTasksStore((s) => s.currentTaskId);
   const scrollRef = useRef<HTMLDivElement>(null);
   const prevCountRef = useRef(0);
 
@@ -171,6 +164,19 @@ export function LogTimeline() {
     prevCountRef.current = logEntries.length;
   }, [logEntries.length]);
 
+  // Poll for updates while any entry is still awaiting Claude analysis.
+  // SSE should deliver `transcript-analyzed` in real time, but if the
+  // connection is broken/buffered this ensures the UI never stays stuck
+  // on "transcribing…" indefinitely.
+  const hasPending = logEntries.some((e) => !e.cleaned_text);
+  useEffect(() => {
+    if (!hasPending || !currentTaskId) return;
+    const interval = setInterval(() => {
+      fetchTaskDetail(currentTaskId);
+    }, 3000);
+    return () => clearInterval(interval);
+  }, [hasPending, currentTaskId, fetchTaskDetail]);
+
   if (sessions.length === 0 && logEntries.length === 0) {
     return (
       <div className="px-4 pt-4 text-text-muted text-xs">
@@ -178,10 +184,6 @@ export function LogTimeline() {
       </div>
     );
   }
-
-  const sortedSessions = [...sessions].sort(
-    (a, b) => new Date(a.started_at).getTime() - new Date(b.started_at).getTime(),
-  );
 
   // Group entries by session
   const entriesBySession = new Map<string, LogEntry[]>();
@@ -194,6 +196,11 @@ export function LogTimeline() {
     list.sort((a, b) => a.created_at.localeCompare(b.created_at));
   }
 
+  // Filter out empty sessions (no log entries and no summary)
+  const sortedSessions = [...sessions]
+    .filter((s) => entriesBySession.has(s.id) || s.summary)
+    .sort((a, b) => new Date(a.started_at).getTime() - new Date(b.started_at).getTime());
+
   return (
     <div ref={scrollRef} className="flex-1 overflow-y-auto min-h-0">
       {sortedSessions.map((session, idx) => {
@@ -204,9 +211,6 @@ export function LogTimeline() {
             {sessionEntries.map((entry) => (
               <LogEntryRow key={entry.id} entry={entry} />
             ))}
-            {session.ended_at && session.summary && (
-              <SessionSummaryCard summary={session.summary} />
-            )}
           </div>
         );
       })}

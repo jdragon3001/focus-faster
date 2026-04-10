@@ -248,15 +248,7 @@ export function TaskDetail({ taskId }: TaskDetailProps) {
         <SubstepList taskId={taskId} />
       </div>
 
-      {/* Divider */}
-      <div className="mx-6 border-t border-slate-200 dark:border-white/5" />
-
-      {/* Log section */}
-      <div className="px-6 pt-4 pb-2 flex-shrink-0">
-        <h3 className="text-[10px] uppercase tracking-wider text-slate-500 font-medium">
-          Log
-        </h3>
-      </div>
+      {/* Log timeline */}
       <div className="flex-1 min-h-0 overflow-hidden flex flex-col px-2">
         <LogTimeline taskId={taskId} />
       </div>

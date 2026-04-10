@@ -148,7 +148,14 @@ export const useTaskDetailStore = create<TaskDetailState>((set, get) => ({
   handleSessionSummary: ({ session }) => set((s) => ({
     sessions: s.sessions.map((ses) => ses.id === session.id ? session : ses),
   })),
-  handleLogEntryCreated: ({ entry }) => set((s) => ({ logEntries: [...s.logEntries, entry] })),
+  handleLogEntryCreated: ({ entry }) => set((s) => ({
+    // Deduplicate: if an optimistic insert already added this entry (same id),
+    // replace it rather than appending a duplicate. This handles the race where
+    // LogComposer inserts from the HTTP response and the SSE event arrives later.
+    logEntries: s.logEntries.some((le) => le.id === entry.id)
+      ? s.logEntries.map((le) => le.id === entry.id ? entry : le)
+      : [...s.logEntries, entry],
+  })),
   handleLogEntryUpdated: ({ entry }) => set((s) => ({ logEntries: s.logEntries.map((le) => le.id === entry.id ? entry : le) })),
   handleLogEntryDeleted: ({ entryId }) => set((s) => ({ logEntries: s.logEntries.filter((le) => le.id !== entryId) })),
   handleTranscriptAnalyzed: ({ entryId, cleaned_text }) => set((s) => ({

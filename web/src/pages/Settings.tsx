@@ -77,8 +77,8 @@ export function Settings() {
   };
 
   return (
-    <div className="h-screen flex flex-col bg-white dark:bg-slate-900">
-      <div className="px-6 pt-5 pb-4 border-b border-slate-200 dark:border-white/5 flex items-center justify-between">
+    <div className="h-screen flex flex-col bg-slate-50 dark:bg-slate-900">
+      <div className="px-6 pt-5 pb-4 border-b border-slate-200 dark:border-white/5 flex items-center justify-between bg-white dark:bg-slate-900">
         <h1 className="text-xl font-semibold text-slate-900 dark:text-slate-100">Settings</h1>
         <button
           onClick={() => navigate('/')}
@@ -88,16 +88,16 @@ export function Settings() {
         </button>
       </div>
 
-      <div className="flex-1 overflow-y-auto px-6 py-6 space-y-8 max-w-lg">
+      <div className="flex-1 overflow-y-auto px-4 md:px-6 py-6 space-y-4 max-w-lg mx-auto w-full">
         {/* Appearance */}
-        <section>
+        <section className="bg-white dark:bg-slate-800/50 rounded-lg border border-slate-200 dark:border-white/5 p-4">
           <h2 className="text-[10px] uppercase tracking-wider text-slate-400 dark:text-slate-500 font-medium mb-3">Appearance</h2>
-          <div className="space-y-2">
+          <div className="flex gap-4">
             {([
               { value: 'dark', label: 'Dark' },
               { value: 'light', label: 'Light' },
             ] as const).map((option) => (
-              <label key={option.value} className="flex items-center gap-2 py-1 cursor-pointer">
+              <label key={option.value} className="flex items-center gap-2 cursor-pointer">
                 <input
                   type="radio"
                   name="theme"
@@ -112,7 +112,7 @@ export function Settings() {
         </section>
 
         {/* Account */}
-        <section>
+        <section className="bg-white dark:bg-slate-800/50 rounded-lg border border-slate-200 dark:border-white/5 p-4">
           <h2 className="text-[10px] uppercase tracking-wider text-slate-400 dark:text-slate-500 font-medium mb-3">Account</h2>
           <div className="space-y-2">
             <div className="flex items-center justify-between">
@@ -129,10 +129,10 @@ export function Settings() {
         </section>
 
         {/* Groups */}
-        <section>
+        <section className="bg-white dark:bg-slate-800/50 rounded-lg border border-slate-200 dark:border-white/5 p-4">
           <h2 className="text-[10px] uppercase tracking-wider text-slate-400 dark:text-slate-500 font-medium mb-3">Groups</h2>
           <div className="space-y-1.5">
-            {groups.map((g) => (
+            {groups.filter((g) => !g.is_default).map((g) => (
               <div key={g.id} className="flex items-center gap-2 group/group">
                 {editingGroupId === g.id ? (
                   <input
@@ -145,21 +145,18 @@ export function Settings() {
                   />
                 ) : (
                   <span
-                    onClick={() => !g.is_default && startEditGroup(g.id, g.name)}
-                    className={`flex-1 text-sm ${g.is_default ? 'text-text-muted' : 'text-slate-700 dark:text-slate-300 cursor-text'}`}
+                    onClick={() => startEditGroup(g.id, g.name)}
+                    className="flex-1 text-sm text-slate-700 dark:text-slate-300 cursor-text"
                   >
                     {g.name}
-                    {g.is_default && <span className="ml-1 text-[10px] text-text-muted">(default)</span>}
                   </span>
                 )}
-                {!g.is_default && (
-                  <button
-                    onClick={() => requestDeleteGroup(g)}
-                    className="md:opacity-0 md:group-hover/group:opacity-100 text-slate-400 hover:text-red-400 text-xs transition-opacity"
-                  >
-                    {'\u2715'}
-                  </button>
-                )}
+                <button
+                  onClick={() => requestDeleteGroup(g)}
+                  className="md:opacity-0 md:group-hover/group:opacity-100 text-slate-400 hover:text-red-400 text-xs transition-opacity"
+                >
+                  {'\u2715'}
+                </button>
               </div>
             ))}
           </div>
@@ -170,13 +167,13 @@ export function Settings() {
               onChange={(e) => setNewGroupName(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter') handleCreateGroup(); }}
               placeholder="New group..."
-              className="w-full bg-transparent border border-dashed border-slate-300 dark:border-white/10 text-slate-700 dark:text-slate-300 placeholder:text-slate-400 dark:placeholder:text-slate-600 rounded-md px-2.5 py-1 text-xs outline-none focus:border-accent-purple/50 transition-colors"
+              className="w-full bg-transparent border border-dashed border-slate-300 dark:border-white/10 text-slate-700 dark:text-slate-300 placeholder:text-slate-400 dark:placeholder:text-slate-600 rounded-md px-2.5 py-1.5 text-xs outline-none focus:border-accent-purple/50 transition-colors"
             />
           </div>
         </section>
 
         {/* Task Behavior */}
-        <section>
+        <section className="bg-white dark:bg-slate-800/50 rounded-lg border border-slate-200 dark:border-white/5 p-4">
           <h2 className="text-[10px] uppercase tracking-wider text-slate-400 dark:text-slate-500 font-medium mb-3">Task Completion</h2>
           <div className="space-y-2">
             {([
@@ -201,8 +198,8 @@ export function Settings() {
         </section>
 
         {/* Danger zone */}
-        <section>
-          <h2 className="text-[10px] uppercase tracking-wider text-slate-400 dark:text-slate-500 font-medium mb-3">Danger Zone</h2>
+        <section className="bg-white dark:bg-slate-800/50 rounded-lg border border-red-200 dark:border-red-900/30 p-4">
+          <h2 className="text-[10px] uppercase tracking-wider text-red-400 dark:text-red-500 font-medium mb-3">Danger Zone</h2>
           <div className="flex gap-3">
             <button
               onClick={handleResetSettings}
@@ -212,7 +209,7 @@ export function Settings() {
             </button>
             <button
               onClick={handleLogout}
-              className="px-4 py-2 rounded-lg bg-red-900/30 hover:bg-red-800/40 text-red-400 hover:text-red-300 text-sm font-medium transition-colors"
+              className="px-4 py-2 rounded-lg bg-red-100 dark:bg-red-900/30 hover:bg-red-200 dark:hover:bg-red-800/40 text-red-600 dark:text-red-400 hover:text-red-700 dark:hover:text-red-300 text-sm font-medium transition-colors"
             >
               Sign Out
             </button>

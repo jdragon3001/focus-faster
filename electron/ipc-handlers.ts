@@ -238,27 +238,6 @@ export function registerIpcHandlers(): void {
     const session = db.endSession(sessionId);
     updateState({ activeSession: null });
 
-    if (session) {
-      // Generate summary asynchronously (don't block the response)
-      const taskId = session.task_id;
-      const currentTask = db.getTask(taskId);
-      const substeps = db.getSubsteps(taskId);
-      const sessionLogs = db.getLogEntriesBySession(sessionId);
-
-      generateSessionSummary({
-        taskTitle: currentTask?.title || '',
-        substeps: substeps.map(s => ({ text: s.text, completed: s.completed })),
-        sessionLogs: sessionLogs.map(l => ({ text: l.cleaned_text || l.transcript, created_at: l.created_at })),
-      }).then(summary => {
-        if (summary) {
-          db.updateSession(sessionId, { summary });
-          broadcastDataChanged('sessions', taskId);
-          broadcastState();
-        }
-      }).catch(err => {
-        console.error('[claude] Summary generation failed:', err);
-      });
-    }
 
     return session;
   });

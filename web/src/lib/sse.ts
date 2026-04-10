@@ -65,13 +65,17 @@ export class SseClient {
         const lines = buffer.split('\n');
         buffer = lines.pop() ?? '';
 
-        for (const line of lines) {
+        for (const rawLine of lines) {
+          // Strip trailing \r to handle both \r\n and \n line endings
+          const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
           if (line.startsWith('event: ')) {
             currentEvent = line.slice(7);
           } else if (line.startsWith('data: ')) {
             currentData = line.slice(6);
-          } else if (line === '' && currentEvent) {
-            this.dispatch(currentEvent, currentData);
+          } else if (line === '') {
+            if (currentEvent) {
+              this.dispatch(currentEvent, currentData);
+            }
             currentEvent = '';
             currentData = '';
           }

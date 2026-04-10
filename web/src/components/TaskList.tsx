@@ -38,7 +38,7 @@ interface ContextMenuState {
 
 export function TaskList() {
   const { tasks, currentTaskId, statusFilter, searchQuery, groups, activeGroupId, loading } = useTasksStore();
-  const { setCurrentTask, setStatusFilter, setActiveGroup, setSearchQuery, fetchTasks, createTask, updateTask, deleteTask } = useTasksStore();
+  const { setCurrentTask, setStatusFilter, setActiveGroup, setSearchQuery, fetchTasks, createTask, createGroup, deleteGroup, updateTask, deleteTask } = useTasksStore();
   const addToast = useToastStore((s) => s.addToast);
 
   const [newTaskTitle, setNewTaskTitle] = useState('');
@@ -211,7 +211,7 @@ export function TaskList() {
               onClick={() => setGroupDropdownOpen(!groupDropdownOpen)}
               className="flex items-center gap-1 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white transition-colors"
             >
-              <span className="truncate max-w-[100px]">{activeGroup ? activeGroup.name : 'All Tasks'}</span>
+              <span className="truncate max-w-[100px]">{activeGroup && !activeGroup.is_default ? activeGroup.name : 'All Tasks'}</span>
               <svg className="w-3 h-3 text-slate-400 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
               </svg>
@@ -229,28 +229,58 @@ export function TaskList() {
                 >
                   All Tasks
                 </button>
-                {groups.map((g) => (
-                  <button
+                {groups.filter((g) => !g.is_default).map((g) => (
+                  <div
                     key={g.id}
-                    onClick={() => { setActiveGroup(g.id); setGroupDropdownOpen(false); }}
-                    className={`w-full text-left px-3 py-1.5 text-sm transition-colors ${
+                    className={`flex items-center group/gitem px-3 py-1.5 transition-colors ${
                       activeGroupId === g.id
-                        ? 'text-accent-purple bg-accent-purple/10'
-                        : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10'
+                        ? 'bg-accent-purple/10'
+                        : 'hover:bg-slate-100 dark:hover:bg-white/10'
                     }`}
                   >
-                    {g.name}
-                    {g.is_default && <span className="ml-1 text-[10px] text-text-muted">(default)</span>}
-                  </button>
+                    <button
+                      onClick={() => { setActiveGroup(g.id); setGroupDropdownOpen(false); }}
+                      className={`flex-1 text-left text-sm ${
+                        activeGroupId === g.id
+                          ? 'text-accent-purple'
+                          : 'text-slate-700 dark:text-slate-300'
+                      }`}
+                    >
+                      {g.name}
+                    </button>
+                    <button
+                      onClick={async (e) => {
+                        e.stopPropagation();
+                        await deleteGroup(g.id);
+                        if (activeGroupId === g.id) setActiveGroup(null);
+                      }}
+                      className="opacity-0 group-hover/gitem:opacity-100 text-slate-400 hover:text-red-400 text-xs transition-opacity ml-2"
+                      title="Delete group"
+                    >
+                      {'\u2715'}
+                    </button>
+                  </div>
                 ))}
                 <div className="border-t border-slate-200 dark:border-white/5 my-1" />
-                <Link
-                  to="/settings"
-                  onClick={() => setGroupDropdownOpen(false)}
-                  className="block w-full text-left px-3 py-1.5 text-sm text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors"
-                >
-                  Manage groups...
-                </Link>
+                <div className="px-2 py-1">
+                  <input
+                    type="text"
+                    placeholder="New group..."
+                    className="w-full bg-transparent border border-dashed border-slate-300 dark:border-white/10 text-slate-700 dark:text-slate-300 placeholder:text-slate-400 dark:placeholder:text-slate-600 rounded px-2 py-1 text-sm outline-none focus:border-accent-purple/50 transition-colors"
+                    onKeyDown={async (e) => {
+                      if (e.key === 'Enter') {
+                        const name = e.currentTarget.value.trim();
+                        if (!name) return;
+                        const group = await createGroup(name);
+                        if (group) {
+                          setActiveGroup(group.id);
+                          setGroupDropdownOpen(false);
+                        }
+                      }
+                    }}
+                    onClick={(e) => e.stopPropagation()}
+                  />
+                </div>
               </div>
             )}
           </div>

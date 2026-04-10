@@ -28,7 +28,6 @@ interface PossibleDuplicateEvent {
 export function Dashboard() {
   const { fetchTasks, fetchGroups, handleTaskCreated, handleTaskUpdated, handleTaskDeleted } = useTasksStore();
   const currentTaskId = useTasksStore((s) => s.currentTaskId);
-  const detail = useTaskDetailStore();
   const fetchSettings = useSettingsStore((s) => s.fetchSettings);
 
   useEffect(() => {
@@ -37,7 +36,8 @@ export function Dashboard() {
     fetchSettings();
   }, [fetchTasks, fetchGroups, fetchSettings]);
 
-  // Wire up SSE events
+  // Wire up SSE events — use getState() for stable references so the effect
+  // doesn't re-subscribe on every store update (which could drop events).
   useEffect(() => {
     const addActionToast = useToastStore.getState().addActionToast;
     const setCurrentTask = useTasksStore.getState().setCurrentTask;
@@ -47,16 +47,16 @@ export function Dashboard() {
       sseClient.subscribe('task-created', (d) => handleTaskCreated((d as { task: Task }).task)),
       sseClient.subscribe('task-updated', (d) => handleTaskUpdated((d as { task: Task }).task)),
       sseClient.subscribe('task-deleted', (d) => handleTaskDeleted((d as { taskId: string }).taskId)),
-      sseClient.subscribe('substep-created', (d) => detail.handleSubstepCreated(d as { taskId: string; substep: SubStep })),
-      sseClient.subscribe('substep-updated', (d) => detail.handleSubstepUpdated(d as { taskId: string; substep: SubStep })),
-      sseClient.subscribe('substep-deleted', (d) => detail.handleSubstepDeleted(d as { taskId: string; substepId: string })),
-      sseClient.subscribe('session-started', (d) => detail.handleSessionStarted(d as { taskId: string; session: Session })),
-      sseClient.subscribe('session-ended', (d) => detail.handleSessionEnded(d as { taskId: string; session: Session })),
-      sseClient.subscribe('session-summary', (d) => detail.handleSessionSummary(d as { taskId: string; session: Session })),
-      sseClient.subscribe('log-entry-created', (d) => detail.handleLogEntryCreated(d as { taskId: string; entry: LogEntry })),
-      sseClient.subscribe('log-entry-updated', (d) => detail.handleLogEntryUpdated(d as { taskId: string; entry: LogEntry })),
-      sseClient.subscribe('log-entry-deleted', (d) => detail.handleLogEntryDeleted(d as { taskId: string; entryId: string })),
-      sseClient.subscribe('transcript-analyzed', (d) => detail.handleTranscriptAnalyzed(d as { taskId: string; entryId: string; cleaned_text: string })),
+      sseClient.subscribe('substep-created', (d) => useTaskDetailStore.getState().handleSubstepCreated(d as { taskId: string; substep: SubStep })),
+      sseClient.subscribe('substep-updated', (d) => useTaskDetailStore.getState().handleSubstepUpdated(d as { taskId: string; substep: SubStep })),
+      sseClient.subscribe('substep-deleted', (d) => useTaskDetailStore.getState().handleSubstepDeleted(d as { taskId: string; substepId: string })),
+      sseClient.subscribe('session-started', (d) => useTaskDetailStore.getState().handleSessionStarted(d as { taskId: string; session: Session })),
+      sseClient.subscribe('session-ended', (d) => useTaskDetailStore.getState().handleSessionEnded(d as { taskId: string; session: Session })),
+      sseClient.subscribe('session-summary', (d) => useTaskDetailStore.getState().handleSessionSummary(d as { taskId: string; session: Session })),
+      sseClient.subscribe('log-entry-created', (d) => useTaskDetailStore.getState().handleLogEntryCreated(d as { taskId: string; entry: LogEntry })),
+      sseClient.subscribe('log-entry-updated', (d) => useTaskDetailStore.getState().handleLogEntryUpdated(d as { taskId: string; entry: LogEntry })),
+      sseClient.subscribe('log-entry-deleted', (d) => useTaskDetailStore.getState().handleLogEntryDeleted(d as { taskId: string; entryId: string })),
+      sseClient.subscribe('transcript-analyzed', (d) => useTaskDetailStore.getState().handleTranscriptAnalyzed(d as { taskId: string; entryId: string; cleaned_text: string })),
       sseClient.subscribe('task-mismatch', (d) => {
         const event = d as TaskMismatchEvent;
         const addToast = useToastStore.getState().addToast;
@@ -112,7 +112,7 @@ export function Dashboard() {
     ];
 
     return () => unsubs.forEach((u) => u());
-  }, [handleTaskCreated, handleTaskUpdated, handleTaskDeleted, detail]);
+  }, [handleTaskCreated, handleTaskUpdated, handleTaskDeleted]);
 
   return (
     <div className="h-dvh flex overflow-hidden overscroll-none">
