@@ -20,6 +20,7 @@ export default defineConfig({
       '/logs': 'http://localhost:3002',
       '/groups': 'http://localhost:3002',
       '/audio': 'http://localhost:3002',
+      '/voice': 'http://localhost:3002',
       '/events': {
         target: 'http://localhost:3002',
         // SSE requires streaming. Two things are needed:

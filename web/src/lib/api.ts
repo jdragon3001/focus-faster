@@ -57,7 +57,7 @@ async function attemptRefresh(): Promise<boolean> {
   }
 }
 
-async function refreshIfNeeded(): Promise<boolean> {
+export async function refreshIfNeeded(): Promise<boolean> {
   // Deduplicate concurrent refresh attempts
   if (refreshPromise) return refreshPromise;
   refreshPromise = attemptRefresh().finally(() => { refreshPromise = null; });

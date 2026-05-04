@@ -30,6 +30,9 @@ interface TasksState {
   handleTaskCreated: (task: Task) => void;
   handleTaskUpdated: (task: Task) => void;
   handleTaskDeleted: (taskId: string) => void;
+  handleGroupCreated: (group: Group) => void;
+  handleGroupUpdated: (group: Group) => void;
+  handleGroupDeleted: (groupId: string) => void;
 }
 
 export const useTasksStore = create<TasksState>((set, get) => ({
@@ -129,9 +132,20 @@ export const useTasksStore = create<TasksState>((set, get) => ({
   },
 
   handleTaskCreated: (task) => set((s) => ({ tasks: [task, ...s.tasks] })),
-  handleTaskUpdated: (task) => set((s) => ({ tasks: s.tasks.map((t) => t.id === task.id ? task : t) })),
+  handleTaskUpdated: (task) => set((s) => ({
+    tasks: s.tasks.map((t) => t.id === task.id ? task : t).filter((t) => t.status === s.statusFilter),
+  })),
   handleTaskDeleted: (taskId) => set((s) => ({
     tasks: s.tasks.filter((t) => t.id !== taskId),
     currentTaskId: s.currentTaskId === taskId ? null : s.currentTaskId,
+  })),
+  handleGroupCreated: (group) => {
+    set((s) => ({ groups: [...s.groups, group] }));
+    get().fetchTasks();
+  },
+  handleGroupUpdated: (group) => set((s) => ({ groups: s.groups.map((g) => g.id === group.id ? group : g) })),
+  handleGroupDeleted: (groupId) => set((s) => ({
+    groups: s.groups.filter((g) => g.id !== groupId),
+    activeGroupId: s.activeGroupId === groupId ? null : s.activeGroupId,
   })),
 }));

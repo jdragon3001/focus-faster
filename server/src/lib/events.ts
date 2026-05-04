@@ -30,7 +30,9 @@ export type EventType =
   | 'completion-suggestion'
   | 'substep-suggestions'
   | 'task-mismatch'
-  | 'possible-duplicate';
+  | 'possible-duplicate'
+  | 'voice-command-result'
+  | 'voice-command-error';
 
 export function emitEvent(userId: string, type: EventType, data: unknown): void {
   emitter.emit(`user:${userId}`, { type, data, timestamp: Date.now() });

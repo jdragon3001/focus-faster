@@ -120,6 +120,17 @@ contextBridge.exposeInMainWorld('electronAPI', {
   submitNewTaskAudio: (audioBuffer: ArrayBuffer): Promise<{ task?: unknown; substeps?: string[]; transcript?: string; error?: string }> =>
     ipcRenderer.invoke('submit-new-task-audio', audioBuffer),
 
+  submitVoiceCommand: (audioBuffer: ArrayBuffer): Promise<{ transcript?: string; result?: unknown; error?: string }> =>
+    ipcRenderer.invoke('submit-voice-command', audioBuffer),
+
+  onVoiceCommandResult: (
+    callback: (data: { commandId: string; transcript: string; summary: string; operations: Array<{ op: string; detail: string }>; hasError: boolean }) => void,
+  ): (() => void) => {
+    const listener = (_e: Electron.IpcRendererEvent, d: Parameters<typeof callback>[0]) => callback(d);
+    ipcRenderer.on('voice-command-result', listener);
+    return () => { ipcRenderer.removeListener('voice-command-result', listener); };
+  },
+
   // ─── Log Entries ──────────────────────────────────────────────────
 
   saveLogEntry: (taskId: string, sessionId: string, transcript: string): Promise<unknown> =>

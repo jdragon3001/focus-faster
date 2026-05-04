@@ -3,10 +3,12 @@ import { useTasksStore } from '../stores/tasks';
 import { useTaskDetailStore } from '../stores/task-detail';
 import { useSettingsStore } from '../stores/settings';
 import { useToastStore } from '../stores/toast';
+import { useVoiceCommandStore } from '../stores/voice-command';
 import { sseClient } from '../lib/sse';
 import { api } from '../lib/api';
 import { TaskList } from '../components/TaskList';
 import { TaskDetail } from '../components/TaskDetail';
+import { VoiceCommandButton } from '../components/VoiceCommandButton';
 import type { Task, SubStep, Session, LogEntry } from '../types';
 
 interface TaskMismatchEvent {
@@ -26,7 +28,7 @@ interface PossibleDuplicateEvent {
 }
 
 export function Dashboard() {
-  const { fetchTasks, fetchGroups, handleTaskCreated, handleTaskUpdated, handleTaskDeleted } = useTasksStore();
+  const { fetchTasks, fetchGroups, handleTaskCreated, handleTaskUpdated, handleTaskDeleted, handleGroupCreated, handleGroupUpdated, handleGroupDeleted } = useTasksStore();
   const currentTaskId = useTasksStore((s) => s.currentTaskId);
   const fetchSettings = useSettingsStore((s) => s.fetchSettings);
 
@@ -47,6 +49,9 @@ export function Dashboard() {
       sseClient.subscribe('task-created', (d) => handleTaskCreated((d as { task: Task }).task)),
       sseClient.subscribe('task-updated', (d) => handleTaskUpdated((d as { task: Task }).task)),
       sseClient.subscribe('task-deleted', (d) => handleTaskDeleted((d as { taskId: string }).taskId)),
+      sseClient.subscribe('group-created', (d) => handleGroupCreated((d as { group: { id: string; name: string; color: string | null; order: number; is_default: boolean; created_at: string; user_id: string } }).group)),
+      sseClient.subscribe('group-updated', (d) => handleGroupUpdated((d as { group: { id: string; name: string; color: string | null; order: number; is_default: boolean; created_at: string; user_id: string } }).group)),
+      sseClient.subscribe('group-deleted', (d) => handleGroupDeleted((d as { groupId: string }).groupId)),
       sseClient.subscribe('substep-created', (d) => useTaskDetailStore.getState().handleSubstepCreated(d as { taskId: string; substep: SubStep })),
       sseClient.subscribe('substep-updated', (d) => useTaskDetailStore.getState().handleSubstepUpdated(d as { taskId: string; substep: SubStep })),
       sseClient.subscribe('substep-deleted', (d) => useTaskDetailStore.getState().handleSubstepDeleted(d as { taskId: string; substepId: string })),
@@ -109,10 +114,18 @@ export function Dashboard() {
           ],
         });
       }),
+      sseClient.subscribe('voice-command-result', (d) => {
+        const event = d as { commandId: string; summary: string };
+        useVoiceCommandStore.getState().handleCommandResult(event);
+      }),
+      sseClient.subscribe('voice-command-error', (d) => {
+        const event = d as { commandId: string; message: string };
+        useVoiceCommandStore.getState().handleCommandError(event);
+      }),
     ];
 
     return () => unsubs.forEach((u) => u());
-  }, [handleTaskCreated, handleTaskUpdated, handleTaskDeleted]);
+  }, [handleTaskCreated, handleTaskUpdated, handleTaskDeleted, handleGroupCreated, handleGroupUpdated, handleGroupDeleted]);
 
   return (
     <div className="h-dvh flex overflow-hidden overscroll-none">
@@ -122,6 +135,7 @@ export function Dashboard() {
       <div className={`${currentTaskId ? 'flex' : 'hidden md:flex'} flex-1 min-w-0`}>
         <TaskDetail />
       </div>
+      <VoiceCommandButton />
     </div>
   );
 }

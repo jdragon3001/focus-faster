@@ -3,6 +3,7 @@ import { Routes, Route, Navigate } from 'react-router-dom';
 import { useAuthStore } from './stores/auth';
 import { useSettingsStore } from './stores/settings';
 import { sseClient } from './lib/sse';
+import { refreshIfNeeded } from './lib/api';
 import { AuthGuard } from './components/AuthGuard';
 import { ToastContainer } from './components/Toast';
 import { Login } from './pages/Login';
@@ -29,7 +30,10 @@ export function App() {
   // Connect/disconnect SSE based on auth state
   useEffect(() => {
     if (isAuthenticated) {
-      sseClient.connect(() => localStorage.getItem('focus_access_token'));
+      sseClient.connect(
+        () => localStorage.getItem('focus_access_token'),
+        refreshIfNeeded,
+      );
     } else {
       sseClient.disconnect();
     }

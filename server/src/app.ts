@@ -13,6 +13,7 @@ import sessions from './routes/sessions.js';
 import logEntries from './routes/log-entries.js';
 import groups from './routes/groups.js';
 import audio from './routes/audio.js';
+import voiceCommand from './routes/voice-command.js';
 import events from './routes/events.js';
 import settings from './routes/settings.js';
 import type { AppEnv } from './types.js';
@@ -64,6 +65,7 @@ export function createApp(corsOrigin: string): Hono<AppEnv> {
   app.route('/', sessions);     // Mounts /tasks/:taskId/sessions and /sessions/:id/end
   app.route('/groups', groups);
   app.route('/audio', audio);
+  app.route('/voice', voiceCommand);
   app.route('/events', events);
   app.route('/settings', settings);
 

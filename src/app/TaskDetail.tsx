@@ -273,8 +273,8 @@ export function TaskDetail({ taskId }: TaskDetailProps) {
               onClick={handleMarkComplete}
               className={`px-4 py-2 rounded-lg text-sm transition-colors ${
                 completionBehavior === 'delete'
-                  ? 'bg-red-900/30 hover:bg-red-800/40 text-red-400 hover:text-red-300'
-                  : 'bg-slate-800 hover:bg-accent-rose/20 text-slate-400 hover:text-accent-rose'
+                  ? 'bg-red-100 dark:bg-red-900/30 hover:bg-red-200 dark:hover:bg-red-800/40 text-red-600 dark:text-red-400'
+                  : 'bg-emerald-100 dark:bg-emerald-900/20 hover:bg-emerald-200 dark:hover:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400'
               }`}
               style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
             >

@@ -1,4 +1,5 @@
 type EventHandler = (data: unknown) => void;
+type RefreshFn = () => Promise<boolean>;
 
 export class SseClient {
   private controller: AbortController | null = null;
@@ -6,6 +7,7 @@ export class SseClient {
   private reconnectDelay = 1000;
   private maxReconnectDelay = 30000;
   private shouldReconnect = false;
+  private refreshFn: RefreshFn | null = null;
 
   subscribe(eventType: string, handler: EventHandler): () => void {
     const handlers = this.handlers.get(eventType) ?? new Set();
@@ -18,9 +20,17 @@ export class SseClient {
     };
   }
 
-  connect(getToken: () => string | null): void {
+  /**
+   * @param getToken  Returns the current access token from storage.
+   * @param refresh   Optional async function that refreshes the token and
+   *                  returns true on success. When provided, a 401 SSE
+   *                  response will trigger one refresh attempt before the
+   *                  reconnect backoff loop kicks in.
+   */
+  connect(getToken: () => string | null, refresh?: RefreshFn): void {
     this.shouldReconnect = true;
     this.reconnectDelay = 1000;
+    this.refreshFn = refresh ?? null;
     this.startConnection(getToken);
   }
 
@@ -28,6 +38,7 @@ export class SseClient {
     this.shouldReconnect = false;
     this.controller?.abort();
     this.controller = null;
+    this.refreshFn = null;
   }
 
   private async startConnection(getToken: () => string | null): Promise<void> {
@@ -40,11 +51,29 @@ export class SseClient {
     if (!token) return;
 
     try {
-      // Use fetch-based SSE since EventSource doesn't support Authorization headers
-      const res = await fetch(`/events/stream?token=${encodeURIComponent(token)}`, {
+      let res = await fetch('/events/stream', {
         signal: this.controller.signal,
-        headers: { 'Accept': 'text/event-stream' },
+        headers: {
+          'Accept': 'text/event-stream',
+          'Authorization': `Bearer ${token}`,
+        },
       });
+
+      if (res.status === 401 && this.refreshFn) {
+        const refreshed = await this.refreshFn();
+        if (refreshed) {
+          const newToken = getToken();
+          if (newToken) {
+            res = await fetch('/events/stream', {
+              signal: this.controller.signal,
+              headers: {
+                'Accept': 'text/event-stream',
+                'Authorization': `Bearer ${newToken}`,
+              },
+            });
+          }
+        }
+      }
 
       if (!res.ok || !res.body) {
         throw new Error(`SSE connection failed: ${res.status}`);

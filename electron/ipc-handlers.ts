@@ -3,6 +3,7 @@ import { getState, updateState, broadcastState, setTasksFetcher, getSettings, up
 import type { Settings } from '../src/shared/types';
 import * as db from './db';
 import { analyzeTranscript, generateSessionSummary, parseNewTaskTranscript, setAnthropicKey } from './claude';
+import { executeVoiceCommand } from './voice-command';
 import { loadApiKeys, saveApiKeys } from './keys';
 import type { ApiKeys } from './keys';
 import type { OverlayMode } from '../src/shared/types';
@@ -38,6 +39,7 @@ function broadcastSettings(settings: Settings): void {
 
 let openaiClient: OpenAI | null = null;
 let currentOpenAIKey = '';
+let currentAnthropicKeyForVoice = '';
 
 function applyStoredKeys(): void {
   const keys = loadApiKeys();
@@ -46,6 +48,7 @@ function applyStoredKeys(): void {
     openaiClient = null;
   }
   if (keys.anthropicApiKey) {
+    currentAnthropicKeyForVoice = keys.anthropicApiKey;
     setAnthropicKey(keys.anthropicApiKey);
   }
 }
@@ -525,6 +528,87 @@ export function registerIpcHandlers(): void {
     }
   });
 
+  // ─── Voice Command ────────────────────────────────────────────────
+
+  ipcMain.handle('submit-voice-command', async (_event, audioBuffer: ArrayBuffer) => {
+    if (!currentOpenAIKey && !process.env.OPENAI_API_KEY) {
+      return { error: 'Add your OpenAI API key in Settings to enable voice.' };
+    }
+    const anthropicKey = currentAnthropicKeyForVoice || process.env.ANTHROPIC_API_KEY || '';
+    if (!anthropicKey) {
+      return { error: 'Add your Anthropic API key in Settings to enable voice commands.' };
+    }
+
+    updateState({ isTranscribing: true });
+    const tempFilePath = path.join(os.tmpdir(), `focus-audio-${randomUUID()}.webm`);
+
+    try {
+      const buffer = Buffer.from(audioBuffer);
+      if (buffer.length < 1024) {
+        return { error: 'Recording was too short. Try again.' };
+      }
+
+      fs.writeFileSync(tempFilePath, buffer);
+      const openai = getOpenAI();
+      const transcription = await openai.audio.transcriptions.create({
+        model: 'whisper-1',
+        file: fs.createReadStream(tempFilePath),
+      });
+
+      if (!transcription.text || transcription.text.trim().length < 3) {
+        return { error: 'No speech detected. Try again.' };
+      }
+
+      const transcript = transcription.text;
+      const state = getState();
+
+      const result = await executeVoiceCommand(anthropicKey, {
+        transcript,
+        focusedTaskId: state.currentTaskId,
+        focusedGroupId: state.activeGroupId,
+      });
+
+      const hasAmbiguous = result.operations.some((op) => op.op === 'ambiguous');
+
+      // Refresh state after mutations
+      const st = getState();
+      updateState({ tasks: db.getAllTasks(st.activeGroupId), groups: db.getAllGroups() });
+
+      // Broadcast data changes so all windows refresh
+      BrowserWindow.getAllWindows().forEach(win => {
+        try {
+          if (!win.isDestroyed() && !win.webContents.isDestroyed()) {
+            win.webContents.send('voice-command-result', {
+              commandId: result.commandId,
+              transcript: result.transcript,
+              summary: result.summary,
+              operations: result.operations,
+              hasError: hasAmbiguous,
+            });
+          }
+        } catch { /* destroyed */ }
+      });
+
+      broadcastDataChanged('tasks', '');
+      broadcastDataChanged('groups', '');
+
+      return { transcript, result };
+    } catch (error) {
+      console.error('[voice-command] Failed:', error);
+      const message = error instanceof Error && error.message.includes('401')
+        ? 'Invalid API key. Check your Settings.'
+        : error instanceof Error && error.message.includes('fetch')
+        ? 'Network error. Check your internet connection.'
+        : 'Voice command failed. Please try again.';
+      return { error: message };
+    } finally {
+      updateState({ isTranscribing: false });
+      try {
+        if (fs.existsSync(tempFilePath)) fs.unlinkSync(tempFilePath);
+      } catch { /* ignore */ }
+    }
+  });
+
   // ─── Log Entries ──────────────────────────────────────────────────
 
   ipcMain.handle('save-log-entry', (_event, taskId: string, sessionId: string, transcript: string) => {
@@ -607,6 +691,7 @@ export function registerIpcHandlers(): void {
       openaiClient = null;
     }
     if (keys.anthropicApiKey) {
+      currentAnthropicKeyForVoice = keys.anthropicApiKey;
       setAnthropicKey(keys.anthropicApiKey);
     }
   });

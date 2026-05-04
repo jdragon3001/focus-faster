@@ -147,6 +147,16 @@ export const ipc = {
     return window.electronAPI.submitNewTaskAudio(audioBuffer);
   },
 
+  submitVoiceCommand(audioBuffer: ArrayBuffer): Promise<{ transcript?: string; result?: unknown; error?: string }> {
+    return window.electronAPI.submitVoiceCommand(audioBuffer);
+  },
+
+  onVoiceCommandResult(
+    callback: (data: { commandId: string; transcript: string; summary: string; operations: Array<{ op: string; detail: string }>; hasError: boolean }) => void,
+  ): () => void {
+    return window.electronAPI.onVoiceCommandResult(callback);
+  },
+
   // ─── Log Entries ──────────────────────────────────────────────────
 
   saveLogEntry(taskId: string, sessionId: string, transcript: string): Promise<LogEntry | null> {

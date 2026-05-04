@@ -10,7 +10,7 @@ export function setAnthropicKey(key: string): void {
   }
 }
 
-function getClient(): Anthropic {
+export function getClient(): Anthropic {
   if (!client) {
     if (!currentKey) {
       throw new Error('Anthropic API key not configured');

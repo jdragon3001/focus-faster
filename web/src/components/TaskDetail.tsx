@@ -207,8 +207,8 @@ export function TaskDetail() {
                 onClick={handleComplete}
                 className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
                   completionBehavior === 'delete'
-                    ? 'bg-red-900/20 hover:bg-red-900/30 text-red-400 hover:text-red-300'
-                    : 'bg-accent-green/10 text-accent-green hover:bg-accent-green/20'
+                    ? 'bg-red-100 dark:bg-red-900/20 hover:bg-red-200 dark:hover:bg-red-900/30 text-red-600 dark:text-red-400'
+                    : 'bg-emerald-100 dark:bg-accent-green/10 text-emerald-700 dark:text-accent-green hover:bg-emerald-200 dark:hover:bg-accent-green/20'
                 }`}
               >
                 {completionBehavior === 'delete' ? 'Complete & Delete' : 'Mark Complete'}

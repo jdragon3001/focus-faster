@@ -6,6 +6,7 @@ import { TaskDetail } from './TaskDetail';
 import { EmptyState } from './EmptyState';
 import { Settings } from './Settings';
 import { ToastContainer } from './Toast';
+import { VoiceCommandButton } from './VoiceCommandButton';
 
 export function App() {
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
@@ -50,6 +51,7 @@ export function App() {
         <EmptyState />
       )}
       <ToastContainer />
+      <VoiceCommandButton />
     </div>
   );
 }
