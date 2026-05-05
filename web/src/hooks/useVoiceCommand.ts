@@ -19,6 +19,10 @@ async function executeActions(actions: Record<string, unknown>[]): Promise<void>
       tasks.setCurrentTask(data.task_id);
     } else if (action === 'create_group' && typeof data.name === 'string') {
       await tasks.createGroup(data.name, (data.color as string) ?? undefined);
+    } else if (action === 'rename_group' && typeof data.group_id === 'string' && typeof data.name === 'string') {
+      await tasks.updateGroup(data.group_id, { name: data.name });
+    } else if (action === 'reorder_group' && typeof data.group_id === 'string' && typeof data.position === 'number') {
+      await tasks.updateGroup(data.group_id, { sort_order: data.position });
     } else if (action === 'delete_group' && typeof data.group_id === 'string') {
       await tasks.deleteGroup(data.group_id);
     }

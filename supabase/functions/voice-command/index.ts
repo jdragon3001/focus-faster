@@ -51,6 +51,30 @@ const tools: Anthropic.Messages.Tool[] = [
     },
   },
   {
+    name: 'rename_group',
+    description: 'Rename an existing task group.',
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        group_id: { type: 'string', description: 'ID of the group to rename' },
+        name: { type: 'string', description: 'New name for the group' },
+      },
+      required: ['group_id', 'name'],
+    },
+  },
+  {
+    name: 'reorder_group',
+    description: 'Move a task group to a different position in the list.',
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        group_id: { type: 'string', description: 'ID of the group to move' },
+        position: { type: 'number', description: 'New position (1-based). 1 = first, 2 = second, etc.' },
+      },
+      required: ['group_id', 'position'],
+    },
+  },
+  {
     name: 'delete_group',
     description: 'Delete a task group.',
     input_schema: {
@@ -146,6 +170,8 @@ Context:
       const names = actions.map((a) => {
         const action = a.action as string;
         if (action === 'create_group') return `Created group "${a.name}"`;
+        if (action === 'rename_group') return `Renamed group to "${a.name}"`;
+        if (action === 'reorder_group') return `Moved group to position ${a.position}`;
         if (action === 'create_task') return `Created task "${a.title}"`;
         if (action === 'complete_task') return 'Marked task as done';
         if (action === 'switch_task') return 'Switched task';
