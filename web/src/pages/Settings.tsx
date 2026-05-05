@@ -8,13 +8,14 @@ import type { Group } from '../types';
 
 export function Settings() {
   const { user, logout } = useAuthStore();
-  const { groups, createGroup, updateGroup, deleteGroup } = useTasksStore();
+  const { groups, fetchGroups, createGroup, updateGroup, deleteGroup } = useTasksStore();
   const { settings, fetchSettings, updateSetting } = useSettingsStore();
   const navigate = useNavigate();
 
   const [newGroupName, setNewGroupName] = useState('');
   const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
   const [editGroupName, setEditGroupName] = useState('');
+  const [dragGroupId, setDragGroupId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Group | null>(null);
   const [deleteCount, setDeleteCount] = useState<number | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -131,9 +132,42 @@ export function Settings() {
         {/* Groups */}
         <section className="bg-white dark:bg-slate-800/50 rounded-lg border border-slate-200 dark:border-white/5 p-4">
           <h2 className="text-[10px] uppercase tracking-wider text-slate-400 dark:text-slate-500 font-medium mb-3">Groups</h2>
-          <div className="space-y-1.5">
+          <div className="space-y-1">
             {groups.filter((g) => !g.is_default).map((g) => (
-              <div key={g.id} className="flex items-center gap-2 group/group">
+              <div
+                key={g.id}
+                draggable={editingGroupId !== g.id}
+                onDragStart={() => setDragGroupId(g.id)}
+                onDragEnd={() => setDragGroupId(null)}
+                onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; }}
+                onDrop={async () => {
+                  if (!dragGroupId || dragGroupId === g.id) return;
+                  const nonDefault = groups.filter((gr) => !gr.is_default);
+                  const fromIdx = nonDefault.findIndex((gr) => gr.id === dragGroupId);
+                  const toIdx = nonDefault.findIndex((gr) => gr.id === g.id);
+                  if (fromIdx < 0 || toIdx < 0) return;
+                  const reordered = [...nonDefault];
+                  const [moved] = reordered.splice(fromIdx, 1);
+                  reordered.splice(toIdx, 0, moved);
+                  for (let i = 0; i < reordered.length; i++) {
+                    if (reordered[i].sort_order !== i + 1) {
+                      await updateGroup(reordered[i].id, { sort_order: i + 1 });
+                    }
+                  }
+                  await fetchGroups();
+                  setDragGroupId(null);
+                }}
+                className={`flex items-center gap-2 group/group rounded-md px-2 py-1.5 transition-colors ${
+                  dragGroupId === g.id ? 'opacity-40' : dragGroupId ? 'hover:bg-slate-100 dark:hover:bg-white/5' : ''
+                }`}
+              >
+                <span className="flex-shrink-0 cursor-grab active:cursor-grabbing text-slate-400 dark:text-slate-600 hover:text-slate-600 dark:hover:text-slate-400 transition-colors" title="Drag to reorder">
+                  <svg className="w-3.5 h-3.5" viewBox="0 0 16 16" fill="currentColor">
+                    <circle cx="5" cy="3" r="1.2" /><circle cx="11" cy="3" r="1.2" />
+                    <circle cx="5" cy="8" r="1.2" /><circle cx="11" cy="8" r="1.2" />
+                    <circle cx="5" cy="13" r="1.2" /><circle cx="11" cy="13" r="1.2" />
+                  </svg>
+                </span>
                 {editingGroupId === g.id ? (
                   <input
                     value={editGroupName}
@@ -144,13 +178,17 @@ export function Settings() {
                     className="flex-1 bg-slate-100 dark:bg-slate-800/50 border border-slate-200 dark:border-white/5 text-slate-700 dark:text-slate-300 rounded-md px-2.5 py-1 text-sm outline-none"
                   />
                 ) : (
-                  <span
-                    onClick={() => startEditGroup(g.id, g.name)}
-                    className="flex-1 text-sm text-slate-700 dark:text-slate-300 cursor-text"
-                  >
-                    {g.name}
-                  </span>
+                  <span className="flex-1 text-sm text-slate-700 dark:text-slate-300">{g.name}</span>
                 )}
+                <button
+                  onClick={() => startEditGroup(g.id, g.name)}
+                  className="md:opacity-0 md:group-hover/group:opacity-100 text-slate-400 hover:text-accent-purple text-xs transition-opacity"
+                  title="Rename"
+                >
+                  <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+                  </svg>
+                </button>
                 <button
                   onClick={() => requestDeleteGroup(g)}
                   className="md:opacity-0 md:group-hover/group:opacity-100 text-slate-400 hover:text-red-400 text-xs transition-opacity"
