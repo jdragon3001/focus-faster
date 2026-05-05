@@ -45,9 +45,15 @@ export function VoiceCommandButton() {
         </div>
       )}
       {phase === 'done' && summary && (
-        <div className="bg-slate-800 border border-accent-green/20 rounded-lg px-3 py-2 text-xs max-w-[240px] shadow-xl animate-in fade-in">
+        <div className="bg-slate-800 border border-accent-green/20 rounded-lg px-3 py-2 text-xs max-w-[280px] shadow-xl animate-in fade-in">
           <div className="flex items-start justify-between gap-2">
             <div className="flex-1 min-w-0">
+              {transcript && (
+                <div className="mb-1.5">
+                  <div className="text-slate-500 text-[10px]">Heard:</div>
+                  <div className="text-slate-400 italic break-words text-[11px]">"{transcript}"</div>
+                </div>
+              )}
               <div className="flex items-center gap-1.5 text-accent-green mb-1">
                 <svg className="w-3 h-3 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
                   <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />

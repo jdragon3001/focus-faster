@@ -181,8 +181,7 @@ New transcript:
       }
     };
 
-    // Don't await — let it run in background
-    EdgeRuntime.waitUntil?.(analyzeAsync()) ?? analyzeAsync();
+    await analyzeAsync();
 
     return new Response(JSON.stringify({ transcript, logEntry }), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },

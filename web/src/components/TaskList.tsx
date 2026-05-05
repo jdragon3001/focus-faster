@@ -4,6 +4,7 @@ import { useTasksStore } from '../stores/tasks';
 import { useToastStore } from '../stores/toast';
 import { useAudioRecorder } from '../hooks/useAudioRecorder';
 import { supabase } from '../lib/supabase';
+import { arrayBufferToBase64 } from '../lib/audio-utils';
 import type { Task } from '../types';
 
 function formatDate(iso: string): string {
@@ -123,7 +124,7 @@ export function TaskList() {
 
       setIsTranscribingNewTask(true);
       const arrayBuffer = await blob.arrayBuffer();
-      const base64 = btoa(String.fromCharCode(...new Uint8Array(arrayBuffer)));
+      const base64 = arrayBufferToBase64(arrayBuffer);
 
       const { data, error: fnError } = await supabase.functions.invoke('new-task', {
         body: { audio: base64, mimeType: blob.type, group_id: activeGroupId ?? undefined },

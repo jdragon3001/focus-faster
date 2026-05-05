@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useAudioRecorder } from '../hooks/useAudioRecorder';
 import { supabase } from '../lib/supabase';
+import { arrayBufferToBase64 } from '../lib/audio-utils';
 import { useToastStore } from '../stores/toast';
 
 interface RecordButtonProps {
@@ -25,7 +26,7 @@ export function RecordButton({ taskId, sessionId }: RecordButtonProps) {
 
     setIsTranscribing(true);
     const arrayBuffer = await blob.arrayBuffer();
-    const base64 = btoa(String.fromCharCode(...new Uint8Array(arrayBuffer)));
+    const base64 = arrayBufferToBase64(arrayBuffer);
 
     const { data, error: fnError } = await supabase.functions.invoke('transcribe', {
       body: { audio: base64, mimeType: blob.type, taskId, sessionId },

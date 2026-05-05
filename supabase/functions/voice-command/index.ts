@@ -3,6 +3,66 @@ import { getUser } from '../_shared/supabase.ts';
 import OpenAI from 'npm:openai@4';
 import Anthropic from 'npm:@anthropic-ai/sdk@0.39';
 
+const tools: Anthropic.Messages.Tool[] = [
+  {
+    name: 'create_task',
+    description: 'Create a new task. Use when the user wants to add a task or todo item.',
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        title: { type: 'string', description: 'Short task title (2-8 words)' },
+        group_id: { type: 'string', description: 'ID of the group to put it in. Omit to use default.' },
+      },
+      required: ['title'],
+    },
+  },
+  {
+    name: 'complete_task',
+    description: 'Mark a task as done/completed.',
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        task_id: { type: 'string', description: 'ID of the task to complete' },
+      },
+      required: ['task_id'],
+    },
+  },
+  {
+    name: 'switch_task',
+    description: 'Switch focus to a different task.',
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        task_id: { type: 'string', description: 'ID of the task to focus on' },
+      },
+      required: ['task_id'],
+    },
+  },
+  {
+    name: 'create_group',
+    description: 'Create a new task group or project category.',
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        name: { type: 'string', description: 'Name of the group' },
+        color: { type: 'string', description: 'Optional hex color like #ff6b6b' },
+      },
+      required: ['name'],
+    },
+  },
+  {
+    name: 'delete_group',
+    description: 'Delete a task group.',
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        group_id: { type: 'string', description: 'ID of the group to delete' },
+      },
+      required: ['group_id'],
+    },
+  },
+];
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
@@ -21,7 +81,6 @@ Deno.serve(async (req) => {
 
     const audioBuffer = Uint8Array.from(atob(audio), (c) => c.charCodeAt(0));
 
-    // Transcribe
     const ext = mimeType?.includes('mp4') ? 'mp4' : 'webm';
     const file = new File([audioBuffer], `recording.${ext}`, { type: mimeType || 'audio/webm' });
     const openai = new OpenAI({ apiKey: Deno.env.get('OPENAI_API_KEY')! });
@@ -35,7 +94,6 @@ Deno.serve(async (req) => {
       });
     }
 
-    // Get context
     const { data: activeTasks } = await client
       .from('tasks')
       .select('id, title, group_id')
@@ -53,48 +111,51 @@ Deno.serve(async (req) => {
     const anthropic = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY')! });
     const response = await anthropic.messages.create({
       model: 'claude-sonnet-4-20250514',
-      max_tokens: 512,
-      system: `You are a voice command interpreter for a task-tracking app. The user spoke a command.
+      max_tokens: 1024,
+      tools,
+      system: `You interpret voice commands for a task-tracking app. The user's speech has been transcribed — interpret it generously even if there are transcription errors, filler words, or unusual phrasing. When someone spells something out letter by letter, combine the letters into the word.
 
-Possible actions:
-- complete_task: Mark a task as done
-- create_task: Create a new task
-- switch_task: Set a task as the current focus
-- none: Not a recognized command
+Use the provided tools to execute what the user asked for. You can call multiple tools if the user requested multiple things. Always try to fulfill the request.
 
-Return JSON:
-{
-  "action": "<action_type>",
-  "task_id": "<id if applicable>",
-  "title": "<title for create_task>",
-  "group_id": "<group_id for create_task>",
-  "summary": "<brief description of what was done>"
-}
-
-Return ONLY valid JSON.`,
+Context:
+- Current task: ${current_task_id ?? 'none'}
+- Current group: ${current_group_id ?? 'none'}
+- Active tasks:\n${taskList || '(none)'}
+- Groups:\n${groupList || '(none)'}`,
       messages: [{
         role: 'user',
-        content: `Current task ID: ${current_task_id ?? 'none'}
-Current group ID: ${current_group_id ?? 'none'}
-
-Active tasks:
-${taskList || '(none)'}
-
-Groups:
-${groupList || '(none)'}
-
-Voice command:
-"${transcript}"`,
+        content: transcript,
       }],
     });
 
-    const text = response.content[0].type === 'text' ? response.content[0].text : '';
-    let parsed: Record<string, unknown>;
-    try { parsed = JSON.parse(text); } catch { parsed = { action: 'none', summary: 'Could not understand command' }; }
+    const actions: Record<string, unknown>[] = [];
+    let summary = '';
 
-    const summary = typeof parsed.summary === 'string' ? parsed.summary : 'Command processed';
+    for (const block of response.content) {
+      if (block.type === 'tool_use') {
+        actions.push({
+          action: block.name,
+          ...(block.input as Record<string, unknown>),
+        });
+      } else if (block.type === 'text' && block.text) {
+        summary = block.text;
+      }
+    }
 
-    return new Response(JSON.stringify({ commandId, transcript, ...parsed, summary }), {
+    if (!summary) {
+      const names = actions.map((a) => {
+        const action = a.action as string;
+        if (action === 'create_group') return `Created group "${a.name}"`;
+        if (action === 'create_task') return `Created task "${a.title}"`;
+        if (action === 'complete_task') return 'Marked task as done';
+        if (action === 'switch_task') return 'Switched task';
+        if (action === 'delete_group') return 'Deleted group';
+        return action;
+      });
+      summary = names.join('. ') || 'No actions taken';
+    }
+
+    return new Response(JSON.stringify({ commandId, transcript, actions, summary }), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });
   } catch (err) {

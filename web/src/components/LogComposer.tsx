@@ -3,6 +3,7 @@ import { useTaskDetailStore } from '../stores/task-detail';
 import { useAudioRecorder } from '../hooks/useAudioRecorder';
 import { useToastStore } from '../stores/toast';
 import { supabase } from '../lib/supabase';
+import { arrayBufferToBase64 } from '../lib/audio-utils';
 
 interface LogComposerProps {
   taskId: string;
@@ -62,7 +63,7 @@ export function LogComposer({ taskId }: LogComposerProps) {
       }
       setTranscribing(true);
       const arrayBuffer = await blob.arrayBuffer();
-      const base64 = btoa(String.fromCharCode(...new Uint8Array(arrayBuffer)));
+      const base64 = arrayBufferToBase64(arrayBuffer);
 
       const { error: fnError } = await supabase.functions.invoke('transcribe', {
         body: { audio: base64, mimeType: blob.type, taskId, sessionId: session.id },
