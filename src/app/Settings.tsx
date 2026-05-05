@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import type { Settings as SettingsType, Group } from '../shared/types';
+import type { Settings as SettingsType, Group, SyncMode, AuthUser } from '../shared/types';
 import { ipc } from '../lib/ipc';
 import { useStore } from '../lib/store';
 import { formatShortcut } from '../lib/shortcuts';
@@ -125,6 +125,15 @@ export function Settings({ onClose }: SettingsProps) {
   const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
   const [editGroupName, setEditGroupName] = useState('');
   const storeGroups = useStore((s) => s.groups);
+  const syncMode = useStore((s) => s.syncMode);
+  const syncStatus = useStore((s) => s.syncStatus);
+  const authUser = useStore((s) => s.authUser);
+  const [authEmail, setAuthEmail] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [authLoading, setAuthLoading] = useState(false);
+  const [showUploadPrompt, setShowUploadPrompt] = useState(false);
+  const [uploadResult, setUploadResult] = useState<string | null>(null);
 
   const fetchData = useCallback(async () => {
     const s = await ipc.getSettings();
@@ -136,6 +145,45 @@ export function Settings({ onClose }: SettingsProps) {
   useEffect(() => {
     fetchData();
   }, [fetchData]);
+
+  const api = (window as unknown as { electronAPI: {
+    signInEmail: (e: string, p: string) => Promise<{ user: AuthUser | null; error: string | null }>;
+    signUpEmail: (e: string, p: string) => Promise<{ user: AuthUser | null; error: string | null }>;
+    uploadLocalData: () => Promise<{ uploaded: number; error: string | null }>;
+  } }).electronAPI;
+
+  const handleSignIn = async () => {
+    setAuthLoading(true);
+    setAuthError(null);
+    const result = await api.signInEmail(authEmail, authPassword);
+    setAuthLoading(false);
+    if (result.error) {
+      setAuthError(result.error);
+    } else {
+      setAuthEmail('');
+      setAuthPassword('');
+      // Check if local data exists to offer upload
+      if (storeGroups.length > 1 || useStore.getState().tasks.length > 0) {
+        setShowUploadPrompt(true);
+      }
+    }
+  };
+
+  const handleSignUp = async () => {
+    setAuthLoading(true);
+    setAuthError(null);
+    const result = await api.signUpEmail(authEmail, authPassword);
+    setAuthLoading(false);
+    if (result.error) {
+      setAuthError(result.error);
+    } else {
+      setAuthEmail('');
+      setAuthPassword('');
+      if (storeGroups.length > 1 || useStore.getState().tasks.length > 0) {
+        setShowUploadPrompt(true);
+      }
+    }
+  };
 
   const updateSetting = async <K extends keyof SettingsType>(
     key: K,
@@ -190,6 +238,85 @@ export function Settings({ onClose }: SettingsProps) {
       </div>
 
       <div className="flex-1 overflow-y-auto px-6 pb-6 space-y-6">
+        {/* Account & Sync */}
+        <section>
+          <h3 className="text-[10px] uppercase tracking-wider text-slate-400 dark:text-slate-500 font-medium mb-3">
+            Account
+          </h3>
+          {syncMode === 'synced' && authUser ? (
+            <div className="space-y-3" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+              <div className="flex items-center gap-2">
+                <span className={`w-2 h-2 rounded-full ${syncStatus === 'idle' ? 'bg-green-500' : syncStatus === 'syncing' ? 'bg-yellow-500 animate-pulse' : 'bg-red-500'}`} />
+                <span className="text-sm text-slate-700 dark:text-slate-300">{authUser.email}</span>
+                <span className="text-[10px] text-slate-400 ml-auto capitalize">{syncStatus}</span>
+              </div>
+              <div className="flex gap-2">
+                <button
+                  onClick={async () => {
+                    await (window as unknown as { electronAPI: { syncNow: () => Promise<void> } }).electronAPI.syncNow();
+                  }}
+                  className="px-3 py-1.5 rounded-md text-xs bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
+                >
+                  Sync Now
+                </button>
+                <button
+                  onClick={async () => {
+                    if (confirm('Signing out will remove all local data and switch to local-only mode. Continue?')) {
+                      await (window as unknown as { electronAPI: { signOut: () => Promise<void> } }).electronAPI.signOut();
+                    }
+                  }}
+                  className="px-3 py-1.5 rounded-md text-xs bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400 hover:bg-red-200 dark:hover:bg-red-800/40 transition-colors"
+                >
+                  Sign Out
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-3" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+              <p className="text-[11px] text-slate-500 dark:text-slate-600 leading-relaxed">
+                Sign in to sync across devices. AI features included — no API keys needed.
+              </p>
+              <input
+                type="email"
+                placeholder="Email"
+                value={authEmail}
+                onChange={(e) => setAuthEmail(e.target.value)}
+                className="w-full px-3 py-1.5 rounded-md text-xs bg-slate-100 border border-slate-200 text-slate-800 placeholder-slate-400 dark:bg-slate-800 dark:border-white/5 dark:text-slate-200 dark:placeholder-slate-600 focus:outline-none focus:border-slate-500"
+              />
+              <input
+                type="password"
+                placeholder="Password"
+                value={authPassword}
+                onChange={(e) => setAuthPassword(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && authEmail && authPassword) {
+                    handleSignIn();
+                  }
+                }}
+                className="w-full px-3 py-1.5 rounded-md text-xs bg-slate-100 border border-slate-200 text-slate-800 placeholder-slate-400 dark:bg-slate-800 dark:border-white/5 dark:text-slate-200 dark:placeholder-slate-600 focus:outline-none focus:border-slate-500"
+              />
+              {authError && <p className="text-[11px] text-red-500">{authError}</p>}
+              {uploadResult && <p className="text-[11px] text-green-500">{uploadResult}</p>}
+              <div className="flex gap-2">
+                <button
+                  onClick={handleSignIn}
+                  disabled={authLoading || !authEmail || !authPassword}
+                  className="px-4 py-2 rounded-lg bg-accent-purple/20 hover:bg-accent-purple/30 text-accent-purple text-sm transition-colors disabled:opacity-30"
+                >
+                  {authLoading ? 'Signing in...' : 'Sign In'}
+                </button>
+                <button
+                  onClick={handleSignUp}
+                  disabled={authLoading || !authEmail || !authPassword}
+                  className="px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-400 text-sm transition-colors disabled:opacity-30"
+                >
+                  Sign Up
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+
         {/* Appearance */}
         <section>
           <h3 className="text-[10px] uppercase tracking-wider text-slate-400 dark:text-slate-500 font-medium mb-3">
@@ -417,8 +544,8 @@ export function Settings({ onClose }: SettingsProps) {
           </label>
         </section>
 
-        {/* API Keys */}
-        <section>
+        {/* API Keys — only shown in local mode */}
+        {syncMode === 'local' && <section>
           <h3 className="text-[10px] uppercase tracking-wider text-slate-400 dark:text-slate-500 font-medium mb-1">
             API Keys
           </h3>
@@ -481,7 +608,7 @@ export function Settings({ onClose }: SettingsProps) {
               {keySaved && <span className="text-xs text-green-600 dark:text-green-400">Saved</span>}
             </div>
           </div>
-        </section>
+        </section>}
 
         {/* Reset to Defaults */}
         <section className="pt-2">

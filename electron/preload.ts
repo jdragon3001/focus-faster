@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { AppState, OverlayMode } from '../src/shared/types';
+import type { AppState, OverlayMode, SyncMode, SyncStatus, AuthUser } from '../src/shared/types';
 
 contextBridge.exposeInMainWorld('electronAPI', {
   // ─── State ────────────────────────────────────────────────────────
@@ -248,4 +248,23 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.send('debug-log', message, data);
   },
 
+  // ─── Auth & Sync ──────────────────────────────────────────────────
+
+  signInEmail: (email: string, password: string): Promise<{ user: AuthUser | null; error: string | null }> =>
+    ipcRenderer.invoke('sign-in-email', email, password),
+
+  signUpEmail: (email: string, password: string): Promise<{ user: AuthUser | null; error: string | null }> =>
+    ipcRenderer.invoke('sign-up-email', email, password),
+
+  signOut: (): Promise<void> =>
+    ipcRenderer.invoke('sign-out'),
+
+  getSyncStatus: (): Promise<{ mode: SyncMode; status: SyncStatus; user: AuthUser | null }> =>
+    ipcRenderer.invoke('get-sync-status'),
+
+  uploadLocalData: (): Promise<{ uploaded: number; error: string | null }> =>
+    ipcRenderer.invoke('upload-local-data'),
+
+  syncNow: (): Promise<void> =>
+    ipcRenderer.invoke('sync-now'),
 });

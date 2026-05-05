@@ -13,6 +13,14 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { randomUUID } from 'crypto';
+import {
+  getSyncMode, setSyncMode, initSupabaseClient,
+  startEmailAuth, startEmailSignUp, startOAuthFlow, signOut as syncSignOut,
+  getAuthUser, uploadExistingData, pullAll, processQueue,
+  subscribeToChanges, unsubscribe as unsubscribeRealtime,
+} from './sync';
+import { pushChange } from './sync/push';
+import { getSupabaseClient } from './sync/supabase-client';
 
 function broadcastDataChanged(type: string, taskId: string): void {
   BrowserWindow.getAllWindows().forEach(win => {
@@ -135,16 +143,32 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('create-group', (_event, name: string, color?: string) => {
     const group = db.createGroup(name, color);
     updateState({ groups: db.getAllGroups() });
+    if (getSyncMode() === 'synced') {
+      const row = db.getAllGroups().find((g) => g.id === group.id);
+      if (row) pushChange('groups', group.id, 'upsert', row as unknown as Record<string, unknown>).catch(() => {});
+    }
     return group;
   });
 
   ipcMain.handle('update-group', (_event, id: string, updates: { name?: string; color?: string; order?: number }) => {
     const group = db.updateGroup(id, updates);
     updateState({ groups: db.getAllGroups() });
+    if (getSyncMode() === 'synced') {
+      const row = db.getAllGroups().find((g) => g.id === id);
+      if (row) pushChange('groups', id, 'upsert', row as unknown as Record<string, unknown>).catch(() => {});
+    }
     return group;
   });
 
   ipcMain.handle('delete-group', (_event, id: string) => {
+    if (getSyncMode() === 'synced') {
+      // Push task updates for tasks being moved to default group
+      const tasksInGroup = db.getAllTasks(id);
+      for (const t of tasksInGroup) {
+        pushChange('tasks', t.id, 'upsert', { ...t, group_id: null } as unknown as Record<string, unknown>).catch(() => {});
+      }
+      pushChange('groups', id, 'delete').catch(() => {});
+    }
     db.deleteGroup(id);
     const state = getState();
     const updates: Partial<import('../src/shared/types').AppState> = { groups: db.getAllGroups() };
@@ -165,12 +189,20 @@ export function registerIpcHandlers(): void {
     const state = getState();
     const gId = groupId ?? state.activeGroupId ?? undefined;
     const task = db.createTask(title.trim(), gId);
+    if (getSyncMode() === 'synced') {
+      const row = db.getTask(task.id);
+      if (row) pushChange('tasks', task.id, 'upsert', row as unknown as Record<string, unknown>).catch(() => {});
+    }
     updateState({ tasks: db.getAllTasks(state.activeGroupId), currentTaskId: task.id });
     return task;
   });
 
   ipcMain.handle('update-task', (_event, taskId: string, updates: { title?: string; status?: 'active' | 'completed'; ended_at?: string | null; group_id?: string }) => {
     const task = db.updateTask(taskId, updates);
+    if (getSyncMode() === 'synced') {
+      const row = db.getTask(taskId);
+      if (row) pushChange('tasks', taskId, 'upsert', row as unknown as Record<string, unknown>).catch(() => {});
+    }
     const st = getState();
     updateState({ tasks: db.getAllTasks(st.activeGroupId) });
     return task;
@@ -181,6 +213,9 @@ export function registerIpcHandlers(): void {
     // End active session before deleting to avoid race with async summary generation
     if (st.currentTaskId === taskId && st.activeSession) {
       db.endSession(st.activeSession.id);
+    }
+    if (getSyncMode() === 'synced') {
+      pushChange('tasks', taskId, 'delete').catch(() => {});
     }
     db.deleteTask(taskId);
     if (st.currentTaskId === taskId) {
@@ -202,6 +237,10 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('create-substep', (_event, taskId: string, text: string, order?: number) => {
     const substep = db.createSubstep(taskId, text, order);
+    if (getSyncMode() === 'synced') {
+      const row = db.getSubsteps(taskId).find(s => s.id === substep.id);
+      if (row) pushChange('substeps', substep.id, 'upsert', row as unknown as Record<string, unknown>).catch(() => {});
+    }
     broadcastDataChanged('substeps', taskId);
     return substep;
   });
@@ -209,6 +248,10 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('update-substep', (_event, substepId: string, updates: { text?: string; completed?: boolean; completed_at?: string | null }) => {
     const substep = db.updateSubstep(substepId, updates);
     if (substep) {
+      if (getSyncMode() === 'synced') {
+        const row = db.getSubsteps(substep.task_id).find(s => s.id === substepId);
+        if (row) pushChange('substeps', substepId, 'upsert', row as unknown as Record<string, unknown>).catch(() => {});
+      }
       broadcastDataChanged('substeps', substep.task_id);
     }
     return substep;
@@ -217,12 +260,19 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('reorder-substep', (_event, substepId: string, newOrder: number) => {
     const substep = db.reorderSubstep(substepId, newOrder);
     if (substep) {
+      if (getSyncMode() === 'synced') {
+        const row = db.getSubsteps(substep.task_id).find(s => s.id === substepId);
+        if (row) pushChange('substeps', substepId, 'upsert', row as unknown as Record<string, unknown>).catch(() => {});
+      }
       broadcastDataChanged('substeps', substep.task_id);
     }
     return substep;
   });
 
   ipcMain.handle('delete-substep', (_event, substepId: string) => {
+    if (getSyncMode() === 'synced') {
+      pushChange('substeps', substepId, 'delete').catch(() => {});
+    }
     db.deleteSubstep(substepId);
   });
 
@@ -234,12 +284,20 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('start-session', (_event, taskId: string) => {
     const session = db.createSession(taskId);
+    if (getSyncMode() === 'synced') {
+      const row = db.getSessionsByTask(taskId).find(s => s.id === session.id);
+      if (row) pushChange('sessions', session.id, 'upsert', row as unknown as Record<string, unknown>).catch(() => {});
+    }
     updateState({ activeSession: session });
     return session;
   });
 
   ipcMain.handle('end-session', (_event, sessionId: string) => {
     const session = db.endSession(sessionId);
+    if (getSyncMode() === 'synced' && session) {
+      const row = db.getSessionsByTask(session.task_id).find(s => s.id === sessionId);
+      if (row) pushChange('sessions', sessionId, 'upsert', row as unknown as Record<string, unknown>).catch(() => {});
+    }
     updateState({ activeSession: null });
 
     if (session) {
@@ -664,6 +722,9 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('save-log-entry', (_event, taskId: string, sessionId: string, transcript: string) => {
     const entry = db.createLogEntry(taskId, sessionId, transcript);
+    if (getSyncMode() === 'synced') {
+      pushChange('log_entries', entry.id, 'upsert', entry as unknown as Record<string, unknown>).catch(() => {});
+    }
     broadcastDataChanged('log-entries', taskId);
     return entry;
   });
@@ -671,6 +732,9 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('update-log-entry', (_event, entryId: string, updates: { cleaned_text?: string; transcript?: string }) => {
     const entry = db.updateLogEntry(entryId, updates);
     if (entry) {
+      if (getSyncMode() === 'synced') {
+        pushChange('log_entries', entryId, 'upsert', entry as unknown as Record<string, unknown>).catch(() => {});
+      }
       broadcastDataChanged('log-entries', entry.task_id);
     }
     return entry;
@@ -817,5 +881,55 @@ export function registerIpcHandlers(): void {
       endDate,
       tasksByGroup: [...groupMap.values()],
     });
+  });
+
+  // ─── Auth & Sync ──────────────────────────────────────────────────
+
+  ipcMain.handle('sign-in-email', async (_event, email: string, password: string) => {
+    initSupabaseClient();
+    const result = await startEmailAuth(email, password);
+    if (result.user) {
+      setSyncMode('synced');
+      updateState({ syncMode: 'synced', authUser: result.user, syncStatus: 'idle' });
+      subscribeToChanges(result.user.id);
+    }
+    return result;
+  });
+
+  ipcMain.handle('sign-up-email', async (_event, email: string, password: string) => {
+    initSupabaseClient();
+    const result = await startEmailSignUp(email, password);
+    if (result.user) {
+      setSyncMode('synced');
+      updateState({ syncMode: 'synced', authUser: result.user, syncStatus: 'idle' });
+      subscribeToChanges(result.user.id);
+    }
+    return result;
+  });
+
+  ipcMain.handle('sign-out', async () => {
+    unsubscribeRealtime();
+    await syncSignOut();
+    db.initDatabase();
+    updateState({ syncMode: 'local', syncStatus: 'idle', authUser: null, groups: db.getAllGroups() });
+  });
+
+  ipcMain.handle('get-sync-status', () => {
+    const state = getState();
+    return { mode: state.syncMode, status: state.syncStatus, user: state.authUser };
+  });
+
+  ipcMain.handle('upload-local-data', async () => {
+    updateState({ syncStatus: 'syncing' });
+    const result = await uploadExistingData();
+    updateState({ syncStatus: 'idle' });
+    return result;
+  });
+
+  ipcMain.handle('sync-now', async () => {
+    updateState({ syncStatus: 'syncing' });
+    await pullAll();
+    await processQueue();
+    updateState({ syncStatus: 'idle', groups: db.getAllGroups() });
   });
 }

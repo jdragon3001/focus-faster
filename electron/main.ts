@@ -5,6 +5,7 @@ import { config } from 'dotenv';
 import { initDatabase, closeDatabase, endSession, updateTask, getAllTasks, deleteTask, sweepIdleSessions, heartbeatSession } from './db';
 import { initState, getState, updateState, getSettings } from './state';
 import { registerIpcHandlers, setShortcutRegistrar, setDismissTimerClearer, setBlurSuppressionSetter } from './ipc-handlers';
+import { initSyncMode, getSyncMode, setTokenStore, initSupabaseClient, refreshSession, handleAuthCallback, tokenStore } from './sync';
 
 // Load environment variables — try project .env first, then ~/.focus-faster.env for packaged builds
 config();
@@ -429,6 +430,29 @@ function registerGlobalShortcuts(): Record<string, boolean> {
 // Exported so ipc-handlers can re-register after settings change
 export { registerGlobalShortcuts };
 
+// Register custom URL scheme for OAuth deep links
+if (process.defaultApp) {
+  if (process.argv.length >= 2) {
+    app.setAsDefaultProtocolClient('focus-app', process.execPath, [path.resolve(process.argv[1])]);
+  }
+} else {
+  app.setAsDefaultProtocolClient('focus-app');
+}
+
+// Handle deep link on macOS (app already running)
+app.on('open-url', (event, url) => {
+  event.preventDefault();
+  if (url.startsWith('focus-app://auth/')) {
+    handleAuthCallback(url).then((user) => {
+      if (user) {
+        updateState({ authUser: user, syncMode: 'synced', syncStatus: 'idle' });
+      }
+    }).catch((err) => {
+      console.error('[main] Auth callback failed:', err);
+    });
+  }
+});
+
 // App lifecycle
 app.on('ready', () => {
   // Allow media (microphone) permission requests to pass through to macOS
@@ -448,6 +472,24 @@ app.on('ready', () => {
   // Initialize core systems
   initDatabase();
   initState();
+
+  // Initialize sync system
+  const syncMode = initSyncMode();
+  setTokenStore(tokenStore);
+  updateState({ syncMode });
+  if (syncMode === 'synced') {
+    initSupabaseClient();
+    refreshSession().then((user) => {
+      if (user) {
+        updateState({ authUser: user, syncStatus: 'idle' });
+      } else {
+        updateState({ syncMode: 'local', syncStatus: 'idle', authUser: null });
+      }
+    }).catch(() => {
+      updateState({ syncMode: 'local', syncStatus: 'idle', authUser: null });
+    });
+  }
+
   registerIpcHandlers();
   setShortcutRegistrar(registerGlobalShortcuts);
   setDismissTimerClearer(() => {

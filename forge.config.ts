@@ -29,6 +29,10 @@ const config: ForgeConfig = {
     },
     extendInfo: {
       NSMicrophoneUsageDescription: 'Focus needs microphone access to record voice logs.',
+      CFBundleURLTypes: [{
+        CFBundleURLSchemes: ['focus-app'],
+        CFBundleURLName: 'com.focusfaster.app.desktop.auth',
+      }],
     },
   },
   hooks: {
