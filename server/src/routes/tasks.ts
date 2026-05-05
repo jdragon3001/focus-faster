@@ -82,7 +82,7 @@ tasks.get('/', (c) => {
 tasks.post('/', async (c) => {
   const userId = c.get('userId');
   const db = getDb();
-  const body = await c.req.json<{ title?: string; group_id?: string }>();
+  const body = await c.req.json<{ title?: string; group_id?: string; description?: string | null }>();
 
   if (!body.title?.trim()) {
     throw new HTTPException(400, { message: 'Title is required' });
@@ -113,8 +113,8 @@ tasks.post('/', async (c) => {
   const now = new Date().toISOString();
 
   db.prepare(
-    'INSERT INTO tasks (id, user_id, group_id, title, status, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-  ).run(id, userId, groupId, body.title.trim(), 'active', now);
+    'INSERT INTO tasks (id, user_id, group_id, title, description, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+  ).run(id, userId, groupId, body.title.trim(), body.description?.trim() ?? null, 'active', now);
 
   const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(id) as Task;
 
@@ -144,7 +144,7 @@ tasks.patch('/:id', async (c) => {
   const userId = c.get('userId');
   const db = getDb();
   const id = c.req.param('id');
-  const body = await c.req.json<{ title?: string; status?: string; ended_at?: string | null; group_id?: string }>();
+  const body = await c.req.json<{ title?: string; description?: string | null; status?: string; ended_at?: string | null; group_id?: string }>();
 
   // Verify ownership
   const existing = db.prepare(
@@ -161,6 +161,10 @@ tasks.patch('/:id', async (c) => {
   if (body.title !== undefined) {
     updates.push('title = ?');
     values.push(body.title.trim());
+  }
+  if (body.description !== undefined) {
+    updates.push('description = ?');
+    values.push(body.description?.trim() ?? null);
   }
   if (body.status !== undefined) {
     if (body.status !== 'active' && body.status !== 'completed') {

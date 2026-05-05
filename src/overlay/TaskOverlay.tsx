@@ -5,7 +5,14 @@ import { startRecording, stopRecording, validateRecording } from '../lib/audio';
 
 import type { SubStep, LogEntry, Task } from '../shared/types';
 
-type ViewState = 'idle' | 'recording' | 'transcribing' | 'done';
+type ViewState = 'idle' | 'recording' | 'transcribing' | 'done' | 'quick-recording' | 'quick-processing' | 'quick-done' | 'quick-confirming';
+
+interface QuickProposedOp {
+  op: string;
+  detail: string;
+  confidence: number;
+  approved: boolean;
+}
 
 export function TaskOverlay() {
   const currentTaskId = useStore((s) => s.currentTaskId);
@@ -24,6 +31,9 @@ export function TaskOverlay() {
   const [elapsed, setElapsed] = useState('');
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [editTitle, setEditTitle] = useState('');
+  const [quickResult, setQuickResult] = useState<{ summary: string; operations: Array<{ op: string; detail: string }> } | null>(null);
+  const [quickProposedOps, setQuickProposedOps] = useState<QuickProposedOp[]>([]);
+  const [quickPendingCommandId, setQuickPendingCommandId] = useState<string | null>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
 
 
@@ -136,24 +146,86 @@ export function TaskOverlay() {
     }
   }, [currentTaskId]);
 
+  const handleStartQuickRecording = useCallback(async () => {
+    setError(null);
+    try {
+      await startRecording();
+      setViewState('quick-recording');
+      await ipc.setRecording(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to start recording');
+    }
+  }, []);
+
+  const handleStopQuickRecording = useCallback(async () => {
+    setError(null);
+    await ipc.setRecording(false);
+    try {
+      const recording = await stopRecording();
+      const validationError = validateRecording(recording);
+      if (validationError) {
+        setViewState('idle');
+        setError(validationError);
+        return;
+      }
+
+      setViewState('quick-processing');
+
+      const result = await ipc.submitVoiceCommand(recording.buffer);
+
+      if (result.error) {
+        setViewState('idle');
+        setError(result.error);
+        return;
+      }
+
+      const cmdResult = result.result as { summary: string; operations: Array<{ op: string; detail: string }>; proposed?: Array<{ op: string; detail: string; confidence: number }>; pendingCommandId?: string } | undefined;
+
+      if (cmdResult?.proposed && cmdResult.proposed.length > 0 && cmdResult.pendingCommandId) {
+        setQuickProposedOps(cmdResult.proposed.map(p => ({ ...p, approved: true })));
+        setQuickPendingCommandId(cmdResult.pendingCommandId);
+        setQuickResult(cmdResult);
+        setViewState('quick-confirming');
+      } else {
+        setQuickResult(cmdResult ?? null);
+        setViewState('quick-done');
+      }
+    } catch (err) {
+      setViewState('idle');
+      setError(err instanceof Error ? err.message : 'Recording failed');
+    }
+  }, []);
+
+  const handleCancelQuickRecording = useCallback(async () => {
+    await ipc.setRecording(false);
+    try { await stopRecording(); } catch { /* ignore */ }
+    setViewState('idle');
+    ipc.setOverlayMode('hidden');
+  }, []);
+
   // Listen for stop-recording from main process
   useEffect(() => {
     const unsub = ipc.onStopRecording(() => {
       if (viewState === 'recording') handleStopRecording();
+      if (viewState === 'quick-recording') handleStopQuickRecording();
     });
     return unsub;
-  }, [viewState, handleStopRecording]);
+  }, [viewState, handleStopRecording, handleStopQuickRecording]);
 
   // Auto-start recording when overlay opens
   useEffect(() => {
     const unsub = ipc.onAutoRecord(() => {
-      if (currentTaskId && viewState === 'idle') {
-        setViewState('recording');
-        handleStartRecording();
+      if (viewState === 'idle') {
+        if (currentTaskId) {
+          setViewState('recording');
+          handleStartRecording();
+        } else {
+          handleStartQuickRecording();
+        }
       }
     });
     return unsub;
-  }, [currentTaskId, viewState, handleStartRecording]);
+  }, [currentTaskId, viewState, handleStartRecording, handleStartQuickRecording]);
 
   const handleDismiss = useCallback(() => {
     setViewState('idle');
@@ -162,6 +234,30 @@ export function TaskOverlay() {
     setIsAnalyzing(false);
     ipc.setOverlayMode('hidden');
   }, []);
+
+  const handleQuickConfirm = useCallback(async () => {
+    if (!quickPendingCommandId) return;
+    const approved = quickProposedOps
+      .map((op, i) => op.approved ? i : -1)
+      .filter(i => i >= 0);
+
+    if (approved.length === 0) {
+      handleDismiss();
+      return;
+    }
+
+    setViewState('quick-processing');
+    const res = await ipc.confirmVoiceCommand(quickPendingCommandId, approved);
+    if (res.error) {
+      setError(res.error);
+      setViewState('idle');
+    } else {
+      setQuickResult({ summary: res.summary ?? 'Done.', operations: res.operations ?? [] });
+      setViewState('quick-done');
+    }
+    setQuickProposedOps([]);
+    setQuickPendingCommandId(null);
+  }, [quickPendingCommandId, quickProposedOps, handleDismiss]);
 
   // Auto-dismiss the done state after analysis finishes + configured duration.
   // If analysis never finishes (Claude fails), fallback after 15s.
@@ -215,6 +311,17 @@ export function TaskOverlay() {
       startDismissTimer();
     }
   }, [viewState, isAnalyzing, startDismissTimer]);
+
+  // Auto-dismiss quick-done after a short delay
+  useEffect(() => {
+    if (viewState !== 'quick-done') return;
+    const timer = setTimeout(() => {
+      setViewState('idle');
+      setQuickResult(null);
+      ipc.setOverlayMode('hidden');
+    }, 3000);
+    return () => clearTimeout(timer);
+  }, [viewState]);
 
   const handleAcceptSuggestion = useCallback(async (text: string) => {
     if (!currentTaskId) return;
@@ -280,19 +387,136 @@ export function TaskOverlay() {
   // ─── No task: empty state ──────────────────────────────────────────
   if (!currentTaskId || !task) {
     return (
-      <div className="flex flex-col items-center justify-center py-6 px-6 text-center gap-3">
-        <p className="text-[13px] font-medium text-slate-700 dark:text-[#ddd]">
-          No active task
-        </p>
-        <button
-          onClick={() => ipc.setOverlayMode('new-task')}
-          className="px-4 py-1.5 rounded-lg text-[12px] transition-opacity hover:opacity-80 cursor-pointer bg-black/5 text-slate-500 dark:bg-white/[0.06] dark:text-[#aaa] border-none"
-        >
-          Create one
-        </button>
-        <p className="text-[10px] text-slate-400 dark:text-[#555]">
-          or press <kbd className="px-1 py-0.5 rounded text-[10px] font-mono bg-black/[0.06] text-slate-500 dark:bg-white/[0.08] dark:text-[#888]">{'\u2325N'}</kbd>
-        </p>
+      <div className="flex flex-col">
+        {viewState === 'quick-recording' && (
+          <div className="py-2">
+            <p className="text-[13px] font-medium text-slate-700 dark:text-[#ddd] mb-3">
+              What did you just do?
+            </p>
+            <div className="flex items-center justify-center gap-2 py-2">
+              <span className="w-2 h-2 rounded-full animate-pulse bg-red-400" />
+              <span className="text-[11px] text-slate-400 dark:text-[#999]">Listening...</span>
+            </div>
+            <div className="flex justify-center gap-2 mt-1">
+              <button
+                onClick={handleCancelQuickRecording}
+                className="px-4 py-1.5 rounded-lg text-[12px] transition-opacity hover:opacity-80 cursor-pointer text-slate-400 dark:text-[#666]"
+                style={{ background: 'transparent', border: 'none' }}
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleStopQuickRecording}
+                className="px-4 py-1.5 rounded-lg text-[12px] font-medium transition-opacity hover:opacity-80 cursor-pointer text-red-400"
+                style={{ background: 'rgba(248, 113, 113, 0.08)', border: 'none' }}
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        )}
+
+        {viewState === 'quick-processing' && (
+          <div className="flex flex-col items-center gap-2 py-3">
+            <div className="w-4 h-4 rounded-full border-2 border-t-transparent animate-spin border-slate-400 dark:border-[#888]" />
+            <p className="text-[11px] text-slate-400 dark:text-[#888]">Processing...</p>
+          </div>
+        )}
+
+        {viewState === 'quick-confirming' && quickProposedOps.length > 0 && (
+          <div className="py-1">
+            <p className="text-[12px] font-medium text-slate-700 dark:text-[#ddd] mb-2">
+              Confirm actions
+            </p>
+            <div className="flex flex-col gap-1.5 mb-2.5">
+              {quickProposedOps.slice(0, 4).map((op, i) => (
+                <label key={i} className="flex items-start gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={op.approved}
+                    onChange={() => setQuickProposedOps(prev => prev.map((p, j) => j === i ? { ...p, approved: !p.approved } : p))}
+                    className="mt-0.5 w-3 h-3 flex-shrink-0 accent-amber-400"
+                  />
+                  <span className={`text-[11px] leading-snug ${op.approved ? 'text-slate-600 dark:text-[#aaa]' : 'text-slate-400 dark:text-[#555] line-through'}`}>
+                    {op.detail}
+                  </span>
+                </label>
+              ))}
+              {quickProposedOps.length > 4 && (
+                <span className="text-[10px] ml-5 text-slate-400 dark:text-[#555]">
+                  +{quickProposedOps.length - 4} more
+                </span>
+              )}
+            </div>
+            <div className="flex justify-center gap-2">
+              <button
+                onClick={handleDismiss}
+                className="px-4 py-1.5 rounded-lg text-[11px] transition-opacity hover:opacity-80 cursor-pointer text-slate-400 dark:text-[#666]"
+                style={{ background: 'transparent', border: 'none' }}
+              >
+                Dismiss
+              </button>
+              <button
+                onClick={handleQuickConfirm}
+                className="px-4 py-1.5 rounded-lg text-[11px] font-medium transition-opacity hover:opacity-80 cursor-pointer text-amber-400"
+                style={{ background: 'rgba(251, 191, 36, 0.08)', border: 'none' }}
+              >
+                Confirm
+              </button>
+            </div>
+          </div>
+        )}
+
+        {viewState === 'quick-done' && quickResult && (
+          <div className="py-1">
+            <p className="text-[12px] leading-relaxed text-emerald-500 dark:text-[#6ee7b7]">
+              {quickResult.summary}
+            </p>
+            {quickResult.operations.length > 0 && (
+              <div className="mt-2 flex flex-col gap-0.5">
+                {quickResult.operations.map((op, i) => (
+                  <p key={i} className="text-[11px] text-slate-400 dark:text-[#666]">
+                    {op.detail}
+                  </p>
+                ))}
+              </div>
+            )}
+            <div className="flex justify-center mt-3">
+              <button
+                onClick={handleDismiss}
+                className="px-4 py-1 rounded-lg text-[11px] transition-opacity hover:opacity-80 cursor-pointer text-slate-400 dark:text-[#666] bg-black/[0.04] dark:bg-white/[0.04]"
+                style={{ border: 'none' }}
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
+
+        {viewState === 'idle' && (
+          <div className="flex flex-col items-center justify-center py-4 px-4 text-center gap-3">
+            {error && (
+              <p className="text-[11px] text-red-400">{error}</p>
+            )}
+            <p className="text-[13px] font-medium text-slate-700 dark:text-[#ddd]">
+              Quick log
+            </p>
+            <button
+              onClick={handleStartQuickRecording}
+              className="px-4 py-1.5 rounded-lg text-[12px] transition-opacity hover:opacity-80 cursor-pointer text-slate-400 dark:text-[#666] bg-black/[0.04] dark:bg-white/[0.04]"
+              style={{ border: 'none' }}
+            >
+              Click to record
+            </button>
+            <button
+              onClick={() => ipc.setOverlayMode('new-task')}
+              className="text-[10px] text-slate-400 dark:text-[#555] hover:opacity-80 transition-opacity cursor-pointer"
+              style={{ background: 'none', border: 'none' }}
+            >
+              or create a new task
+            </button>
+          </div>
+        )}
       </div>
     );
   }

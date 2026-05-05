@@ -59,7 +59,7 @@ describe('State management', () => {
 
   it('uses tasksFetcher for fresh task data', () => {
     const mockTasks = [
-      { id: '1', group_id: null, title: 'Task 1', status: 'active' as const, created_at: '', ended_at: null },
+      { id: '1', group_id: null, title: 'Task 1', description: null, status: 'active' as const, created_at: '', ended_at: null },
     ];
     setTasksFetcher(() => mockTasks);
 

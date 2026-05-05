@@ -20,6 +20,9 @@ import {
   endSession,
   updateSession,
   getSessionsByTask,
+  getCompletedTasksInRange,
+  getLogEntriesInRange,
+  getSessionMinutesForTask,
 } from '../../electron/db';
 
 beforeEach(() => {
@@ -303,5 +306,128 @@ describe('Data integrity', () => {
 
     const steps = getSubsteps(task.id);
     expect(steps.map(s => s.text)).toEqual(['First', 'Second', 'Third']);
+  });
+});
+
+// ─── Task description ──────────────────────────────────────────────
+
+describe('Task description', () => {
+  it('creates a task with description', () => {
+    const task = createTask('Set up CI', undefined, 'Configured GitHub Actions with test and deploy steps.');
+    expect(task.description).toBe('Configured GitHub Actions with test and deploy steps.');
+  });
+
+  it('creates a task with null description by default', () => {
+    const task = createTask('Simple task');
+    expect(task.description).toBeNull();
+  });
+
+  it('updates task description', () => {
+    const task = createTask('Task');
+    const updated = updateTask(task.id, { description: 'Added details' });
+    expect(updated?.description).toBe('Added details');
+  });
+
+  it('clears task description by setting null', () => {
+    const task = createTask('Task', undefined, 'Some description');
+    const updated = updateTask(task.id, { description: null });
+    expect(updated?.description).toBeNull();
+  });
+});
+
+// ─── Report queries ─────────────────────────────────────────────────
+
+describe('Report queries', () => {
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const startOfDay = today.toISOString();
+  const endOfDay = new Date(today.getTime() + 86400000).toISOString();
+  const yesterday = new Date(today.getTime() - 86400000).toISOString();
+
+  it('getCompletedTasksInRange returns completed tasks within range', () => {
+    const task = createTask('Done task');
+    updateTask(task.id, { status: 'completed', ended_at: new Date().toISOString() });
+
+    const results = getCompletedTasksInRange(startOfDay, endOfDay);
+    expect(results).toHaveLength(1);
+    expect(results[0].title).toBe('Done task');
+  });
+
+  it('getCompletedTasksInRange excludes active tasks', () => {
+    createTask('Active task');
+
+    const results = getCompletedTasksInRange(startOfDay, endOfDay);
+    expect(results).toHaveLength(0);
+  });
+
+  it('getCompletedTasksInRange excludes tasks outside range', () => {
+    const task = createTask('Old task');
+    updateTask(task.id, { status: 'completed', ended_at: yesterday });
+
+    const results = getCompletedTasksInRange(startOfDay, endOfDay);
+    expect(results).toHaveLength(0);
+  });
+
+  it('getCompletedTasksInRange filters by group', () => {
+    const t1 = createTask('Task in group');
+    const t2 = createTask('Task in other group');
+    const endedAt = new Date().toISOString();
+    updateTask(t1.id, { status: 'completed', ended_at: endedAt });
+    updateTask(t2.id, { status: 'completed', ended_at: endedAt });
+
+    const groupId = t1.group_id!;
+    const results = getCompletedTasksInRange(startOfDay, endOfDay, groupId);
+    expect(results.length).toBeGreaterThanOrEqual(1);
+    results.forEach(t => expect(t.group_id).toBe(groupId));
+  });
+
+  it('getLogEntriesInRange returns entries within range', () => {
+    const task = createTask('Task');
+    const session = createSession(task.id);
+    createLogEntry(task.id, session.id, 'Work done');
+
+    const results = getLogEntriesInRange(startOfDay, endOfDay, [task.id]);
+    expect(results).toHaveLength(1);
+    expect(results[0].transcript).toBe('Work done');
+  });
+
+  it('getLogEntriesInRange filters by task IDs', () => {
+    const t1 = createTask('Task 1');
+    const t2 = createTask('Task 2');
+    const s1 = createSession(t1.id);
+    const s2 = createSession(t2.id);
+    createLogEntry(t1.id, s1.id, 'Log for t1');
+    createLogEntry(t2.id, s2.id, 'Log for t2');
+
+    const results = getLogEntriesInRange(startOfDay, endOfDay, [t1.id]);
+    expect(results).toHaveLength(1);
+    expect(results[0].transcript).toBe('Log for t1');
+  });
+
+  it('getLogEntriesInRange returns all when no taskIds', () => {
+    const t1 = createTask('Task 1');
+    const t2 = createTask('Task 2');
+    const s1 = createSession(t1.id);
+    const s2 = createSession(t2.id);
+    createLogEntry(t1.id, s1.id, 'Log 1');
+    createLogEntry(t2.id, s2.id, 'Log 2');
+
+    const results = getLogEntriesInRange(startOfDay, endOfDay);
+    expect(results).toHaveLength(2);
+  });
+
+  it('getSessionMinutesForTask returns 0 for instant sessions', () => {
+    const task = createTask('Quick task');
+    const session = createSession(task.id);
+    endSession(session.id);
+
+    const minutes = getSessionMinutesForTask(task.id);
+    expect(minutes).toBe(0);
+  });
+
+  it('getSessionMinutesForTask returns 0 for tasks with no sessions', () => {
+    const task = createTask('No sessions');
+    const minutes = getSessionMinutesForTask(task.id);
+    expect(minutes).toBe(0);
   });
 });

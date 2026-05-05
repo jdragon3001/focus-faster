@@ -16,6 +16,7 @@ import audio from './routes/audio.js';
 import voiceCommand from './routes/voice-command.js';
 import events from './routes/events.js';
 import settings from './routes/settings.js';
+import reports from './routes/reports.js';
 import type { AppEnv } from './types.js';
 
 export function createApp(corsOrigin: string): Hono<AppEnv> {
@@ -68,6 +69,7 @@ export function createApp(corsOrigin: string): Hono<AppEnv> {
   app.route('/voice', voiceCommand);
   app.route('/events', events);
   app.route('/settings', settings);
+  app.route('/reports', reports);
 
   // In production, serve the web frontend as static files
   if (process.env.NODE_ENV === 'production') {

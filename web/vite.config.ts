@@ -42,6 +42,7 @@ export default defineConfig({
         },
       },
       '/settings': 'http://localhost:3002',
+      '/reports': 'http://localhost:3002',
       '/health': 'http://localhost:3002',
     },
   },

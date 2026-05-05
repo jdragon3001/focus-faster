@@ -43,10 +43,13 @@ const mockAnalyzeTranscript = vi.fn();
 const mockGenerateSessionSummary = vi.fn();
 const mockParseNewTaskTranscript = vi.fn();
 
+const mockGeneratePeriodSummary = vi.fn();
+
 vi.mock('../../electron/claude', () => ({
   analyzeTranscript: (...args: unknown[]) => mockAnalyzeTranscript(...args),
   generateSessionSummary: (...args: unknown[]) => mockGenerateSessionSummary(...args),
   parseNewTaskTranscript: (...args: unknown[]) => mockParseNewTaskTranscript(...args),
+  generatePeriodSummary: (...args: unknown[]) => mockGeneratePeriodSummary(...args),
 }));
 
 // Mock fs to avoid real I/O in state.ts
@@ -91,6 +94,7 @@ beforeEach(() => {
   mockAnalyzeTranscript.mockReset();
   mockGenerateSessionSummary.mockReset();
   mockParseNewTaskTranscript.mockReset();
+  mockGeneratePeriodSummary.mockReset();
 });
 
 // ─── State handlers ──────────────────────────────────────────────
@@ -557,6 +561,106 @@ describe('IPC: submit-new-task-audio', () => {
 
   afterEach(() => {
     delete process.env.OPENAI_API_KEY;
+  });
+});
+
+// ─── Report handlers ────────────────────────────────────────────
+
+describe('IPC: Report handlers', () => {
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const startOfDay = today.toISOString();
+  const endOfDay = new Date(today.getTime() + 86400000).toISOString();
+
+  it('get-report-data returns empty report when no completed tasks', () => {
+    invoke('create-task', 'Active task');
+    const report = invoke('get-report-data', startOfDay, endOfDay) as { total_tasks: number; tasks: unknown[] };
+    expect(report.total_tasks).toBe(0);
+    expect(report.tasks).toHaveLength(0);
+  });
+
+  it('get-report-data returns completed tasks with correct structure', () => {
+    const task = invoke('create-task', 'Done task') as { id: string };
+    invoke('update-task', task.id, { status: 'completed', ended_at: new Date().toISOString() });
+
+    const report = invoke('get-report-data', startOfDay, endOfDay) as {
+      start_date: string;
+      end_date: string;
+      total_tasks: number;
+      total_session_minutes: number;
+      tasks: Array<{ task: { title: string }; group_name: string; session_minutes: number }>;
+    };
+
+    expect(report.total_tasks).toBe(1);
+    expect(report.start_date).toBe(startOfDay);
+    expect(report.end_date).toBe(endOfDay);
+    expect(report.tasks[0].task.title).toBe('Done task');
+    expect(report.tasks[0].group_name).toBeTruthy();
+    expect(typeof report.total_session_minutes).toBe('number');
+  });
+
+  it('get-report-data filters by group_id', () => {
+    const group = invoke('create-group', 'Special') as { id: string };
+    const t1 = invoke('create-task', 'In group', group.id) as { id: string };
+    const t2 = invoke('create-task', 'Default group') as { id: string };
+    const endedAt = new Date().toISOString();
+    invoke('update-task', t1.id, { status: 'completed', ended_at: endedAt });
+    invoke('update-task', t2.id, { status: 'completed', ended_at: endedAt });
+
+    const report = invoke('get-report-data', startOfDay, endOfDay, group.id) as { total_tasks: number };
+    expect(report.total_tasks).toBe(1);
+  });
+
+  it('generate-report-summary returns null when no completed tasks', async () => {
+    const result = await invoke('generate-report-summary', startOfDay, endOfDay) as string | null;
+    expect(result).toBeNull();
+    expect(mockGeneratePeriodSummary).not.toHaveBeenCalled();
+  });
+
+  it('generate-report-summary calls Claude and returns summary', async () => {
+    mockGeneratePeriodSummary.mockResolvedValue('Built the login flow and fixed auth bugs.');
+
+    const task = invoke('create-task', 'Build login') as { id: string };
+    invoke('update-task', task.id, { status: 'completed', ended_at: new Date().toISOString() });
+
+    const result = await invoke('generate-report-summary', startOfDay, endOfDay) as string;
+    expect(result).toBe('Built the login flow and fixed auth bugs.');
+    expect(mockGeneratePeriodSummary).toHaveBeenCalledTimes(1);
+  });
+});
+
+// ─── Session summary wiring ─────────────────────────────────────
+
+describe('IPC: Session summary on end-session', () => {
+  it('triggers generateSessionSummary when session has log entries', async () => {
+    mockGenerateSessionSummary.mockResolvedValue('Session completed successfully.');
+
+    const task = invoke('create-task', 'Test task') as { id: string };
+    const session = invoke('start-session', task.id) as { id: string };
+    invoke('save-log-entry', task.id, session.id, 'Did some work');
+
+    invoke('end-session', session.id);
+    expect(getState().activeSession).toBeNull();
+
+    await vi.waitFor(() => {
+      expect(mockGenerateSessionSummary).toHaveBeenCalled();
+    });
+    await new Promise(r => setTimeout(r, 10));
+
+    const args = mockGenerateSessionSummary.mock.calls[0][0];
+    expect(args.taskTitle).toBe('Test task');
+    expect(args.sessionLogs).toHaveLength(1);
+  });
+
+  it('does not trigger summary when session has no log entries', () => {
+    mockGenerateSessionSummary.mockResolvedValue(null);
+
+    const task = invoke('create-task', 'Empty session') as { id: string };
+    const session = invoke('start-session', task.id) as { id: string };
+
+    invoke('end-session', session.id);
+
+    expect(mockGenerateSessionSummary).not.toHaveBeenCalled();
   });
 });
 

@@ -52,6 +52,7 @@ export const SCHEMA_SQL = `
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
     title TEXT NOT NULL,
+    description TEXT,
     status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active', 'completed')),
     created_at TEXT NOT NULL,
     ended_at TEXT

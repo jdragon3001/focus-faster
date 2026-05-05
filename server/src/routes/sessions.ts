@@ -5,7 +5,9 @@ import { getDb } from '../db/connection.js';
 import { authMiddleware } from '../middleware/auth.js';
 import { emitEvent } from '../lib/events.js';
 import { parsePagination, paginatedResponse } from '../lib/pagination.js';
-import type { AppEnv, Session } from '../types.js';
+import { generateSessionSummary } from '../services/claude.js';
+import { logger } from '../lib/logger.js';
+import type { AppEnv, Session, LogEntry, SubStep } from '../types.js';
 
 const sessions = new Hono<AppEnv>();
 sessions.use('*', authMiddleware());
@@ -121,6 +123,30 @@ sessions.post('/sessions/:id/end', (c) => {
   const session = db.prepare('SELECT * FROM sessions WHERE id = ?').get(id) as Session;
 
   emitEvent(userId, 'session-ended', { taskId: existing.task_id, session });
+
+  const sessionLogs = db.prepare(
+    'SELECT * FROM log_entries WHERE session_id = ? ORDER BY created_at ASC',
+  ).all(id) as LogEntry[];
+
+  if (sessionLogs.length > 0) {
+    const substeps = db.prepare(
+      'SELECT * FROM substeps WHERE task_id = ? ORDER BY "order" ASC',
+    ).all(existing.task_id) as SubStep[];
+
+    generateSessionSummary({
+      taskTitle: existing.task_title,
+      substeps: substeps.map(s => ({ text: s.text, completed: Boolean(s.completed) })),
+      sessionLogs: sessionLogs.map(l => ({ text: l.cleaned_text || l.transcript })),
+    }).then(summary => {
+      if (summary) {
+        db.prepare('UPDATE sessions SET summary = ? WHERE id = ?').run(summary, id);
+        const updated = db.prepare('SELECT * FROM sessions WHERE id = ?').get(id) as Session;
+        emitEvent(userId, 'session-summary', { taskId: existing.task_id, session: updated });
+      }
+    }).catch(err => {
+      logger.error('Session summary generation failed', err, { sessionId: id, userId });
+    });
+  }
 
   return c.json({ success: true, data: session });
 });

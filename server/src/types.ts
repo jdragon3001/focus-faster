@@ -40,9 +40,26 @@ export interface Task {
   user_id: string;
   group_id: string;
   title: string;
+  description: string | null;
   status: 'active' | 'completed';
   created_at: string;
   ended_at: string | null;
+}
+
+export interface ReportTaskEntry {
+  task: Task;
+  group_name: string;
+  log_entries: Array<{ text: string; created_at: string }>;
+  session_minutes: number;
+}
+
+export interface ReportData {
+  start_date: string;
+  end_date: string;
+  group_filter: string | null;
+  tasks: ReportTaskEntry[];
+  total_tasks: number;
+  total_session_minutes: number;
 }
 
 export interface SubStep {

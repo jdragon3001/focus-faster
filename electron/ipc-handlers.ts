@@ -2,8 +2,9 @@ import { ipcMain, BrowserWindow } from 'electron';
 import { getState, updateState, broadcastState, setTasksFetcher, getSettings, updateSettings, resetSettings } from './state';
 import type { Settings } from '../src/shared/types';
 import * as db from './db';
-import { analyzeTranscript, generateSessionSummary, parseNewTaskTranscript, setAnthropicKey } from './claude';
-import { executeVoiceCommand } from './voice-command';
+import { analyzeTranscript, generateSessionSummary, generatePeriodSummary, parseNewTaskTranscript, setAnthropicKey } from './claude';
+import type { ReportData, ReportTaskEntry } from '../src/shared/types';
+import { executeVoiceCommand, executeOperations, getPendingOps } from './voice-command';
 import { loadApiKeys, saveApiKeys } from './keys';
 import type { ApiKeys } from './keys';
 import type { OverlayMode } from '../src/shared/types';
@@ -241,6 +242,27 @@ export function registerIpcHandlers(): void {
     const session = db.endSession(sessionId);
     updateState({ activeSession: null });
 
+    if (session) {
+      const taskId = session.task_id;
+      const task = db.getTask(taskId);
+      const substeps = db.getSubsteps(taskId);
+      const sessionLogs = db.getLogEntriesBySession(sessionId);
+
+      if (task && sessionLogs.length > 0) {
+        generateSessionSummary({
+          taskTitle: task.title,
+          substeps: substeps.map(s => ({ text: s.text, completed: s.completed })),
+          sessionLogs: sessionLogs.map(l => ({ text: l.cleaned_text || l.transcript, created_at: l.created_at })),
+        }).then(summary => {
+          if (summary) {
+            db.updateSession(sessionId, { summary });
+            broadcastDataChanged('sessions', taskId);
+          }
+        }).catch(err => {
+          console.error('[claude] Session summary failed:', err);
+        });
+      }
+    }
 
     return session;
   });
@@ -583,6 +605,8 @@ export function registerIpcHandlers(): void {
               transcript: result.transcript,
               summary: result.summary,
               operations: result.operations,
+              proposed: result.proposed,
+              pendingCommandId: result.pendingCommandId,
               hasError: hasAmbiguous,
             });
           }
@@ -607,6 +631,33 @@ export function registerIpcHandlers(): void {
         if (fs.existsSync(tempFilePath)) fs.unlinkSync(tempFilePath);
       } catch { /* ignore */ }
     }
+  });
+
+  // ─── Confirm Voice Command ─────────────────────────────────────────
+
+  ipcMain.handle('confirm-voice-command', (_event, commandId: string, approvedIndices: number[]) => {
+    const pendingOps = getPendingOps(commandId);
+    if (!pendingOps) {
+      return { error: 'Command expired or not found.' };
+    }
+
+    const approved = approvedIndices
+      .filter(i => i >= 0 && i < pendingOps.length)
+      .map(i => pendingOps[i]);
+
+    if (approved.length === 0) {
+      return { operations: [], summary: 'No operations confirmed.' };
+    }
+
+    const snapshot = { tasks: [], groups: db.getAllGroups().map(g => ({ id: g.id, name: g.name, is_default: g.is_default })) };
+    const st = getState();
+    const executedOps = executeOperations(approved, snapshot, st.activeGroupId);
+
+    updateState({ tasks: db.getAllTasks(st.activeGroupId), groups: db.getAllGroups() });
+    broadcastDataChanged('tasks', '');
+    broadcastDataChanged('groups', '');
+
+    return { operations: executedOps, summary: `Confirmed ${executedOps.length} action${executedOps.length !== 1 ? 's' : ''}.` };
   });
 
   // ─── Log Entries ──────────────────────────────────────────────────
@@ -694,5 +745,77 @@ export function registerIpcHandlers(): void {
       currentAnthropicKeyForVoice = keys.anthropicApiKey;
       setAnthropicKey(keys.anthropicApiKey);
     }
+  });
+
+  // ─── Reports ──────────────────────────────────────────────────────
+
+  ipcMain.handle('get-report-data', (_event, startDate: string, endDate: string, groupId?: string | null): ReportData => {
+    const completedTasks = db.getCompletedTasksInRange(startDate, endDate, groupId);
+    const taskIds = completedTasks.map(t => t.id);
+    const logEntries = db.getLogEntriesInRange(startDate, endDate, taskIds);
+    const allGroups = db.getAllGroups();
+
+    const taskEntries: ReportTaskEntry[] = completedTasks.map(task => {
+      const group = allGroups.find(g => g.id === task.group_id);
+      const taskLogs = logEntries
+        .filter(l => l.task_id === task.id)
+        .map(l => ({ text: l.cleaned_text || l.transcript, created_at: l.created_at }));
+      const sessionMinutes = db.getSessionMinutesForTask(task.id);
+
+      return {
+        task,
+        group_name: group?.name ?? 'General',
+        log_entries: taskLogs,
+        session_minutes: sessionMinutes,
+      };
+    });
+
+    const totalMinutes = taskEntries.reduce((sum, e) => sum + e.session_minutes, 0);
+
+    return {
+      start_date: startDate,
+      end_date: endDate,
+      group_filter: groupId ?? null,
+      tasks: taskEntries,
+      total_tasks: completedTasks.length,
+      total_session_minutes: totalMinutes,
+    };
+  });
+
+  ipcMain.handle('generate-report-summary', async (_event, startDate: string, endDate: string, groupId?: string | null): Promise<string | null> => {
+    const completedTasks = db.getCompletedTasksInRange(startDate, endDate, groupId);
+    if (completedTasks.length === 0) return null;
+
+    const taskIds = completedTasks.map(t => t.id);
+    const logEntries = db.getLogEntriesInRange(startDate, endDate, taskIds);
+    const allGroups = db.getAllGroups();
+
+    const groupMap = new Map<string, { groupName: string; tasks: Array<{ title: string; description: string | null; logTexts: string[] }> }>();
+
+    for (const task of completedTasks) {
+      const group = allGroups.find(g => g.id === task.group_id);
+      const groupName = group?.name ?? 'General';
+      const groupKey = task.group_id ?? 'default';
+
+      if (!groupMap.has(groupKey)) {
+        groupMap.set(groupKey, { groupName, tasks: [] });
+      }
+
+      const taskLogs = logEntries
+        .filter(l => l.task_id === task.id)
+        .map(l => l.cleaned_text || l.transcript);
+
+      groupMap.get(groupKey)!.tasks.push({
+        title: task.title,
+        description: task.description,
+        logTexts: taskLogs,
+      });
+    }
+
+    return generatePeriodSummary({
+      startDate,
+      endDate,
+      tasksByGroup: [...groupMap.values()],
+    });
   });
 }

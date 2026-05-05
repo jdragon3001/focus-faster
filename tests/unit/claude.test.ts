@@ -11,7 +11,7 @@ vi.mock('@anthropic-ai/sdk', () => ({
   },
 }));
 
-import { analyzeTranscript, parseNewTaskTranscript, generateSessionSummary } from '../../electron/claude';
+import { analyzeTranscript, parseNewTaskTranscript, generateSessionSummary, generatePeriodSummary } from '../../electron/claude';
 
 const baseAnalyze = {
   taskId: 'task-1',
@@ -308,6 +308,99 @@ describe('generateSessionSummary', () => {
       sessionLogs: [],
     });
 
+    expect(result).toBeNull();
+  });
+});
+
+describe('generatePeriodSummary', () => {
+  beforeEach(() => {
+    process.env.ANTHROPIC_API_KEY = 'test-key';
+    mockCreate.mockReset();
+  });
+
+  afterEach(() => {
+    delete process.env.ANTHROPIC_API_KEY;
+  });
+
+  it('returns null when API key is missing', async () => {
+    delete process.env.ANTHROPIC_API_KEY;
+    const result = await generatePeriodSummary({
+      startDate: '2026-01-01',
+      endDate: '2026-01-02',
+      tasksByGroup: [{ groupName: 'Work', tasks: [{ title: 'Test', description: null, logTexts: [] }] }],
+    });
+    expect(result).toBeNull();
+  });
+
+  it('returns null when no tasks', async () => {
+    const result = await generatePeriodSummary({
+      startDate: '2026-01-01',
+      endDate: '2026-01-02',
+      tasksByGroup: [],
+    });
+    expect(result).toBeNull();
+    expect(mockCreate).not.toHaveBeenCalled();
+  });
+
+  it('returns summary text', async () => {
+    mockCreate.mockResolvedValue({
+      content: [{
+        type: 'text',
+        text: 'Set up the CI pipeline and fixed three authentication bugs across the Time Tracer project.',
+      }],
+    });
+
+    const result = await generatePeriodSummary({
+      startDate: '2026-01-01',
+      endDate: '2026-01-02',
+      tasksByGroup: [{
+        groupName: 'Time Tracer',
+        tasks: [
+          { title: 'Set up CI', description: 'Configured GitHub Actions', logTexts: ['Created workflow file'] },
+          { title: 'Fix auth bugs', description: null, logTexts: ['Fixed token refresh', 'Fixed session expiry'] },
+        ],
+      }],
+    });
+
+    expect(result).toBe('Set up the CI pipeline and fixed three authentication bugs across the Time Tracer project.');
+  });
+
+  it('includes description and logs in the prompt', async () => {
+    mockCreate.mockResolvedValue({ content: [{ type: 'text', text: 'Summary' }] });
+
+    await generatePeriodSummary({
+      startDate: '2026-01-01',
+      endDate: '2026-01-02',
+      tasksByGroup: [{
+        groupName: 'Project A',
+        tasks: [{ title: 'Task 1', description: 'Detailed context here', logTexts: ['Log entry 1'] }],
+      }],
+    });
+
+    const callArgs = mockCreate.mock.calls[0][0];
+    const userContent = callArgs.messages[0].content;
+    expect(userContent).toContain('Detailed context here');
+    expect(userContent).toContain('Log entry 1');
+    expect(userContent).toContain('Project A');
+  });
+
+  it('returns null on API error', async () => {
+    mockCreate.mockRejectedValue(new Error('Rate limited'));
+    const result = await generatePeriodSummary({
+      startDate: '2026-01-01',
+      endDate: '2026-01-02',
+      tasksByGroup: [{ groupName: 'Work', tasks: [{ title: 'Test', description: null, logTexts: [] }] }],
+    });
+    expect(result).toBeNull();
+  });
+
+  it('returns null on empty response', async () => {
+    mockCreate.mockResolvedValue({ content: [{ type: 'text', text: '   ' }] });
+    const result = await generatePeriodSummary({
+      startDate: '2026-01-01',
+      endDate: '2026-01-02',
+      tasksByGroup: [{ groupName: 'Work', tasks: [{ title: 'Test', description: null, logTexts: [] }] }],
+    });
     expect(result).toBeNull();
   });
 });

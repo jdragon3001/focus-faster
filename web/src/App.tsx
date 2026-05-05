@@ -9,6 +9,7 @@ import { ToastContainer } from './components/Toast';
 import { Login } from './pages/Login';
 import { Register } from './pages/Register';
 import { Dashboard } from './pages/Dashboard';
+import { Reports } from './pages/Reports';
 import { Settings } from './pages/Settings';
 
 function applyTheme(theme: string) {
@@ -65,6 +66,7 @@ export function App() {
         <Route path="/login" element={isAuthenticated ? <Navigate to="/" replace /> : <Login />} />
         <Route path="/register" element={isAuthenticated ? <Navigate to="/" replace /> : <Register />} />
         <Route path="/settings" element={<AuthGuard><Settings /></AuthGuard>} />
+        <Route path="/reports" element={<AuthGuard><Reports /></AuthGuard>} />
         <Route path="/" element={<AuthGuard><Dashboard /></AuthGuard>} />
       </Routes>
       <ToastContainer />

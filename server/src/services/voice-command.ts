@@ -17,10 +17,11 @@ export interface VoiceCommandContext {
 }
 
 type VoiceOp =
-  | { op: 'create_task'; title: string; group_name?: string; substeps?: string[] }
-  | { op: 'log_update'; task_id: string; text: string }
-  | { op: 'complete_task'; task_id: string }
-  | { op: 'create_group'; name: string; tasks?: string[] }
+  | { op: 'create_task'; title: string; group_name?: string; substeps?: string[]; confidence: number }
+  | { op: 'log_update'; task_id: string; text: string; confidence: number }
+  | { op: 'complete_task'; task_id: string; confidence: number }
+  | { op: 'create_group'; name: string; tasks?: string[]; confidence: number }
+  | { op: 'quick_complete'; title: string; description: string | null; group_name: string; confidence: number }
   | { op: 'ambiguous'; message: string };
 
 interface CommandParseResult {
@@ -28,11 +29,38 @@ interface CommandParseResult {
   summary: string;
 }
 
+export interface ProposedOperation {
+  op: string;
+  detail: string;
+  confidence: number;
+}
+
 export interface CommandExecutionResult {
   commandId: string;
   transcript: string;
   summary: string;
   operations: Array<{ op: string; detail: string }>;
+  proposed: ProposedOperation[];
+  pendingCommandId: string | null;
+}
+
+const CONFIDENCE_THRESHOLD = 0.95;
+
+const pendingOpsCache = new Map<string, { ops: VoiceOp[]; userId: string; expiresAt: number }>();
+
+function cleanExpiredPending(): void {
+  const now = Date.now();
+  for (const [key, entry] of pendingOpsCache) {
+    if (entry.expiresAt < now) pendingOpsCache.delete(key);
+  }
+}
+
+export function getPendingOps(commandId: string, userId: string): VoiceOp[] | null {
+  cleanExpiredPending();
+  const entry = pendingOpsCache.get(commandId);
+  if (!entry || entry.userId !== userId) return null;
+  pendingOpsCache.delete(commandId);
+  return entry.ops;
 }
 
 // ─── Context Snapshot ───────────────────────────────────────────────
@@ -81,6 +109,7 @@ Each operation object MUST have an "op" field. Available op values:
 - "log_update": Fields: op, task_id (must be from task list), text (clean past-tense summary)
 - "complete_task": Fields: op, task_id (must be from task list)
 - "create_group": Fields: op, name, tasks (optional string array of task titles)
+- "quick_complete": Fields: op, title (2-8 word summary), description (1-3 sentence past-tense detail, or null if brief), group_name (MUST match an existing group)
 - "ambiguous": Fields: op, message (explain what was unclear)
 
 Rules:
@@ -91,9 +120,14 @@ Rules:
 5. Match group names case-insensitively to existing groups.
 6. If confidence in matching a task is below 60%, use ambiguous instead.
 7. For log_update, text should be a clean past-tense summary, not the raw transcript.
+8. Use "quick_complete" when the user reports ALREADY FINISHED work that doesn't match any existing active task. Indicators: "I just did/finished/completed X", "just wrapped up X", "done with X for Y". The group_name MUST match an existing group with high confidence — if no group matches, use ambiguous. Never speculatively create groups via quick_complete.
+9. If the user gives rich context beyond a short title, capture the extra detail in description. If they only said a short phrase, set description to null.
+10. Prefer log_update to an existing active task over quick_complete when the work clearly relates to an active task. quick_complete is for ad-hoc completed work with no matching active task.
+11. Format titles in Title Case (capitalize first letter of each word). Format descriptions as proper sentences (capitalize first letter, end with period). Do not just echo the raw transcript — clean it into polished text.
+12. For every operation (except "ambiguous"), include a "confidence" field (0.0 to 1.0) indicating how certain you are. 1.0 = completely certain. Use lower values when the transcript is unclear, you are guessing which task or group the user meant, or the action is ambiguous. Most clear commands should be 0.95-1.0. Reserve < 0.95 for genuinely uncertain interpretations.
 
 Return ONLY this JSON shape — no markdown, no code fences, no commentary:
-{"operations":[{"op":"create_group","name":"Example"}],"summary":"Created group Example"}`;
+{"operations":[{"op":"create_group","name":"Example","confidence":0.98}],"summary":"Created group Example"}`;
 
 
 function buildUserMessage(
@@ -152,6 +186,7 @@ function parseCommandResponse(jsonText: string): CommandParseResult {
       if (typeof raw !== 'object' || raw === null) continue;
       const r = raw as Record<string, unknown>;
       const op = (r.op ?? r.operation ?? r.type ?? r.intent) as string;
+      const conf = typeof r.confidence === 'number' ? Math.max(0, Math.min(1, r.confidence)) : 1.0;
 
       switch (op) {
         case 'create_task':
@@ -163,6 +198,7 @@ function parseCommandResponse(jsonText: string): CommandParseResult {
               substeps: Array.isArray(r.substeps)
                 ? (r.substeps as unknown[]).filter((s): s is string => typeof s === 'string').slice(0, 5)
                 : undefined,
+              confidence: conf,
             });
           }
           break;
@@ -172,12 +208,26 @@ function parseCommandResponse(jsonText: string): CommandParseResult {
               op: 'log_update',
               task_id: r.task_id,
               text: r.text.trim().slice(0, 500),
+              confidence: conf,
             });
           }
           break;
         case 'complete_task':
           if (typeof r.task_id === 'string') {
-            operations.push({ op: 'complete_task', task_id: r.task_id });
+            operations.push({ op: 'complete_task', task_id: r.task_id, confidence: conf });
+          }
+          break;
+        case 'quick_complete':
+          if (typeof r.title === 'string' && r.title.trim() && typeof r.group_name === 'string' && r.group_name.trim()) {
+            operations.push({
+              op: 'quick_complete',
+              title: r.title.trim().slice(0, 200),
+              description: typeof r.description === 'string' && r.description.trim()
+                ? r.description.trim().slice(0, 500)
+                : null,
+              group_name: r.group_name.trim(),
+              confidence: conf,
+            });
           }
           break;
         case 'create_group':
@@ -188,6 +238,7 @@ function parseCommandResponse(jsonText: string): CommandParseResult {
               tasks: Array.isArray(r.tasks)
                 ? (r.tasks as unknown[]).filter((s): s is string => typeof s === 'string').slice(0, 10)
                 : undefined,
+              confidence: conf,
             });
           }
           break;
@@ -267,10 +318,13 @@ export async function executeVoiceCommand(
   const parsed = parseCommandResponse(text);
   logger.info('Voice command parsed', { userId, operations: parsed.operations, summary: parsed.summary });
 
+  const autoOps = parsed.operations.filter(op => op.op === 'ambiguous' || ('confidence' in op && op.confidence >= CONFIDENCE_THRESHOLD));
+  const lowConfOps = parsed.operations.filter(op => op.op !== 'ambiguous' && 'confidence' in op && op.confidence < CONFIDENCE_THRESHOLD);
+
   const executedOps: Array<{ op: string; detail: string }> = [];
   const db = getDb();
 
-  for (const operation of parsed.operations) {
+  for (const operation of autoOps) {
     try {
       switch (operation.op) {
         case 'create_task': {
@@ -291,8 +345,8 @@ export async function executeVoiceCommand(
 
           const txn = db.transaction(() => {
             db.prepare(
-              'INSERT INTO tasks (id, user_id, group_id, title, status, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-            ).run(taskId, userId, groupId, operation.title, 'active', now);
+              'INSERT INTO tasks (id, user_id, group_id, title, description, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+            ).run(taskId, userId, groupId, operation.title, null, 'active', now);
 
             db.prepare(
               'INSERT INTO sessions (id, task_id, started_at, last_heartbeat_at) VALUES (?, ?, ?, ?)',
@@ -373,6 +427,42 @@ export async function executeVoiceCommand(
           break;
         }
 
+        case 'quick_complete': {
+          const groupId = resolveGroupId(operation.group_name, snapshot.groups);
+          if (!groupId) {
+            executedOps.push({ op: 'quick_complete', detail: `No matching group "${operation.group_name}" — skipped` });
+            break;
+          }
+
+          const taskId = randomUUID();
+          const sessionId = randomUUID();
+          const entryId = randomUUID();
+          const now = new Date().toISOString();
+          const logText = operation.description || operation.title;
+
+          const txn = db.transaction(() => {
+            db.prepare(
+              'INSERT INTO tasks (id, user_id, group_id, title, description, status, created_at, ended_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+            ).run(taskId, userId, groupId, operation.title, operation.description, 'completed', now, now);
+
+            db.prepare(
+              'INSERT INTO sessions (id, task_id, started_at, ended_at, last_heartbeat_at) VALUES (?, ?, ?, ?, ?)',
+            ).run(sessionId, taskId, now, now, now);
+
+            db.prepare(
+              'INSERT INTO log_entries (id, task_id, session_id, transcript, cleaned_text, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+            ).run(entryId, taskId, sessionId, logText, logText, now);
+          });
+          txn();
+
+          const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId) as Task;
+          emitEvent(userId, 'task-created', { task });
+
+          const groupName = snapshot.groups.find((g) => g.id === groupId)?.name ?? operation.group_name;
+          executedOps.push({ op: 'quick_complete', detail: `"${operation.title}" in ${groupName}` });
+          break;
+        }
+
         case 'create_group': {
           const groupId = randomUUID();
           const now = new Date().toISOString();
@@ -390,8 +480,8 @@ export async function executeVoiceCommand(
                 const taskId = randomUUID();
                 const sessionId = randomUUID();
                 db.prepare(
-                  'INSERT INTO tasks (id, user_id, group_id, title, status, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-                ).run(taskId, userId, groupId, operation.tasks[i], 'active', now);
+                  'INSERT INTO tasks (id, user_id, group_id, title, description, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+                ).run(taskId, userId, groupId, operation.tasks[i], null, 'active', now);
                 db.prepare(
                   'INSERT INTO sessions (id, task_id, started_at, last_heartbeat_at) VALUES (?, ?, ?, ?)',
                 ).run(sessionId, taskId, now, now);
@@ -431,11 +521,28 @@ export async function executeVoiceCommand(
     }
   }
 
+  const proposed: ProposedOperation[] = lowConfOps.map(op => ({
+    op: op.op,
+    detail: op.op === 'quick_complete' ? `"${op.title}" in ${op.group_name}` :
+            op.op === 'create_task' ? `Create "${op.title}"` :
+            op.op === 'create_group' ? `Create group "${op.name}"` :
+            op.op,
+    confidence: 'confidence' in op ? op.confidence : 1.0,
+  }));
+
+  let pendingCommandId: string | null = null;
+  if (lowConfOps.length > 0) {
+    pendingCommandId = commandId;
+    pendingOpsCache.set(commandId, { ops: lowConfOps, userId, expiresAt: Date.now() + 60_000 });
+  }
+
   return {
     commandId,
     transcript,
     summary: parsed.summary,
     operations: executedOps,
+    proposed,
+    pendingCommandId,
   };
 }
 

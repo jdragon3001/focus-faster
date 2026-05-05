@@ -5,12 +5,14 @@ import { TaskRail } from './TaskRail';
 import { TaskDetail } from './TaskDetail';
 import { EmptyState } from './EmptyState';
 import { Settings } from './Settings';
+import { Reports } from './Reports';
 import { ToastContainer } from './Toast';
 import { VoiceCommandButton } from './VoiceCommandButton';
 
 export function App() {
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
+  const [showReports, setShowReports] = useState(false);
   const tasks = useStore((s) => s.tasks);
 
   // Fetch tasks on mount and keep store in sync
@@ -39,11 +41,14 @@ export function App() {
       <div className="w-60 flex-shrink-0 flex flex-col bg-slate-50 dark:bg-slate-950 border-r border-slate-200 dark:border-white/5">
         <TaskRail
           selectedTaskId={selectedTaskId}
-          onSelectTask={(id) => { setSelectedTaskId(id); setShowSettings(false); ipc.setCurrentTask(id); }}
-          onShowSettings={() => setShowSettings(true)}
+          onSelectTask={(id) => { setSelectedTaskId(id); setShowSettings(false); setShowReports(false); ipc.setCurrentTask(id); }}
+          onShowSettings={() => { setShowSettings(true); setShowReports(false); }}
+          onShowReports={() => { setShowReports(true); setShowSettings(false); }}
         />
       </div>
-      {showSettings ? (
+      {showReports ? (
+        <Reports onClose={() => setShowReports(false)} />
+      ) : showSettings ? (
         <Settings onClose={() => setShowSettings(false)} />
       ) : hasTasks && selectedTaskId ? (
         <TaskDetail key={selectedTaskId} taskId={selectedTaskId} />

@@ -89,6 +89,12 @@ export function initDatabase(customDbPath?: string): void {
     );
   `);
 
+  // Migration: add description column to tasks if missing (existing DBs)
+  const taskColsAfterGroup = db.prepare("PRAGMA table_info(tasks)").all() as { name: string }[];
+  if (!taskColsAfterGroup.some((c) => c.name === 'description')) {
+    db.exec('ALTER TABLE tasks ADD COLUMN description TEXT');
+  }
+
   // Migration: add last_heartbeat_at column if missing (existing DBs)
   const sessionCols = db.prepare("PRAGMA table_info(sessions)").all() as { name: string }[];
   if (!sessionCols.some((c) => c.name === 'last_heartbeat_at')) {
@@ -154,7 +160,7 @@ function mapSubstep(row: Record<string, unknown>): SubStep {
 const stmts = {
   get insertTask() {
     return db.prepare(
-      'INSERT INTO tasks (id, group_id, title, status, created_at) VALUES (?, ?, ?, ?, ?)'
+      'INSERT INTO tasks (id, group_id, title, description, status, created_at) VALUES (?, ?, ?, ?, ?, ?)'
     );
   },
   get getTask() {
@@ -226,7 +232,7 @@ const stmts = {
 
 // ---------- Task CRUD ----------
 
-export function createTask(title: string, groupId?: string): Task {
+export function createTask(title: string, groupId?: string, description?: string | null): Task {
   const id = randomUUID();
   const now = new Date().toISOString();
 
@@ -237,7 +243,7 @@ export function createTask(title: string, groupId?: string): Task {
     gId = defaultGroup?.id;
   }
 
-  stmts.insertTask.run(id, gId, title, 'active', now);
+  stmts.insertTask.run(id, gId, title, description ?? null, 'active', now);
   return stmts.getTask.get(id) as Task;
 }
 
@@ -252,11 +258,13 @@ export function getAllTasks(groupId?: string | null): Task[] {
   return stmts.getAllTasks.all() as Task[];
 }
 
+const ALLOWED_TASK_COLUMNS = new Set(['title', 'description', 'status', 'ended_at', 'group_id']);
+
 export function updateTask(
   id: string,
-  fields: Partial<Pick<Task, 'title' | 'status' | 'ended_at' | 'group_id'>>
+  fields: Partial<Pick<Task, 'title' | 'description' | 'status' | 'ended_at' | 'group_id'>>
 ): Task | undefined {
-  const keys = Object.keys(fields) as (keyof typeof fields)[];
+  const keys = (Object.keys(fields) as (keyof typeof fields)[]).filter(k => ALLOWED_TASK_COLUMNS.has(k));
   if (keys.length === 0) return getTask(id);
 
   const setClauses = keys.map((k) => `${k} = ?`).join(', ');
@@ -479,4 +487,71 @@ export function deleteGroup(id: string): void {
   const defaultGroup = db.prepare('SELECT id FROM groups WHERE is_default = 1').get() as { id: string };
   db.prepare('UPDATE tasks SET group_id = ? WHERE group_id = ?').run(defaultGroup.id, id);
   db.prepare('DELETE FROM groups WHERE id = ?').run(id);
+}
+
+// ---------- Reports ----------
+
+export function getCompletedTasksInRange(
+  startDate: string,
+  endDate: string,
+  groupId?: string | null,
+): Task[] {
+  if (groupId) {
+    return db.prepare(`
+      SELECT * FROM tasks
+      WHERE status = 'completed'
+        AND ended_at >= ? AND ended_at < ?
+        AND group_id = ?
+      ORDER BY ended_at DESC
+    `).all(startDate, endDate, groupId) as Task[];
+  }
+  return db.prepare(`
+    SELECT * FROM tasks
+    WHERE status = 'completed'
+      AND ended_at >= ? AND ended_at < ?
+    ORDER BY ended_at DESC
+  `).all(startDate, endDate) as Task[];
+}
+
+export function getLogEntriesInRange(
+  startDate: string,
+  endDate: string,
+  taskIds?: string[],
+): LogEntry[] {
+  if (taskIds && taskIds.length > 0) {
+    const CHUNK_SIZE = 500;
+    const results: LogEntry[] = [];
+    for (let i = 0; i < taskIds.length; i += CHUNK_SIZE) {
+      const chunk = taskIds.slice(i, i + CHUNK_SIZE);
+      const placeholders = chunk.map(() => '?').join(',');
+      const rows = db.prepare(`
+        SELECT * FROM log_entries
+        WHERE created_at >= ? AND created_at < ?
+          AND task_id IN (${placeholders})
+        ORDER BY created_at ASC
+      `).all(startDate, endDate, ...chunk) as LogEntry[];
+      results.push(...rows);
+    }
+    return results.sort((a, b) => a.created_at.localeCompare(b.created_at));
+  }
+  return db.prepare(`
+    SELECT * FROM log_entries
+    WHERE created_at >= ? AND created_at < ?
+    ORDER BY created_at ASC
+  `).all(startDate, endDate) as LogEntry[];
+}
+
+export function getSessionMinutesForTask(taskId: string): number {
+  const rows = db.prepare(`
+    SELECT started_at, ended_at FROM sessions
+    WHERE task_id = ? AND ended_at IS NOT NULL
+  `).all(taskId) as { started_at: string; ended_at: string }[];
+
+  let totalMs = 0;
+  for (const row of rows) {
+    const start = new Date(row.started_at).getTime();
+    const end = new Date(row.ended_at).getTime();
+    if (end > start) totalMs += end - start;
+  }
+  return Math.round(totalMs / 60000);
 }

@@ -123,6 +123,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   submitVoiceCommand: (audioBuffer: ArrayBuffer): Promise<{ transcript?: string; result?: unknown; error?: string }> =>
     ipcRenderer.invoke('submit-voice-command', audioBuffer),
 
+  confirmVoiceCommand: (commandId: string, approvedIndices: number[]): Promise<unknown> =>
+    ipcRenderer.invoke('confirm-voice-command', commandId, approvedIndices),
+
   onVoiceCommandResult: (
     callback: (data: { commandId: string; transcript: string; summary: string; operations: Array<{ op: string; detail: string }>; hasError: boolean }) => void,
   ): (() => void) => {
@@ -162,6 +165,14 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   saveApiKeys: (keys: { openaiApiKey: string; anthropicApiKey: string }): Promise<void> =>
     ipcRenderer.invoke('save-api-keys', keys),
+
+  // ─── Reports ──────────────────────────────────────────────────────
+
+  getReportData: (startDate: string, endDate: string, groupId?: string | null): Promise<unknown> =>
+    ipcRenderer.invoke('get-report-data', startDate, endDate, groupId),
+
+  generateReportSummary: (startDate: string, endDate: string, groupId?: string | null): Promise<string | null> =>
+    ipcRenderer.invoke('generate-report-summary', startDate, endDate, groupId),
 
   // ─── Events (main → renderer) ────────────────────────────────────
 

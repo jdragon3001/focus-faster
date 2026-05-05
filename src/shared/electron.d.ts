@@ -1,4 +1,4 @@
-import type { AppState, Task, SubStep, LogEntry, Session, OverlayMode, Settings, Group } from './types';
+import type { AppState, Task, SubStep, LogEntry, Session, OverlayMode, Settings, Group, ReportData } from './types';
 
 export interface ElectronAPI {
   // State
@@ -60,6 +60,7 @@ export interface ElectronAPI {
   submitAudio(audioBuffer: ArrayBuffer): Promise<{ transcript: string; logEntry: LogEntry | null }>;
   submitNewTaskAudio(audioBuffer: ArrayBuffer): Promise<{ task?: Task; substeps?: string[]; transcript?: string; error?: string }>;
   submitVoiceCommand(audioBuffer: ArrayBuffer): Promise<{ transcript?: string; result?: unknown; error?: string }>;
+  confirmVoiceCommand(commandId: string, approvedIndices: number[]): Promise<{ operations?: Array<{ op: string; detail: string }>; summary?: string; error?: string }>;
 
   // Voice command events
   onVoiceCommandResult(
@@ -99,6 +100,10 @@ export interface ElectronAPI {
 
   getApiKeys(): Promise<{ openaiApiKey: string; anthropicApiKey: string }>;
   saveApiKeys(keys: { openaiApiKey: string; anthropicApiKey: string }): Promise<void>;
+
+  // Reports
+  getReportData(startDate: string, endDate: string, groupId?: string | null): Promise<ReportData>;
+  generateReportSummary(startDate: string, endDate: string, groupId?: string | null): Promise<string | null>;
 }
 
 declare global {

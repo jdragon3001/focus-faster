@@ -2,7 +2,14 @@ import { useState, useRef, useCallback, useEffect } from 'react';
 import { startRecording, stopRecording } from '../lib/audio';
 import { ipc } from '../lib/ipc';
 
-type Phase = 'idle' | 'recording' | 'transcribing' | 'analyzing' | 'done' | 'error';
+type Phase = 'idle' | 'recording' | 'transcribing' | 'analyzing' | 'done' | 'error' | 'confirming';
+
+interface ProposedOp {
+  op: string;
+  detail: string;
+  confidence: number;
+  approved: boolean;
+}
 
 function formatDuration(secs: number): string {
   const m = Math.floor(secs / 60);
@@ -16,17 +23,25 @@ export function VoiceCommandButton() {
   const [transcript, setTranscript] = useState<string | null>(null);
   const [summary, setSummary] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [proposedOps, setProposedOps] = useState<ProposedOp[]>([]);
+  const [pendingCommandId, setPendingCommandId] = useState<string | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
   const autoDismissRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
     const unsub = ipc.onVoiceCommandResult((data) => {
-      if (data.hasError) {
-        const ambiguous = data.operations.find((op) => op.op === 'ambiguous');
+      const d = data as typeof data & { proposed?: Array<{ op: string; detail: string; confidence: number }>; pendingCommandId?: string };
+      if (d.proposed && d.proposed.length > 0 && d.pendingCommandId) {
+        setProposedOps(d.proposed.map(p => ({ ...p, approved: true })));
+        setPendingCommandId(d.pendingCommandId);
+        setSummary(d.summary);
+        setPhase('confirming');
+      } else if (d.hasError) {
+        const ambiguous = d.operations.find((op) => op.op === 'ambiguous');
         setError(ambiguous?.detail ?? 'Could not understand the command');
         setPhase('error');
       } else {
-        setSummary(data.summary);
+        setSummary(d.summary);
         setPhase('done');
       }
     });
@@ -52,8 +67,38 @@ export function VoiceCommandButton() {
     setTranscript(null);
     setSummary(null);
     setError(null);
+    setProposedOps([]);
+    setPendingCommandId(null);
     if (timerRef.current) clearInterval(timerRef.current);
     if (autoDismissRef.current) clearTimeout(autoDismissRef.current);
+  }, []);
+
+  const handleConfirm = useCallback(async () => {
+    if (!pendingCommandId) return;
+    const approved = proposedOps
+      .map((op, i) => op.approved ? i : -1)
+      .filter(i => i >= 0);
+
+    if (approved.length === 0) {
+      handleCancel();
+      return;
+    }
+
+    setPhase('analyzing');
+    const res = await ipc.confirmVoiceCommand(pendingCommandId, approved);
+    if (res.error) {
+      setError(res.error);
+      setPhase('error');
+    } else {
+      setSummary(res.summary ?? 'Done.');
+      setPhase('done');
+    }
+    setProposedOps([]);
+    setPendingCommandId(null);
+  }, [pendingCommandId, proposedOps, handleCancel]);
+
+  const toggleProposedOp = useCallback((index: number) => {
+    setProposedOps(prev => prev.map((op, i) => i === index ? { ...op, approved: !op.approved } : op));
   }, []);
 
   const handleToggle = useCallback(async () => {
@@ -124,6 +169,47 @@ export function VoiceCommandButton() {
               <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
               </svg>
+            </button>
+          </div>
+        </div>
+      )}
+      {phase === 'confirming' && proposedOps.length > 0 && (
+        <div className="bg-slate-800 border border-accent-amber/20 rounded-lg px-3 py-2.5 text-xs max-w-[280px] shadow-xl">
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-slate-300 font-medium text-[11px]">Confirm actions</span>
+            <button onClick={handleCancel} className="p-0.5 text-slate-600 hover:text-slate-300 transition-colors">
+              <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+          </div>
+          <div className="flex flex-col gap-1.5 mb-2.5">
+            {proposedOps.map((op, i) => (
+              <label key={i} className="flex items-start gap-2 cursor-pointer group/op">
+                <input
+                  type="checkbox"
+                  checked={op.approved}
+                  onChange={() => toggleProposedOp(i)}
+                  className="mt-0.5 accent-accent-amber w-3 h-3 flex-shrink-0"
+                />
+                <span className={`text-[11px] leading-snug ${op.approved ? 'text-slate-300' : 'text-slate-600 line-through'}`}>
+                  {op.detail}
+                </span>
+              </label>
+            ))}
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              onClick={handleCancel}
+              className="px-2.5 py-1 rounded text-[10px] text-slate-500 hover:text-slate-300 transition-colors"
+            >
+              Dismiss
+            </button>
+            <button
+              onClick={handleConfirm}
+              className="px-2.5 py-1 rounded text-[10px] font-medium bg-accent-amber/15 text-accent-amber hover:bg-accent-amber/25 transition-colors"
+            >
+              Confirm
             </button>
           </div>
         </div>

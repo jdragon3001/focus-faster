@@ -131,10 +131,27 @@ export const useTasksStore = create<TasksState>((set, get) => ({
     }
   },
 
-  handleTaskCreated: (task) => set((s) => ({ tasks: [task, ...s.tasks] })),
-  handleTaskUpdated: (task) => set((s) => ({
-    tasks: s.tasks.map((t) => t.id === task.id ? task : t).filter((t) => t.status === s.statusFilter),
-  })),
+  handleTaskCreated: (task) => set((s) => {
+    const matchesGroup = !s.activeGroupId || task.group_id === s.activeGroupId;
+    const matchesStatus = task.status === s.statusFilter;
+    if (!matchesGroup || !matchesStatus) return s;
+    return { tasks: [task, ...s.tasks] };
+  }),
+  handleTaskUpdated: (task) => set((s) => {
+    const matchesGroup = !s.activeGroupId || task.group_id === s.activeGroupId;
+    const matchesStatus = task.status === s.statusFilter;
+    const existed = s.tasks.some((t) => t.id === task.id);
+    if (existed) {
+      if (!matchesGroup || !matchesStatus) {
+        return { tasks: s.tasks.filter((t) => t.id !== task.id) };
+      }
+      return { tasks: s.tasks.map((t) => t.id === task.id ? task : t) };
+    }
+    if (matchesGroup && matchesStatus) {
+      return { tasks: [task, ...s.tasks] };
+    }
+    return s;
+  }),
   handleTaskDeleted: (taskId) => set((s) => ({
     tasks: s.tasks.filter((t) => t.id !== taskId),
     currentTaskId: s.currentTaskId === taskId ? null : s.currentTaskId,

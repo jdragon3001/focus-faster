@@ -1,4 +1,4 @@
-import type { AppState, Task, SubStep, LogEntry, Session, OverlayMode, Settings, Group } from '../shared/types';
+import type { AppState, Task, SubStep, LogEntry, Session, OverlayMode, Settings, Group, ReportData } from '../shared/types';
 
 export const ipc = {
   // ─── State ────────────────────────────────────────────────────────
@@ -151,6 +151,10 @@ export const ipc = {
     return window.electronAPI.submitVoiceCommand(audioBuffer);
   },
 
+  confirmVoiceCommand(commandId: string, approvedIndices: number[]): Promise<{ operations?: Array<{ op: string; detail: string }>; summary?: string; error?: string }> {
+    return window.electronAPI.confirmVoiceCommand(commandId, approvedIndices);
+  },
+
   onVoiceCommandResult(
     callback: (data: { commandId: string; transcript: string; summary: string; operations: Array<{ op: string; detail: string }>; hasError: boolean }) => void,
   ): () => void {
@@ -220,6 +224,16 @@ export const ipc = {
 
   debugLog(message: string, data?: Record<string, unknown>): void {
     window.electronAPI.debugLog(message, data);
+  },
+
+  // ─── Reports ─────────────────────────────────────────────────────
+
+  getReportData(startDate: string, endDate: string, groupId?: string | null): Promise<ReportData> {
+    return window.electronAPI.getReportData(startDate, endDate, groupId);
+  },
+
+  generateReportSummary(startDate: string, endDate: string, groupId?: string | null): Promise<string | null> {
+    return window.electronAPI.generateReportSummary(startDate, endDate, groupId);
   },
 
 };

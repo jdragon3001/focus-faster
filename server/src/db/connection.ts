@@ -36,6 +36,11 @@ function applyColumnMigrations(db: Database.Database): void {
     // Backfill open sessions so the sweeper has something to work with.
     db.exec('UPDATE sessions SET last_heartbeat_at = started_at WHERE ended_at IS NULL AND last_heartbeat_at IS NULL');
   }
+  // tasks.description — added for rich context on quick-complete tasks.
+  if (!hasColumn(db, 'tasks', 'description')) {
+    db.exec('ALTER TABLE tasks ADD COLUMN description TEXT');
+  }
+
   // Always ensure the index exists — the SCHEMA_SQL CREATE TABLE includes
   // the column for fresh DBs, but the index is deferred here so existing DBs
   // that need the ALTER above don't fail on a missing-column reference.

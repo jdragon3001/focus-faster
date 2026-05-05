@@ -62,6 +62,15 @@ interface SummaryContext {
   sessionLogs: Array<{ text: string; created_at: string }>;
 }
 
+export interface PeriodSummaryContext {
+  startDate: string;
+  endDate: string;
+  tasksByGroup: Array<{
+    groupName: string;
+    tasks: Array<{ title: string; description: string | null; logTexts: string[] }>;
+  }>;
+}
+
 // ─── Transcript Analysis ────────────────────────────────────────────
 
 export async function analyzeTranscript(context: AnalyzeContext): Promise<TranscriptAnalysis | null> {
@@ -112,7 +121,8 @@ CRITICAL rules:
 - "new_todo_items" are things the user said they still HAVE TO DO. Only include if clearly stated ("I need to", "still have to", "then I'll", "after that"). Never invent or suggest unprompted.
 - If the transcript clearly describes work on a DIFFERENT task from the candidate list, set fits_current_task=false and put that candidate's id in suggested_task_id.
 - If the user only vaguely described work, default fits_current_task=true and keep confidence low.
-- Keep item titles short (under 8 words), imperative-ish, no numbering.
+- Keep item titles short (under 8 words), imperative-ish, no numbering. Capitalize the first letter of each item.
+- cleaned_text should be a proper sentence: capitalize first letter, end with period.
 - Return ONLY valid JSON. No markdown, no code fences, no commentary.`,
       messages: [{
         role: 'user',
@@ -210,8 +220,8 @@ export async function parseNewTaskTranscript(
       system: `You are parsing a voice transcript where someone describes a new task they're about to work on.
 
 Return JSON with:
-1. "title": A concise task title (2-6 words) capturing what they're doing.
-2. "substeps": Array of sub-steps the user EXPLICITLY mentioned. Brief, actionable, under 10 words each. Max 5. If they didn't break it down, return [].
+1. "title": A concise task title (2-6 words) in Title Case, capturing what they're doing.
+2. "substeps": Array of sub-steps the user EXPLICITLY mentioned. Brief, actionable, under 10 words each, capitalize first letter. Max 5. If they didn't break it down, return [].
 3. "possible_duplicate_of": If one of the user's existing active tasks clearly matches what they just described (same work, same project), return { "id": "<existing_task_id>", "confidence": <0-1> }. Only set this if you're reasonably sure (>0.6) it's the same task. Otherwise null.
 
 CRITICAL:
@@ -296,6 +306,44 @@ ${logsList || '(no entries)'}`,
     return text.trim() || null;
   } catch (error) {
     console.error('[claude] generateSessionSummary failed:', error);
+    return null;
+  }
+}
+
+// ─── Period Summary (Reports) ──────────────────────────────────────
+
+export async function generatePeriodSummary(context: PeriodSummaryContext): Promise<string | null> {
+  if (!currentAnthropicKey && !process.env.ANTHROPIC_API_KEY) return null;
+
+  const totalTasks = context.tasksByGroup.reduce((sum, g) => sum + g.tasks.length, 0);
+  if (totalTasks === 0) return null;
+
+  try {
+    const anthropic = getClient();
+
+    const groupSections = context.tasksByGroup.map((g) => {
+      const taskLines = g.tasks.map((t) => {
+        const desc = t.description ? ` — ${t.description}` : '';
+        const logs = t.logTexts.length > 0 ? `\n    Logs: ${t.logTexts.join('; ')}` : '';
+        return `  - ${t.title}${desc}${logs}`;
+      }).join('\n');
+      return `${g.groupName}:\n${taskLines}`;
+    }).join('\n\n');
+
+    const response = await anthropic.messages.create({
+      model: 'claude-sonnet-4-20250514',
+      max_tokens: 512,
+      system: `Summarize what was accomplished during this work period. Be concise and specific — focus on outcomes, not process. Group insights by project area when helpful. 2-4 sentences max. No headers, bullet points, or labels. Just clean prose.`,
+      messages: [{
+        role: 'user',
+        content: `Period: ${context.startDate} to ${context.endDate}\n\nCompleted work:\n${groupSections}`,
+      }],
+    });
+
+    const text = response.content[0].type === 'text' ? response.content[0].text : '';
+    return text.trim() || null;
+  } catch (error) {
+    console.error('[claude] generatePeriodSummary failed:', error);
     return null;
   }
 }

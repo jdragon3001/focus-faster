@@ -14,6 +14,7 @@ interface TaskRailProps {
   selectedTaskId: string | null;
   onSelectTask: (taskId: string | null) => void;
   onShowSettings: () => void;
+  onShowReports: () => void;
 }
 
 interface TaskGroup {
@@ -66,8 +67,7 @@ function groupTasksByDate(tasks: Task[]): TaskGroup[] {
   return sorted;
 }
 
-export function TaskRail({ selectedTaskId, onSelectTask, onShowSettings }: TaskRailProps) {
-  const [tasks, setTasks] = useState<Task[]>([]);
+export function TaskRail({ selectedTaskId, onSelectTask, onShowSettings, onShowReports }: TaskRailProps) {
   const [contextMenu, setContextMenu] = useState<ContextMenu | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<Task[] | null>(null);
@@ -78,21 +78,9 @@ export function TaskRail({ selectedTaskId, onSelectTask, onShowSettings }: TaskR
   const menuRef = useRef<HTMLDivElement>(null);
   const groupDropdownRef = useRef<HTMLDivElement>(null);
   const currentTaskId = useStore((s) => s.currentTaskId);
+  const tasks = useStore((s) => s.tasks);
   const storeGroups = useStore((s) => s.groups);
   const activeGroupId = useStore((s) => s.activeGroupId);
-
-  const fetchTasks = useCallback(async () => {
-    const data = await ipc.getTasks();
-    setTasks(data);
-  }, []);
-
-  useEffect(() => {
-    fetchTasks();
-    const unsub = ipc.onStateUpdate(() => {
-      fetchTasks();
-    });
-    return unsub;
-  }, [fetchTasks]);
 
   // Close group dropdown on click outside
   useEffect(() => {
@@ -449,11 +437,22 @@ export function TaskRail({ selectedTaskId, onSelectTask, onShowSettings }: TaskR
         )}
       </div>
 
-      {/* Settings gear */}
+      {/* Footer: Reports + Settings */}
       <div
-        className="px-4 py-3 border-t border-slate-200 dark:border-white/5 flex-shrink-0"
+        className="px-4 py-3 border-t border-slate-200 dark:border-white/5 flex-shrink-0 flex items-center gap-3"
         style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
       >
+        <button
+          onClick={onShowReports}
+          className="text-slate-400 hover:text-slate-600 dark:text-slate-600 dark:hover:text-slate-400 transition-colors"
+          title="Reports"
+        >
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <rect x="2" y="9" width="3" height="5" rx="0.5" fill="currentColor"/>
+            <rect x="6.5" y="5" width="3" height="9" rx="0.5" fill="currentColor"/>
+            <rect x="11" y="2" width="3" height="12" rx="0.5" fill="currentColor"/>
+          </svg>
+        </button>
         <button
           onClick={onShowSettings}
           className="text-slate-400 hover:text-slate-600 dark:text-slate-600 dark:hover:text-slate-400 transition-colors"
