@@ -53,6 +53,9 @@ const DEFAULT_STATE: AppState = {
   overlayPosition: { x: 24, y: 24 },
   isRecording: false,
   isTranscribing: false,
+  syncMode: 'local',
+  syncStatus: 'idle',
+  authUser: null,
 };
 
 let state: AppState = { ...DEFAULT_STATE };

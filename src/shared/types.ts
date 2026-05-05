@@ -63,6 +63,14 @@ export interface Session {
 
 export type OverlayMode = 'hidden' | 'task' | 'new-task';
 
+export type SyncMode = 'local' | 'synced';
+export type SyncStatus = 'idle' | 'syncing' | 'offline' | 'error';
+
+export interface AuthUser {
+  id: string;
+  email: string;
+}
+
 export interface Settings {
   taskCompletionBehavior: 'completed' | 'delete';
   shortcuts: {
@@ -87,4 +95,7 @@ export interface AppState {
   overlayPosition: { x: number; y: number };
   isRecording: boolean;
   isTranscribing: boolean;
+  syncMode: SyncMode;
+  syncStatus: SyncStatus;
+  authUser: AuthUser | null;
 }

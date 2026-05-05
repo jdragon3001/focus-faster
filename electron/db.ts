@@ -102,6 +102,41 @@ export function initDatabase(customDbPath?: string): void {
     db.exec('UPDATE sessions SET last_heartbeat_at = started_at WHERE ended_at IS NULL AND last_heartbeat_at IS NULL');
   }
 
+  // Migration: add updated_at to all data tables for sync tracking
+  const dataTables = ['groups', 'tasks', 'substeps', 'sessions', 'log_entries'];
+  const timestampSource: Record<string, string> = {
+    groups: 'created_at', tasks: 'created_at', substeps: 'created_at',
+    sessions: 'started_at', log_entries: 'created_at',
+  };
+  for (const table of dataTables) {
+    const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+    if (!cols.some((c) => c.name === 'updated_at')) {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN updated_at TEXT`);
+      db.exec(`UPDATE ${table} SET updated_at = ${timestampSource[table]} WHERE updated_at IS NULL`);
+    }
+  }
+
+  // Sync metadata table — tracks per-table last-pulled timestamp
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS _sync_meta (
+      table_name TEXT PRIMARY KEY,
+      last_pulled_at TEXT
+    );
+  `);
+
+  // Sync queue — offline changes waiting to be pushed
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS _sync_queue (
+      id TEXT PRIMARY KEY,
+      table_name TEXT NOT NULL,
+      row_id TEXT NOT NULL,
+      operation TEXT NOT NULL CHECK(operation IN ('upsert', 'delete')),
+      payload TEXT,
+      created_at TEXT NOT NULL,
+      retries INTEGER NOT NULL DEFAULT 0
+    );
+  `);
+
   // On startup, immediately sweep any orphaned sessions from a prior crash.
   sweepIdleSessions();
 }
@@ -236,7 +271,6 @@ export function createTask(title: string, groupId?: string, description?: string
   const id = randomUUID();
   const now = new Date().toISOString();
 
-  // Default to the default group if not specified
   let gId = groupId;
   if (!gId) {
     const defaultGroup = db.prepare('SELECT id FROM groups WHERE is_default = 1').get() as { id: string } | undefined;
@@ -244,6 +278,7 @@ export function createTask(title: string, groupId?: string, description?: string
   }
 
   stmts.insertTask.run(id, gId, title, description ?? null, 'active', now);
+  db.prepare('UPDATE tasks SET updated_at = ? WHERE id = ?').run(now, id);
   return stmts.getTask.get(id) as Task;
 }
 
@@ -270,6 +305,7 @@ export function updateTask(
   const setClauses = keys.map((k) => `${k} = ?`).join(', ');
   const values = keys.map((k) => fields[k]);
   db.prepare(`UPDATE tasks SET ${setClauses} WHERE id = ?`).run(...values, id);
+  db.prepare('UPDATE tasks SET updated_at = ? WHERE id = ?').run(new Date().toISOString(), id);
   return stmts.getTask.get(id) as Task | undefined;
 }
 
@@ -313,6 +349,7 @@ export function createSubstep(
   }
 
   stmts.insertSubstep.run(id, taskId, text, 0, null, order, now);
+  db.prepare('UPDATE substeps SET updated_at = ? WHERE id = ?').run(now, id);
   return mapSubstep(stmts.getSubstep.get(id) as Record<string, unknown>);
 }
 
@@ -348,13 +385,14 @@ export function updateSubstep(
     ...values,
     id
   );
+  db.prepare('UPDATE substeps SET updated_at = ? WHERE id = ?').run(new Date().toISOString(), id);
 
   const row = stmts.getSubstep.get(id) as Record<string, unknown> | undefined;
   return row ? mapSubstep(row) : undefined;
 }
 
 export function reorderSubstep(id: string, newOrder: number): SubStep | undefined {
-  db.prepare('UPDATE substeps SET "order" = ? WHERE id = ?').run(newOrder, id);
+  db.prepare('UPDATE substeps SET "order" = ?, updated_at = ? WHERE id = ?').run(newOrder, new Date().toISOString(), id);
   const row = stmts.getSubstep.get(id) as Record<string, unknown> | undefined;
   return row ? mapSubstep(row) : undefined;
 }
@@ -373,6 +411,7 @@ export function createLogEntry(
   const id = randomUUID();
   const now = new Date().toISOString();
   stmts.insertLogEntry.run(id, taskId, sessionId, transcript, null, now);
+  db.prepare('UPDATE log_entries SET updated_at = ? WHERE id = ?').run(now, id);
   return db.prepare('SELECT * FROM log_entries WHERE id = ?').get(id) as LogEntry;
 }
 
@@ -393,6 +432,7 @@ export function updateLogEntry(
     ...values,
     id
   );
+  db.prepare('UPDATE log_entries SET updated_at = ? WHERE id = ?').run(new Date().toISOString(), id);
   return db.prepare('SELECT * FROM log_entries WHERE id = ?').get(id) as
     | LogEntry
     | undefined;
@@ -412,12 +452,13 @@ export function createSession(taskId: string): Session {
   const id = randomUUID();
   const now = new Date().toISOString();
   stmts.insertSession.run(id, taskId, now, now);
+  db.prepare('UPDATE sessions SET updated_at = ? WHERE id = ?').run(now, id);
   return stmts.getSession.get(id) as Session;
 }
 
 export function endSession(id: string): Session | undefined {
   const now = new Date().toISOString();
-  db.prepare('UPDATE sessions SET ended_at = ? WHERE id = ?').run(now, id);
+  db.prepare('UPDATE sessions SET ended_at = ?, updated_at = ? WHERE id = ?').run(now, now, id);
   return stmts.getSession.get(id) as Session | undefined;
 }
 
@@ -436,6 +477,7 @@ export function updateSession(
     ...values,
     id
   );
+  db.prepare('UPDATE sessions SET updated_at = ? WHERE id = ?').run(new Date().toISOString(), id);
   return stmts.getSession.get(id) as Session | undefined;
 }
 
@@ -462,7 +504,7 @@ export function createGroup(name: string, color?: string): Group {
   const now = new Date().toISOString();
   const maxOrder = db.prepare('SELECT MAX("order") as max_order FROM groups').get() as { max_order: number | null };
   const order = (maxOrder.max_order ?? 0) + 1;
-  db.prepare('INSERT INTO groups (id, name, color, "order", is_default, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(id, name, color ?? null, order, 0, now);
+  db.prepare('INSERT INTO groups (id, name, color, "order", is_default, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(id, name, color ?? null, order, 0, now, now);
   return mapGroup(db.prepare('SELECT * FROM groups WHERE id = ?').get(id) as Record<string, unknown>);
 }
 
@@ -475,6 +517,7 @@ export function updateGroup(id: string, fields: Partial<Pick<Group, 'name' | 'co
   const setClauses = keys.map((k) => k === 'order' ? '"order" = ?' : `${k} = ?`).join(', ');
   const values = keys.map((k) => fields[k] as string | number | null);
   db.prepare(`UPDATE groups SET ${setClauses} WHERE id = ?`).run(...values, id);
+  db.prepare('UPDATE groups SET updated_at = ? WHERE id = ?').run(new Date().toISOString(), id);
   const row = db.prepare('SELECT * FROM groups WHERE id = ?').get(id) as Record<string, unknown> | undefined;
   return row ? mapGroup(row) : undefined;
 }
@@ -554,4 +597,83 @@ export function getSessionMinutesForTask(taskId: string): number {
     if (end > start) totalMs += end - start;
   }
   return Math.round(totalMs / 60000);
+}
+
+// ---------- Sync Helpers ----------
+
+type SyncTableName = 'groups' | 'tasks' | 'substeps' | 'sessions' | 'log_entries';
+
+export function getRowsSince(table: SyncTableName, since: string): Record<string, unknown>[] {
+  return db.prepare(`SELECT * FROM ${table} WHERE updated_at > ? ORDER BY updated_at ASC`).all(since) as Record<string, unknown>[];
+}
+
+export function getAllRows(table: SyncTableName): Record<string, unknown>[] {
+  return db.prepare(`SELECT * FROM ${table}`).all() as Record<string, unknown>[];
+}
+
+export function upsertFromRemote(table: SyncTableName, row: Record<string, unknown>): void {
+  const id = row.id as string;
+  const remoteUpdatedAt = row.updated_at as string | null;
+
+  const existing = db.prepare(`SELECT updated_at FROM ${table} WHERE id = ?`).get(id) as { updated_at: string | null } | undefined;
+  if (existing && remoteUpdatedAt && existing.updated_at && existing.updated_at >= remoteUpdatedAt) {
+    return;
+  }
+
+  const keys = Object.keys(row);
+  const placeholders = keys.map(() => '?').join(', ');
+  const updates = keys.filter((k) => k !== 'id').map((k) => `${k === 'order' ? '"order"' : k} = excluded.${k === 'order' ? '"order"' : k}`).join(', ');
+  const columns = keys.map((k) => k === 'order' ? '"order"' : k).join(', ');
+
+  db.prepare(`INSERT INTO ${table} (${columns}) VALUES (${placeholders}) ON CONFLICT(id) DO UPDATE SET ${updates}`)
+    .run(...keys.map((k) => row[k]));
+}
+
+export function deleteRowById(table: SyncTableName, id: string): void {
+  db.prepare(`DELETE FROM ${table} WHERE id = ?`).run(id);
+}
+
+export function getSyncMeta(tableName: string): string | null {
+  const row = db.prepare('SELECT last_pulled_at FROM _sync_meta WHERE table_name = ?').get(tableName) as { last_pulled_at: string | null } | undefined;
+  return row?.last_pulled_at ?? null;
+}
+
+export function setSyncMeta(tableName: string, lastPulledAt: string): void {
+  db.prepare('INSERT OR REPLACE INTO _sync_meta (table_name, last_pulled_at) VALUES (?, ?)').run(tableName, lastPulledAt);
+}
+
+export function wipeSqliteData(): void {
+  const txn = db.transaction(() => {
+    db.exec('DELETE FROM log_entries');
+    db.exec('DELETE FROM sessions');
+    db.exec('DELETE FROM substeps');
+    db.exec('DELETE FROM tasks');
+    db.exec('DELETE FROM groups');
+    db.exec('DELETE FROM _sync_meta');
+    db.exec('DELETE FROM _sync_queue');
+  });
+  txn();
+}
+
+// Sync queue operations
+export function enqueueSyncEntry(entry: { id: string; table_name: string; row_id: string; operation: string; payload: string | null }): void {
+  db.prepare('INSERT OR REPLACE INTO _sync_queue (id, table_name, row_id, operation, payload, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(
+    entry.id, entry.table_name, entry.row_id, entry.operation, entry.payload, new Date().toISOString()
+  );
+}
+
+export function dequeueSyncEntry(id: string): void {
+  db.prepare('DELETE FROM _sync_queue WHERE id = ?').run(id);
+}
+
+export function getPendingSyncEntries(): Array<{ id: string; table_name: string; row_id: string; operation: string; payload: string | null; created_at: string; retries: number }> {
+  return db.prepare('SELECT * FROM _sync_queue ORDER BY created_at ASC').all() as Array<{ id: string; table_name: string; row_id: string; operation: string; payload: string | null; created_at: string; retries: number }>;
+}
+
+export function incrementSyncRetry(id: string): void {
+  db.prepare('UPDATE _sync_queue SET retries = retries + 1 WHERE id = ?').run(id);
+}
+
+export function clearSyncQueue(): void {
+  db.exec('DELETE FROM _sync_queue');
 }

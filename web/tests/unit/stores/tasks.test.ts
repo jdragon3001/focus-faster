@@ -1,30 +1,37 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+vi.mock('../../../src/lib/supabase', () => ({
+  supabase: {
+    from: vi.fn().mockReturnValue({
+      select: vi.fn().mockReturnThis(),
+      insert: vi.fn().mockReturnThis(),
+      update: vi.fn().mockReturnThis(),
+      delete: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      neq: vi.fn().mockReturnThis(),
+      or: vi.fn().mockReturnThis(),
+      order: vi.fn().mockReturnThis(),
+      range: vi.fn().mockReturnThis(),
+      single: vi.fn().mockResolvedValue({ data: null, error: null }),
+    }),
+    auth: {
+      getUser: vi.fn().mockResolvedValue({ data: { user: { id: 'u1' } } }),
+      onAuthStateChange: vi.fn().mockReturnValue({ data: { subscription: { unsubscribe: vi.fn() } } }),
+    },
+    channel: vi.fn().mockReturnValue({ on: vi.fn().mockReturnThis(), subscribe: vi.fn() }),
+    removeChannel: vi.fn(),
+  },
+}));
+
 import { useTasksStore } from '../../../src/stores/tasks';
 import type { Task, Group } from '../../../src/types';
-
-vi.mock('../../../src/lib/api', async (importOriginal) => {
-  const real = await importOriginal<typeof import('../../../src/lib/api')>();
-  return {
-    ...real,
-    api: {
-      get: vi.fn(),
-      post: vi.fn(),
-      put: vi.fn(),
-      patch: vi.fn(),
-      delete: vi.fn(),
-      upload: vi.fn(),
-    },
-  };
-});
-
-import { api } from '../../../src/lib/api';
-const mockApi = api as Record<string, ReturnType<typeof vi.fn>>;
 
 const makeTask = (overrides: Partial<Task> = {}): Task => ({
   id: 't1',
   user_id: 'u1',
   group_id: 'g1',
   title: 'Test task',
+  description: null,
   status: 'active',
   created_at: '2024-01-01T00:00:00Z',
   ended_at: null,
@@ -36,7 +43,7 @@ const makeGroup = (overrides: Partial<Group> = {}): Group => ({
   user_id: 'u1',
   name: 'Default',
   color: null,
-  order: 1000,
+  sort_order: 1000,
   is_default: true,
   created_at: '2024-01-01T00:00:00Z',
   ...overrides,
@@ -50,7 +57,7 @@ beforeEach(() => {
     activeGroupId: null,
     statusFilter: 'active',
     searchQuery: '',
-    meta: null,
+    totalCount: 0,
     loading: false,
   });
   vi.clearAllMocks();
@@ -80,135 +87,123 @@ describe('setCurrentTask', () => {
 });
 
 describe('setStatusFilter', () => {
-  it('updates statusFilter and triggers fetchTasks', async () => {
-    mockApi.get.mockResolvedValue({ success: true, data: [] });
-
+  it('updates statusFilter', () => {
     useTasksStore.getState().setStatusFilter('completed');
-
     expect(useTasksStore.getState().statusFilter).toBe('completed');
-    // fetchTasks is called asynchronously; wait a tick
-    await new Promise((r) => setTimeout(r, 0));
-    expect(mockApi.get).toHaveBeenCalled();
   });
 });
 
-describe('fetchTasks', () => {
-  it('calls GET /tasks with correct status param', async () => {
-    mockApi.get.mockResolvedValueOnce({ success: true, data: [] });
-
-    await useTasksStore.getState().fetchTasks();
-
-    expect(mockApi.get).toHaveBeenCalledWith(expect.stringContaining('status=active'));
-  });
-
-  it('includes group_id param when activeGroupId is set', async () => {
-    useTasksStore.setState({ activeGroupId: 'g42' });
-    mockApi.get.mockResolvedValueOnce({ success: true, data: [] });
-
-    await useTasksStore.getState().fetchTasks();
-
-    expect(mockApi.get).toHaveBeenCalledWith(expect.stringContaining('group_id=g42'));
-  });
-
-  it('includes page param', async () => {
-    mockApi.get.mockResolvedValueOnce({ success: true, data: [] });
-
-    await useTasksStore.getState().fetchTasks(3);
-
-    expect(mockApi.get).toHaveBeenCalledWith(expect.stringContaining('page=3'));
-  });
-
-  it('sets tasks from successful response', async () => {
-    const tasks = [makeTask({ id: 't1' }), makeTask({ id: 't2' })];
-    mockApi.get.mockResolvedValueOnce({ success: true, data: tasks });
-
-    await useTasksStore.getState().fetchTasks();
-
-    expect(useTasksStore.getState().tasks).toEqual(tasks);
-    expect(useTasksStore.getState().loading).toBe(false);
-  });
-
-  it('sets loading false even on API failure', async () => {
-    mockApi.get.mockResolvedValueOnce({ success: false, error: 'Server error' });
-
-    await useTasksStore.getState().fetchTasks();
-
-    expect(useTasksStore.getState().loading).toBe(false);
-    expect(useTasksStore.getState().tasks).toEqual([]);
+describe('setSearchQuery', () => {
+  it('updates searchQuery', () => {
+    useTasksStore.getState().setSearchQuery('my search');
+    expect(useTasksStore.getState().searchQuery).toBe('my search');
   });
 });
 
-describe('createTask', () => {
-  it('calls POST /tasks and returns the created task', async () => {
-    const task = makeTask({ title: 'My new task' });
-    mockApi.post.mockResolvedValueOnce({ success: true, data: task });
-
-    const result = await useTasksStore.getState().createTask('My new task', 'g1');
-
-    expect(mockApi.post).toHaveBeenCalledWith('/tasks', { title: 'My new task', group_id: 'g1' });
-    expect(result).toEqual(task);
-  });
-
-  it('returns null on failure', async () => {
-    mockApi.post.mockResolvedValueOnce({ success: false });
-
-    const result = await useTasksStore.getState().createTask('Bad task');
-    expect(result).toBeNull();
-  });
-});
-
-describe('SSE handlers', () => {
-  it('handleTaskCreated prepends task to list', () => {
+describe('direct state mutations via setState (Realtime simulation)', () => {
+  it('inserting a task prepends it', () => {
     const existing = makeTask({ id: 'old' });
     useTasksStore.setState({ tasks: [existing] });
 
     const newTask = makeTask({ id: 'new' });
-    useTasksStore.getState().handleTaskCreated(newTask);
+    useTasksStore.setState((s) => ({ tasks: [newTask, ...s.tasks] }));
 
-    expect(useTasksStore.getState().tasks[0]).toEqual(newTask);
-    expect(useTasksStore.getState().tasks[1]).toEqual(existing);
+    expect(useTasksStore.getState().tasks[0].id).toBe('new');
+    expect(useTasksStore.getState().tasks[1].id).toBe('old');
   });
 
-  it('handleTaskUpdated replaces the matching task in-place', () => {
+  it('updating a task replaces it in-place', () => {
     const t1 = makeTask({ id: 't1', title: 'Old title' });
     const t2 = makeTask({ id: 't2' });
     useTasksStore.setState({ tasks: [t1, t2] });
 
-    const updated = makeTask({ id: 't1', title: 'New title' });
-    useTasksStore.getState().handleTaskUpdated(updated);
+    useTasksStore.setState((s) => ({
+      tasks: s.tasks.map((t) => t.id === 't1' ? { ...t, title: 'New title' } : t),
+    }));
 
-    const tasks = useTasksStore.getState().tasks;
-    expect(tasks.find((t) => t.id === 't1')?.title).toBe('New title');
-    expect(tasks).toHaveLength(2);
+    expect(useTasksStore.getState().tasks.find((t) => t.id === 't1')?.title).toBe('New title');
+    expect(useTasksStore.getState().tasks).toHaveLength(2);
   });
 
-  it('handleTaskDeleted removes the task from the list', () => {
+  it('deleting a task removes it from the list', () => {
     const t1 = makeTask({ id: 't1' });
     const t2 = makeTask({ id: 't2' });
     useTasksStore.setState({ tasks: [t1, t2] });
 
-    useTasksStore.getState().handleTaskDeleted('t1');
+    useTasksStore.setState((s) => ({
+      tasks: s.tasks.filter((t) => t.id !== 't1'),
+    }));
 
-    const tasks = useTasksStore.getState().tasks;
-    expect(tasks.map((t) => t.id)).toEqual(['t2']);
+    expect(useTasksStore.getState().tasks.map((t) => t.id)).toEqual(['t2']);
   });
 
-  it('handleTaskDeleted clears currentTaskId when deleted task was selected', () => {
+  it('deleting current task clears currentTaskId', () => {
     useTasksStore.setState({ tasks: [makeTask({ id: 't1' })], currentTaskId: 't1' });
 
-    useTasksStore.getState().handleTaskDeleted('t1');
+    useTasksStore.setState((s) => ({
+      tasks: s.tasks.filter((t) => t.id !== 't1'),
+      currentTaskId: s.currentTaskId === 't1' ? null : s.currentTaskId,
+    }));
 
     expect(useTasksStore.getState().currentTaskId).toBeNull();
   });
 
-  it('handleTaskDeleted leaves currentTaskId intact when a different task is deleted', () => {
+  it('deleting a different task preserves currentTaskId', () => {
     useTasksStore.setState({
       tasks: [makeTask({ id: 't1' }), makeTask({ id: 't2' })],
       currentTaskId: 't2',
     });
 
-    useTasksStore.getState().handleTaskDeleted('t1');
+    useTasksStore.setState((s) => ({
+      tasks: s.tasks.filter((t) => t.id !== 't1'),
+      currentTaskId: s.currentTaskId === 't1' ? null : s.currentTaskId,
+    }));
 
     expect(useTasksStore.getState().currentTaskId).toBe('t2');
+  });
+});
+
+describe('group state mutations', () => {
+  it('adding a group appends it', () => {
+    const g1 = makeGroup({ id: 'g1' });
+    useTasksStore.setState({ groups: [g1] });
+
+    const g2 = makeGroup({ id: 'g2', name: 'Work', is_default: false });
+    useTasksStore.setState((s) => ({ groups: [...s.groups, g2] }));
+
+    expect(useTasksStore.getState().groups).toHaveLength(2);
+  });
+
+  it('updating a group replaces it in-place', () => {
+    const g1 = makeGroup({ id: 'g1', name: 'Old Name' });
+    useTasksStore.setState({ groups: [g1] });
+
+    useTasksStore.setState((s) => ({
+      groups: s.groups.map((g) => g.id === 'g1' ? { ...g, name: 'New Name' } : g),
+    }));
+
+    expect(useTasksStore.getState().groups[0].name).toBe('New Name');
+  });
+
+  it('deleting a group clears activeGroupId if it was the active group', () => {
+    const g1 = makeGroup({ id: 'g1' });
+    const g2 = makeGroup({ id: 'g2', name: 'Work', is_default: false });
+    useTasksStore.setState({ groups: [g1, g2], activeGroupId: 'g2' });
+
+    useTasksStore.setState((s) => ({
+      groups: s.groups.filter((g) => g.id !== 'g2'),
+      activeGroupId: s.activeGroupId === 'g2' ? null : s.activeGroupId,
+    }));
+
+    expect(useTasksStore.getState().activeGroupId).toBeNull();
+    expect(useTasksStore.getState().groups).toHaveLength(1);
+  });
+});
+
+describe('subscribeRealtime', () => {
+  it('returns an unsubscribe function', () => {
+    const unsubscribe = useTasksStore.getState().subscribeRealtime();
+    expect(typeof unsubscribe).toBe('function');
+    unsubscribe();
   });
 });

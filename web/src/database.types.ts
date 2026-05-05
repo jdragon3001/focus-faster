@@ -22,6 +22,7 @@ export type Database = {
           is_default: boolean
           name: string
           sort_order: number
+          updated_at: string
           user_id: string
         }
         Insert: {
@@ -31,6 +32,7 @@ export type Database = {
           is_default?: boolean
           name: string
           sort_order?: number
+          updated_at?: string
           user_id: string
         }
         Update: {
@@ -40,6 +42,7 @@ export type Database = {
           is_default?: boolean
           name?: string
           sort_order?: number
+          updated_at?: string
           user_id?: string
         }
         Relationships: []
@@ -52,6 +55,7 @@ export type Database = {
           session_id: string
           task_id: string
           transcript: string
+          updated_at: string
           user_id: string
         }
         Insert: {
@@ -61,6 +65,7 @@ export type Database = {
           session_id: string
           task_id: string
           transcript: string
+          updated_at?: string
           user_id: string
         }
         Update: {
@@ -70,6 +75,7 @@ export type Database = {
           session_id?: string
           task_id?: string
           transcript?: string
+          updated_at?: string
           user_id?: string
         }
         Relationships: [
@@ -97,6 +103,7 @@ export type Database = {
           started_at: string
           summary: string | null
           task_id: string
+          updated_at: string
           user_id: string
         }
         Insert: {
@@ -106,6 +113,7 @@ export type Database = {
           started_at?: string
           summary?: string | null
           task_id: string
+          updated_at?: string
           user_id: string
         }
         Update: {
@@ -115,6 +123,7 @@ export type Database = {
           started_at?: string
           summary?: string | null
           task_id?: string
+          updated_at?: string
           user_id?: string
         }
         Relationships: [
@@ -136,6 +145,7 @@ export type Database = {
           sort_order: number
           task_id: string
           text: string
+          updated_at: string
           user_id: string
         }
         Insert: {
@@ -146,6 +156,7 @@ export type Database = {
           sort_order: number
           task_id: string
           text: string
+          updated_at?: string
           user_id: string
         }
         Update: {
@@ -156,6 +167,7 @@ export type Database = {
           sort_order?: number
           task_id?: string
           text?: string
+          updated_at?: string
           user_id?: string
         }
         Relationships: [
@@ -177,6 +189,7 @@ export type Database = {
           id: string
           status: string
           title: string
+          updated_at: string
           user_id: string
         }
         Insert: {
@@ -187,6 +200,7 @@ export type Database = {
           id?: string
           status?: string
           title: string
+          updated_at?: string
           user_id: string
         }
         Update: {
@@ -197,6 +211,7 @@ export type Database = {
           id?: string
           status?: string
           title?: string
+          updated_at?: string
           user_id?: string
         }
         Relationships: [

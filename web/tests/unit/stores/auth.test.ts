@@ -1,37 +1,42 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { useAuthStore } from '../../../src/stores/auth';
 
-// Mock the api module so we control all HTTP calls
-vi.mock('../../../src/lib/api', async (importOriginal) => {
-  const real = await importOriginal<typeof import('../../../src/lib/api')>();
-  return {
-    ...real,
-    api: {
-      get: vi.fn(),
-      post: vi.fn(),
-      put: vi.fn(),
-      patch: vi.fn(),
-      delete: vi.fn(),
-      upload: vi.fn(),
-    },
-  };
+const mockSignInWithPassword = vi.fn();
+const mockSignUp = vi.fn();
+const mockSignOut = vi.fn();
+const mockGetUser = vi.fn();
+const mockOnAuthStateChange = vi.fn().mockReturnValue({
+  data: { subscription: { unsubscribe: vi.fn() } },
 });
 
-import { api, setTokens } from '../../../src/lib/api';
+vi.mock('../../../src/lib/supabase', () => ({
+  supabase: {
+    auth: {
+      signInWithPassword: (...args: unknown[]) => mockSignInWithPassword(...args),
+      signUp: (...args: unknown[]) => mockSignUp(...args),
+      signOut: (...args: unknown[]) => mockSignOut(...args),
+      getUser: (...args: unknown[]) => mockGetUser(...args),
+      onAuthStateChange: (...args: unknown[]) => mockOnAuthStateChange(...args),
+    },
+    from: vi.fn(),
+    channel: vi.fn().mockReturnValue({ on: vi.fn().mockReturnThis(), subscribe: vi.fn() }),
+    removeChannel: vi.fn(),
+  },
+}));
 
-const mockApi = api as {
-  get: ReturnType<typeof vi.fn>;
-  post: ReturnType<typeof vi.fn>;
+import { useAuthStore } from '../../../src/stores/auth';
+
+const testSupaUser = {
+  id: 'u1',
+  email: 'test@example.com',
+  user_metadata: { display_name: 'Test User' },
 };
 
-const testUser = { id: 'u1', email: 'test@example.com', displayName: 'Test User' };
-
 beforeEach(() => {
-  // Reset Zustand store to initial state
   useAuthStore.setState({ user: null, isAuthenticated: false, isLoading: true });
-  localStorage.removeItem('focus_access_token');
-  localStorage.removeItem('focus_refresh_token');
   vi.clearAllMocks();
+  mockOnAuthStateChange.mockReturnValue({
+    data: { subscription: { unsubscribe: vi.fn() } },
+  });
 });
 
 describe('initial state', () => {
@@ -45,122 +50,91 @@ describe('initial state', () => {
 
 describe('login', () => {
   it('sets user and isAuthenticated on success', async () => {
-    mockApi.post.mockResolvedValueOnce({
-      success: true,
-      data: { user: testUser, accessToken: 'acc', refreshToken: 'ref' },
+    mockSignInWithPassword.mockResolvedValueOnce({
+      data: { user: testSupaUser, session: {} },
+      error: null,
     });
 
     const error = await useAuthStore.getState().login('test@example.com', 'password');
 
     expect(error).toBeNull();
     const state = useAuthStore.getState();
-    expect(state.user).toEqual(testUser);
+    expect(state.user).toEqual({ id: 'u1', email: 'test@example.com', displayName: 'Test User' });
     expect(state.isAuthenticated).toBe(true);
-    expect(localStorage.getItem('focus_access_token')).toBe('acc');
-    expect(localStorage.getItem('focus_refresh_token')).toBe('ref');
   });
 
-  it('returns error string and does not change state on failure', async () => {
-    mockApi.post.mockResolvedValueOnce({ success: false, error: 'Invalid credentials' });
+  it('returns error string on failure', async () => {
+    mockSignInWithPassword.mockResolvedValueOnce({
+      data: { user: null, session: null },
+      error: { message: 'Invalid credentials' },
+    });
 
     const error = await useAuthStore.getState().login('bad@example.com', 'wrong');
-
     expect(error).toBe('Invalid credentials');
-    const state = useAuthStore.getState();
-    expect(state.user).toBeNull();
-    expect(state.isAuthenticated).toBe(false);
-  });
-
-  it('returns fallback error message when api response has no error field', async () => {
-    mockApi.post.mockResolvedValueOnce({ success: false });
-
-    const error = await useAuthStore.getState().login('x@x.com', 'x');
-    expect(error).toBe('Login failed');
+    expect(useAuthStore.getState().isAuthenticated).toBe(false);
   });
 });
 
 describe('register', () => {
   it('sets user and isAuthenticated on success', async () => {
-    mockApi.post.mockResolvedValueOnce({
-      success: true,
-      data: { user: testUser, accessToken: 'acc2', refreshToken: 'ref2' },
+    mockSignUp.mockResolvedValueOnce({
+      data: { user: testSupaUser, session: {} },
+      error: null,
     });
 
     const error = await useAuthStore.getState().register('new@example.com', 'password', 'New User');
 
     expect(error).toBeNull();
-    const state = useAuthStore.getState();
-    expect(state.user).toEqual(testUser);
-    expect(state.isAuthenticated).toBe(true);
+    expect(useAuthStore.getState().isAuthenticated).toBe(true);
   });
 
   it('returns error string on failure', async () => {
-    mockApi.post.mockResolvedValueOnce({ success: false, error: 'Email taken' });
+    mockSignUp.mockResolvedValueOnce({
+      data: { user: null, session: null },
+      error: { message: 'Email taken' },
+    });
 
     const error = await useAuthStore.getState().register('taken@example.com', 'pw');
     expect(error).toBe('Email taken');
   });
-
-  it('returns fallback error message when api response has no error field', async () => {
-    mockApi.post.mockResolvedValueOnce({ success: false });
-
-    const error = await useAuthStore.getState().register('x@x.com', 'x');
-    expect(error).toBe('Registration failed');
-  });
 });
 
 describe('logout', () => {
-  it('clears user, isAuthenticated, and tokens', async () => {
-    useAuthStore.setState({ user: testUser, isAuthenticated: true, isLoading: false });
-    setTokens('acc', 'ref');
-    mockApi.post.mockResolvedValueOnce({ success: true });
+  it('clears user and isAuthenticated', async () => {
+    useAuthStore.setState({
+      user: { id: 'u1', email: 'test@example.com', displayName: 'Test User' },
+      isAuthenticated: true,
+      isLoading: false,
+    });
+    mockSignOut.mockResolvedValueOnce({ error: null });
 
     await useAuthStore.getState().logout();
 
     const state = useAuthStore.getState();
     expect(state.user).toBeNull();
     expect(state.isAuthenticated).toBe(false);
-    expect(localStorage.getItem('focus_access_token')).toBeNull();
-  });
-
-  it('clears tokens even if the logout API call fails', async () => {
-    useAuthStore.setState({ user: testUser, isAuthenticated: true, isLoading: false });
-    setTokens('acc', 'ref');
-    mockApi.post.mockRejectedValueOnce(new Error('network'));
-
-    await useAuthStore.getState().logout();
-
-    expect(localStorage.getItem('focus_access_token')).toBeNull();
-    expect(useAuthStore.getState().user).toBeNull();
+    expect(mockSignOut).toHaveBeenCalled();
   });
 });
 
 describe('checkAuth', () => {
-  it('sets user from /auth/me when access token exists', async () => {
-    setTokens('valid-access', 'valid-refresh');
-    mockApi.get.mockResolvedValueOnce({ success: true, data: testUser });
+  it('sets user when Supabase returns a valid user', async () => {
+    mockGetUser.mockResolvedValueOnce({
+      data: { user: testSupaUser },
+    });
 
     await useAuthStore.getState().checkAuth();
 
     const state = useAuthStore.getState();
-    expect(state.user).toEqual(testUser);
+    expect(state.user).toEqual({ id: 'u1', email: 'test@example.com', displayName: 'Test User' });
     expect(state.isAuthenticated).toBe(true);
     expect(state.isLoading).toBe(false);
   });
 
-  it('sets isLoading false without changing auth when no tokens', async () => {
-    // No tokens in localStorage
-    await useAuthStore.getState().checkAuth();
-
-    const state = useAuthStore.getState();
-    expect(state.isLoading).toBe(false);
-    expect(state.isAuthenticated).toBe(false);
-    expect(mockApi.get).not.toHaveBeenCalled();
-  });
-
-  it('clears tokens and stays unauthenticated when /auth/me returns failure', async () => {
-    setTokens('expired-access', 'expired-refresh');
-    mockApi.get.mockResolvedValueOnce({ success: false, error: 'Unauthorized' });
+  it('stays unauthenticated when Supabase returns no user', async () => {
+    mockGetUser.mockResolvedValueOnce({
+      data: { user: null },
+    });
 
     await useAuthStore.getState().checkAuth();
 
@@ -168,6 +142,13 @@ describe('checkAuth', () => {
     expect(state.user).toBeNull();
     expect(state.isAuthenticated).toBe(false);
     expect(state.isLoading).toBe(false);
-    expect(localStorage.getItem('focus_access_token')).toBeNull();
+  });
+});
+
+describe('initialize', () => {
+  it('returns an unsubscribe function', () => {
+    const unsubscribe = useAuthStore.getState().initialize();
+    expect(typeof unsubscribe).toBe('function');
+    expect(mockOnAuthStateChange).toHaveBeenCalled();
   });
 });

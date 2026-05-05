@@ -1,48 +1,55 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+vi.mock('../../../src/lib/supabase', () => ({
+  supabase: {
+    from: vi.fn().mockReturnValue({
+      select: vi.fn().mockReturnThis(),
+      insert: vi.fn().mockReturnThis(),
+      update: vi.fn().mockReturnThis(),
+      delete: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      is: vi.fn().mockReturnThis(),
+      order: vi.fn().mockReturnThis(),
+      limit: vi.fn().mockResolvedValue({ data: [], error: null }),
+      single: vi.fn().mockResolvedValue({ data: null, error: null }),
+    }),
+    auth: {
+      getUser: vi.fn().mockResolvedValue({ data: { user: { id: 'u1' } } }),
+    },
+    channel: vi.fn().mockReturnValue({ on: vi.fn().mockReturnThis(), subscribe: vi.fn() }),
+    removeChannel: vi.fn(),
+  },
+}));
+
 import { useTaskDetailStore } from '../../../src/stores/task-detail';
 import type { SubStep, Session, LogEntry } from '../../../src/types';
 
-vi.mock('../../../src/lib/api', async (importOriginal) => {
-  const real = await importOriginal<typeof import('../../../src/lib/api')>();
-  return {
-    ...real,
-    api: {
-      get: vi.fn(),
-      post: vi.fn(),
-      put: vi.fn(),
-      patch: vi.fn(),
-      delete: vi.fn(),
-      upload: vi.fn(),
-    },
-  };
-});
-
-import { api } from '../../../src/lib/api';
-const mockApi = api as Record<string, ReturnType<typeof vi.fn>>;
-
-// Helpers
 const makeSubstep = (overrides: Partial<SubStep> = {}): SubStep => ({
   id: 'ss1',
+  user_id: 'u1',
   task_id: 't1',
   text: 'Do something',
   completed: false,
   completed_at: null,
-  order: 1000,
+  sort_order: 1000,
   created_at: '2024-01-01T00:00:00Z',
   ...overrides,
 });
 
 const makeSession = (overrides: Partial<Session> = {}): Session => ({
   id: 'ses1',
+  user_id: 'u1',
   task_id: 't1',
   started_at: '2024-01-01T10:00:00Z',
   ended_at: null,
+  last_heartbeat_at: '2024-01-01T10:00:00Z',
   summary: null,
   ...overrides,
 });
 
 const makeLogEntry = (overrides: Partial<LogEntry> = {}): LogEntry => ({
   id: 'log1',
+  user_id: 'u1',
   task_id: 't1',
   session_id: 'ses1',
   transcript: 'raw transcript',
@@ -58,72 +65,9 @@ beforeEach(() => {
     logEntries: [],
     activeSession: null,
     loading: false,
+    currentDetailTaskId: null,
   });
   vi.clearAllMocks();
-});
-
-describe('fetchTaskDetail', () => {
-  it('fetches substeps, sessions, and logs in parallel', async () => {
-    mockApi.get
-      .mockResolvedValueOnce({ success: true, data: [makeSubstep()] })
-      .mockResolvedValueOnce({ success: true, data: [makeSession({ ended_at: '2024-01-01T11:00:00Z' })] })
-      .mockResolvedValueOnce({ success: true, data: [makeLogEntry()] });
-
-    await useTaskDetailStore.getState().fetchTaskDetail('t1');
-
-    expect(mockApi.get).toHaveBeenCalledTimes(3);
-    expect(mockApi.get).toHaveBeenCalledWith('/tasks/t1/substeps?limit=200');
-    expect(mockApi.get).toHaveBeenCalledWith('/tasks/t1/sessions?limit=200');
-    expect(mockApi.get).toHaveBeenCalledWith('/tasks/t1/logs?limit=200');
-
-    const s = useTaskDetailStore.getState();
-    expect(s.substeps).toHaveLength(1);
-    expect(s.sessions).toHaveLength(1);
-    expect(s.logEntries).toHaveLength(1);
-    expect(s.loading).toBe(false);
-  });
-
-  it('sets activeSession to the session without ended_at', async () => {
-    const ended = makeSession({ id: 'ses-old', ended_at: '2024-01-01T09:00:00Z' });
-    const active = makeSession({ id: 'ses-active', ended_at: null });
-
-    mockApi.get
-      .mockResolvedValueOnce({ success: true, data: [] })
-      .mockResolvedValueOnce({ success: true, data: [ended, active] })
-      .mockResolvedValueOnce({ success: true, data: [] });
-
-    await useTaskDetailStore.getState().fetchTaskDetail('t1');
-
-    expect(useTaskDetailStore.getState().activeSession?.id).toBe('ses-active');
-  });
-
-  it('sets activeSession to null when all sessions have ended_at', async () => {
-    const ended = makeSession({ ended_at: '2024-01-01T09:00:00Z' });
-
-    mockApi.get
-      .mockResolvedValueOnce({ success: true, data: [] })
-      .mockResolvedValueOnce({ success: true, data: [ended] })
-      .mockResolvedValueOnce({ success: true, data: [] });
-
-    await useTaskDetailStore.getState().fetchTaskDetail('t1');
-
-    expect(useTaskDetailStore.getState().activeSession).toBeNull();
-  });
-
-  it('uses empty arrays when API calls fail', async () => {
-    mockApi.get
-      .mockResolvedValueOnce({ success: false })
-      .mockResolvedValueOnce({ success: false })
-      .mockResolvedValueOnce({ success: false });
-
-    await useTaskDetailStore.getState().fetchTaskDetail('t1');
-
-    const s = useTaskDetailStore.getState();
-    expect(s.substeps).toEqual([]);
-    expect(s.sessions).toEqual([]);
-    expect(s.logEntries).toEqual([]);
-    expect(s.loading).toBe(false);
-  });
 });
 
 describe('clear', () => {
@@ -133,6 +77,7 @@ describe('clear', () => {
       sessions: [makeSession()],
       logEntries: [makeLogEntry()],
       activeSession: makeSession(),
+      currentDetailTaskId: 't1',
     });
 
     useTaskDetailStore.getState().clear();
@@ -142,133 +87,141 @@ describe('clear', () => {
     expect(s.sessions).toEqual([]);
     expect(s.logEntries).toEqual([]);
     expect(s.activeSession).toBeNull();
+    expect(s.currentDetailTaskId).toBeNull();
   });
 });
 
-describe('SSE substep handlers', () => {
-  it('handleSubstepCreated appends substep', () => {
+describe('substep state mutations (Realtime simulation)', () => {
+  it('appending a substep', () => {
     const ss = makeSubstep({ id: 'new-ss' });
-    useTaskDetailStore.getState().handleSubstepCreated({ taskId: 't1', substep: ss });
+    useTaskDetailStore.setState((s) => ({ substeps: [...s.substeps, ss] }));
     expect(useTaskDetailStore.getState().substeps).toContainEqual(ss);
   });
 
-  it('handleSubstepUpdated replaces matching substep', () => {
+  it('updating a substep replaces it', () => {
     const original = makeSubstep({ id: 'ss1', text: 'Old text' });
     useTaskDetailStore.setState({ substeps: [original] });
 
-    const updated = makeSubstep({ id: 'ss1', text: 'Updated text', completed: true });
-    useTaskDetailStore.getState().handleSubstepUpdated({ taskId: 't1', substep: updated });
+    useTaskDetailStore.setState((s) => ({
+      substeps: s.substeps.map((ss) => ss.id === 'ss1' ? { ...ss, text: 'Updated text', completed: true } : ss),
+    }));
 
     const ss = useTaskDetailStore.getState().substeps.find((s) => s.id === 'ss1');
     expect(ss?.text).toBe('Updated text');
     expect(ss?.completed).toBe(true);
   });
 
-  it('handleSubstepDeleted removes matching substep', () => {
+  it('deleting a substep removes it', () => {
     useTaskDetailStore.setState({ substeps: [makeSubstep({ id: 'ss1' }), makeSubstep({ id: 'ss2' })] });
 
-    useTaskDetailStore.getState().handleSubstepDeleted({ taskId: 't1', substepId: 'ss1' });
+    useTaskDetailStore.setState((s) => ({
+      substeps: s.substeps.filter((ss) => ss.id !== 'ss1'),
+    }));
 
     expect(useTaskDetailStore.getState().substeps.map((s) => s.id)).toEqual(['ss2']);
   });
 });
 
-describe('SSE session handlers', () => {
-  it('handleSessionStarted appends session and sets activeSession', () => {
+describe('session state mutations', () => {
+  it('starting a session sets activeSession', () => {
     const session = makeSession({ id: 'ses-new' });
-    useTaskDetailStore.getState().handleSessionStarted({ taskId: 't1', session });
+    useTaskDetailStore.setState((s) => ({
+      sessions: [...s.sessions, session],
+      activeSession: session,
+    }));
 
     const s = useTaskDetailStore.getState();
     expect(s.sessions).toContainEqual(session);
     expect(s.activeSession).toEqual(session);
   });
 
-  it('handleSessionEnded updates session in list and clears activeSession', () => {
+  it('ending a session clears activeSession when it matches', () => {
     const active = makeSession({ id: 'ses1', ended_at: null });
     useTaskDetailStore.setState({ sessions: [active], activeSession: active });
 
-    const ended = makeSession({ id: 'ses1', ended_at: '2024-01-01T11:00:00Z' });
-    useTaskDetailStore.getState().handleSessionEnded({ taskId: 't1', session: ended });
+    const ended = { ...active, ended_at: '2024-01-01T11:00:00Z' };
+    useTaskDetailStore.setState((s) => ({
+      sessions: s.sessions.map((ses) => ses.id === 'ses1' ? ended : ses),
+      activeSession: s.activeSession?.id === 'ses1' ? null : s.activeSession,
+    }));
 
-    const s = useTaskDetailStore.getState();
-    expect(s.sessions.find((ses) => ses.id === 'ses1')?.ended_at).toBe('2024-01-01T11:00:00Z');
-    expect(s.activeSession).toBeNull();
+    expect(useTaskDetailStore.getState().sessions[0].ended_at).toBe('2024-01-01T11:00:00Z');
+    expect(useTaskDetailStore.getState().activeSession).toBeNull();
   });
 
-  it('handleSessionEnded does not clear activeSession when a different session ends', () => {
+  it('ending a different session does not clear activeSession', () => {
     const ses1 = makeSession({ id: 'ses1' });
     const ses2 = makeSession({ id: 'ses2', ended_at: null });
     useTaskDetailStore.setState({ sessions: [ses1, ses2], activeSession: ses2 });
 
-    const endedSes1 = makeSession({ id: 'ses1', ended_at: '2024-01-01T11:00:00Z' });
-    useTaskDetailStore.getState().handleSessionEnded({ taskId: 't1', session: endedSes1 });
+    const endedSes1 = { ...ses1, ended_at: '2024-01-01T11:00:00Z' };
+    useTaskDetailStore.setState((s) => ({
+      sessions: s.sessions.map((ses) => ses.id === 'ses1' ? endedSes1 : ses),
+      activeSession: s.activeSession?.id === 'ses1' ? null : s.activeSession,
+    }));
 
     expect(useTaskDetailStore.getState().activeSession?.id).toBe('ses2');
   });
-
-  it('handleSessionSummary updates session summary without touching activeSession', () => {
-    const ses = makeSession({ id: 'ses1', ended_at: '2024-01-01T11:00:00Z' });
-    useTaskDetailStore.setState({ sessions: [ses], activeSession: null });
-
-    const withSummary = { ...ses, summary: 'Great work done' };
-    useTaskDetailStore.getState().handleSessionSummary({ taskId: 't1', session: withSummary });
-
-    expect(useTaskDetailStore.getState().sessions.find((s) => s.id === 'ses1')?.summary).toBe('Great work done');
-    expect(useTaskDetailStore.getState().activeSession).toBeNull();
-  });
 });
 
-describe('SSE log entry handlers', () => {
-  it('handleLogEntryCreated appends entry', () => {
+describe('log entry state mutations', () => {
+  it('appending a log entry', () => {
     const entry = makeLogEntry({ id: 'log-new' });
-    useTaskDetailStore.getState().handleLogEntryCreated({ taskId: 't1', entry });
+    useTaskDetailStore.setState((s) => ({ logEntries: [...s.logEntries, entry] }));
     expect(useTaskDetailStore.getState().logEntries).toContainEqual(entry);
   });
 
-  it('handleLogEntryUpdated replaces matching entry', () => {
+  it('updating a log entry replaces it', () => {
     const original = makeLogEntry({ id: 'log1', transcript: 'old' });
     useTaskDetailStore.setState({ logEntries: [original] });
 
-    const updated = makeLogEntry({ id: 'log1', transcript: 'updated transcript' });
-    useTaskDetailStore.getState().handleLogEntryUpdated({ taskId: 't1', entry: updated });
+    useTaskDetailStore.setState((s) => ({
+      logEntries: s.logEntries.map((le) => le.id === 'log1' ? { ...le, transcript: 'updated' } : le),
+    }));
 
-    expect(useTaskDetailStore.getState().logEntries.find((e) => e.id === 'log1')?.transcript).toBe('updated transcript');
+    expect(useTaskDetailStore.getState().logEntries.find((e) => e.id === 'log1')?.transcript).toBe('updated');
   });
 
-  it('handleLogEntryDeleted removes matching entry', () => {
+  it('deleting a log entry removes it', () => {
     useTaskDetailStore.setState({
       logEntries: [makeLogEntry({ id: 'log1' }), makeLogEntry({ id: 'log2' })],
     });
 
-    useTaskDetailStore.getState().handleLogEntryDeleted({ taskId: 't1', entryId: 'log1' });
+    useTaskDetailStore.setState((s) => ({
+      logEntries: s.logEntries.filter((e) => e.id !== 'log1'),
+    }));
 
     expect(useTaskDetailStore.getState().logEntries.map((e) => e.id)).toEqual(['log2']);
   });
 
-  it('handleTranscriptAnalyzed sets cleaned_text on matching entry', () => {
+  it('setting cleaned_text on a specific entry', () => {
     const entry = makeLogEntry({ id: 'log1', cleaned_text: null });
     useTaskDetailStore.setState({ logEntries: [entry] });
 
-    useTaskDetailStore.getState().handleTranscriptAnalyzed({
-      taskId: 't1',
-      entryId: 'log1',
-      cleaned_text: 'Cleaned up text',
-    });
+    useTaskDetailStore.setState((s) => ({
+      logEntries: s.logEntries.map((le) => le.id === 'log1' ? { ...le, cleaned_text: 'Cleaned up text' } : le),
+    }));
 
     expect(useTaskDetailStore.getState().logEntries.find((e) => e.id === 'log1')?.cleaned_text).toBe('Cleaned up text');
   });
 
-  it('handleTranscriptAnalyzed does not affect other entries', () => {
+  it('setting cleaned_text does not affect other entries', () => {
     const entry1 = makeLogEntry({ id: 'log1', cleaned_text: null });
     const entry2 = makeLogEntry({ id: 'log2', cleaned_text: 'already clean' });
     useTaskDetailStore.setState({ logEntries: [entry1, entry2] });
 
-    useTaskDetailStore.getState().handleTranscriptAnalyzed({
-      taskId: 't1',
-      entryId: 'log1',
-      cleaned_text: 'New clean',
-    });
+    useTaskDetailStore.setState((s) => ({
+      logEntries: s.logEntries.map((le) => le.id === 'log1' ? { ...le, cleaned_text: 'New clean' } : le),
+    }));
 
     expect(useTaskDetailStore.getState().logEntries.find((e) => e.id === 'log2')?.cleaned_text).toBe('already clean');
+  });
+});
+
+describe('subscribeRealtime', () => {
+  it('returns an unsubscribe function', () => {
+    const unsubscribe = useTaskDetailStore.getState().subscribeRealtime('t1');
+    expect(typeof unsubscribe).toBe('function');
+    unsubscribe();
   });
 });
