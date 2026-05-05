@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { useTasksStore } from '../stores/tasks';
 import { useToastStore } from '../stores/toast';
 import { useAudioRecorder } from '../hooks/useAudioRecorder';
-import { api } from '../lib/api';
+import { supabase } from '../lib/supabase';
 import type { Task } from '../types';
 
 function formatDate(iso: string): string {
@@ -122,21 +122,20 @@ export function TaskList() {
       }
 
       setIsTranscribingNewTask(true);
-      const formData = new FormData();
-      formData.append('audio', blob, `recording.${blob.type.includes('mp4') ? 'mp4' : 'webm'}`);
-      if (activeGroupId) {
-        formData.append('group_id', activeGroupId);
-      }
+      const arrayBuffer = await blob.arrayBuffer();
+      const base64 = btoa(String.fromCharCode(...new Uint8Array(arrayBuffer)));
 
-      const res = await api.upload<{ task: Task; transcript: string }>('/audio/new-task', formData);
+      const { data, error: fnError } = await supabase.functions.invoke('new-task', {
+        body: { audio: base64, mimeType: blob.type, group_id: activeGroupId ?? undefined },
+      });
       setIsTranscribingNewTask(false);
 
-      if (res.success && res.data) {
-        addToast(`Created "${res.data.task.title}"`, 'success');
-        setCurrentTask(res.data.task.id);
+      if (!fnError && data?.task) {
+        addToast(`Created "${(data.task as Task).title}"`, 'success');
+        setCurrentTask((data.task as Task).id);
         fetchTasks();
       } else {
-        addToast(res.error ?? 'Voice task creation failed', 'error');
+        addToast(fnError?.message ?? 'Voice task creation failed', 'error');
       }
     } else {
       startRecording();

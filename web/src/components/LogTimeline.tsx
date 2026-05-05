@@ -1,6 +1,6 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useTaskDetailStore } from '../stores/task-detail';
-import { api } from '../lib/api';
+import { supabase } from '../lib/supabase';
 import type { Session, LogEntry } from '../types';
 import { useTasksStore } from '../stores/tasks';
 
@@ -58,11 +58,10 @@ function LogEntryRow({ entry }: { entry: LogEntry }) {
   const handleSaveEdit = async () => {
     const trimmed = editText.trim();
     if (trimmed && trimmed !== text) {
-      await api.patch(`/logs/${entry.id}`, { cleaned_text: trimmed });
-      useTaskDetailStore.getState().handleLogEntryUpdated({
-        taskId: entry.task_id,
-        entry: { ...entry, cleaned_text: trimmed },
-      });
+      await supabase
+        .from('log_entries')
+        .update({ cleaned_text: trimmed })
+        .eq('id', entry.id);
     }
     setEditing(false);
   };

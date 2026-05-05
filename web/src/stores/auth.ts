@@ -1,6 +1,7 @@
 import { create } from 'zustand';
-import { api, setTokens, clearTokens, hasTokens } from '../lib/api';
+import { supabase } from '../lib/supabase';
 import type { User } from '../types';
+import type { AuthChangeEvent } from '@supabase/supabase-js';
 
 interface AuthState {
   user: User | null;
@@ -11,6 +12,15 @@ interface AuthState {
   register: (email: string, password: string, displayName?: string) => Promise<string | null>;
   logout: () => Promise<void>;
   checkAuth: () => Promise<void>;
+  initialize: () => () => void;
+}
+
+function mapUser(supaUser: { id: string; email?: string; user_metadata?: Record<string, unknown> }): User {
+  return {
+    id: supaUser.id,
+    email: supaUser.email ?? '',
+    displayName: (supaUser.user_metadata?.display_name as string) ?? null,
+  };
 }
 
 export const useAuthStore = create<AuthState>((set) => ({
@@ -19,42 +29,51 @@ export const useAuthStore = create<AuthState>((set) => ({
   isLoading: true,
 
   login: async (email, password) => {
-    const res = await api.post<{ user: User; accessToken: string; refreshToken: string }>('/auth/login', { email, password });
-    if (res.success && res.data) {
-      setTokens(res.data.accessToken, res.data.refreshToken);
-      set({ user: res.data.user, isAuthenticated: true });
-      return null;
+    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+    if (error) return error.message;
+    if (data.user) {
+      set({ user: mapUser(data.user), isAuthenticated: true });
     }
-    return res.error ?? 'Login failed';
+    return null;
   },
 
   register: async (email, password, displayName) => {
-    const res = await api.post<{ user: User; accessToken: string; refreshToken: string }>('/auth/register', { email, password, displayName });
-    if (res.success && res.data) {
-      setTokens(res.data.accessToken, res.data.refreshToken);
-      set({ user: res.data.user, isAuthenticated: true });
-      return null;
+    const { data, error } = await supabase.auth.signUp({
+      email,
+      password,
+      options: { data: { display_name: displayName ?? null } },
+    });
+    if (error) return error.message;
+    if (data.user) {
+      set({ user: mapUser(data.user), isAuthenticated: true });
     }
-    return res.error ?? 'Registration failed';
+    return null;
   },
 
   logout: async () => {
-    await api.post('/auth/logout', { refreshToken: localStorage.getItem('focus_refresh_token') }).catch(() => {});
-    clearTokens();
+    await supabase.auth.signOut();
     set({ user: null, isAuthenticated: false });
   },
 
   checkAuth: async () => {
-    if (!hasTokens()) {
-      set({ isLoading: false });
-      return;
-    }
-    const res = await api.get<User>('/auth/me');
-    if (res.success && res.data) {
-      set({ user: res.data, isAuthenticated: true, isLoading: false });
+    const { data: { user } } = await supabase.auth.getUser();
+    if (user) {
+      set({ user: mapUser(user), isAuthenticated: true, isLoading: false });
     } else {
-      clearTokens();
       set({ user: null, isAuthenticated: false, isLoading: false });
     }
+  },
+
+  initialize: () => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(
+      (event: AuthChangeEvent, session) => {
+        if (session?.user) {
+          set({ user: mapUser(session.user), isAuthenticated: true, isLoading: false });
+        } else {
+          set({ user: null, isAuthenticated: false, isLoading: false });
+        }
+      }
+    );
+    return () => subscription.unsubscribe();
   },
 }));

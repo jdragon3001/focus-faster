@@ -1,10 +1,10 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { api } from '../lib/api';
+import { supabase } from '../lib/supabase';
 import { useAuthStore } from '../stores/auth';
 import { useTasksStore } from '../stores/tasks';
 import { useSettingsStore } from '../stores/settings';
-import type { Group, Task } from '../types';
+import type { Group } from '../types';
 
 export function Settings() {
   const { user, logout } = useAuthStore();
@@ -22,14 +22,11 @@ export function Settings() {
   const requestDeleteGroup = async (g: Group) => {
     setDeleteTarget(g);
     setDeleteCount(null);
-    // Fetch count of tasks in this group (active + completed)
-    const [activeRes, doneRes] = await Promise.all([
-      api.get<Task[]>(`/tasks?group_id=${g.id}&status=active&limit=1`),
-      api.get<Task[]>(`/tasks?group_id=${g.id}&status=completed&limit=1`),
-    ]);
-    const active = (activeRes as { meta?: { total?: number } }).meta?.total ?? 0;
-    const done = (doneRes as { meta?: { total?: number } }).meta?.total ?? 0;
-    setDeleteCount(active + done);
+    const { count } = await supabase
+      .from('tasks')
+      .select('id', { count: 'exact', head: true })
+      .eq('group_id', g.id);
+    setDeleteCount(count ?? 0);
   };
 
   const confirmDeleteGroup = async () => {
@@ -54,7 +51,10 @@ export function Settings() {
   };
 
   const handleResetSettings = async () => {
-    await api.post('/settings/reset');
+    const { data: { user: authUser } } = await supabase.auth.getUser();
+    if (authUser) {
+      await supabase.from('user_settings').upsert({ user_id: authUser.id, settings: {} });
+    }
     fetchSettings();
   };
 

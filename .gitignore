@@ -13,3 +13,8 @@ server/node_modules/
 server/.env
 web/node_modules/
 web/dist/
+web/.env
+
+# Supabase
+supabase/.env
+supabase/functions/.env

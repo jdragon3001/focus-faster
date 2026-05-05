@@ -2,8 +2,7 @@ import { useState } from 'react';
 import { useTaskDetailStore } from '../stores/task-detail';
 import { useAudioRecorder } from '../hooks/useAudioRecorder';
 import { useToastStore } from '../stores/toast';
-import { api } from '../lib/api';
-import type { LogEntry } from '../types';
+import { supabase } from '../lib/supabase';
 
 interface LogComposerProps {
   taskId: string;
@@ -26,7 +25,6 @@ function formatDuration(secs: number): string {
 export function LogComposer({ taskId }: LogComposerProps) {
   const addLogEntry = useTaskDetailStore((s) => s.addLogEntry);
   const ensureSession = useTaskDetailStore((s) => s.ensureSession);
-  const handleLogEntryCreated = useTaskDetailStore((s) => s.handleLogEntryCreated);
   const addToast = useToastStore((s) => s.addToast);
 
   const [text, setText] = useState('');
@@ -63,21 +61,15 @@ export function LogComposer({ taskId }: LogComposerProps) {
         return;
       }
       setTranscribing(true);
-      const formData = new FormData();
-      formData.append('audio', blob, `recording.${blob.type.includes('mp4') ? 'mp4' : 'webm'}`);
-      formData.append('taskId', taskId);
-      formData.append('sessionId', session.id);
-      const res = await api.upload<{ transcript: string; logEntry: LogEntry }>('/audio/transcribe', formData);
+      const arrayBuffer = await blob.arrayBuffer();
+      const base64 = btoa(String.fromCharCode(...new Uint8Array(arrayBuffer)));
+
+      const { error: fnError } = await supabase.functions.invoke('transcribe', {
+        body: { audio: base64, mimeType: blob.type, taskId, sessionId: session.id },
+      });
       setTranscribing(false);
-      if (!res.success) {
-        addToast(res.error ?? 'Transcription failed', 'error');
-      } else if (res.data?.logEntry) {
-        // Optimistically insert the log entry into the store immediately from
-        // the API response. The SSE `log-entry-created` event may arrive later
-        // (or not at all if the proxy is buffering), but handleLogEntryCreated
-        // is idempotent — a duplicate SSE event for the same entry will just
-        // overwrite with the same data.
-        handleLogEntryCreated({ taskId, entry: res.data.logEntry });
+      if (fnError) {
+        addToast(fnError.message ?? 'Transcription failed', 'error');
       }
     } else {
       startRecording();

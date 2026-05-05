@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useAudioRecorder } from '../hooks/useAudioRecorder';
-import { api } from '../lib/api';
+import { supabase } from '../lib/supabase';
 import { useToastStore } from '../stores/toast';
 
 interface RecordButtonProps {
@@ -24,18 +24,18 @@ export function RecordButton({ taskId, sessionId }: RecordButtonProps) {
     if (blob.size === 0) return;
 
     setIsTranscribing(true);
-    const formData = new FormData();
-    formData.append('audio', blob, `recording.${blob.type.includes('mp4') ? 'mp4' : 'webm'}`);
-    formData.append('taskId', taskId);
-    formData.append('sessionId', sessionId);
+    const arrayBuffer = await blob.arrayBuffer();
+    const base64 = btoa(String.fromCharCode(...new Uint8Array(arrayBuffer)));
 
-    const res = await api.upload<{ transcript: string }>('/audio/transcribe', formData);
+    const { data, error: fnError } = await supabase.functions.invoke('transcribe', {
+      body: { audio: base64, mimeType: blob.type, taskId, sessionId },
+    });
     setIsTranscribing(false);
 
-    if (res.success && res.data) {
+    if (!fnError && data?.transcript) {
       addToast('Audio transcribed', 'success');
     } else {
-      addToast(res.error ?? 'Transcription failed', 'error');
+      addToast(fnError?.message ?? 'Transcription failed', 'error');
     }
   };
 

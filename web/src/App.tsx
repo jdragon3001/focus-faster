@@ -2,8 +2,6 @@ import { useEffect } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { useAuthStore } from './stores/auth';
 import { useSettingsStore } from './stores/settings';
-import { sseClient } from './lib/sse';
-import { refreshIfNeeded } from './lib/api';
 import { AuthGuard } from './components/AuthGuard';
 import { ToastContainer } from './components/Toast';
 import { Login } from './pages/Login';
@@ -21,27 +19,14 @@ function applyTheme(theme: string) {
 }
 
 export function App() {
-  const { isAuthenticated, isLoading, checkAuth } = useAuthStore();
+  const { isAuthenticated, isLoading, initialize } = useAuthStore();
   const theme = useSettingsStore((s) => s.settings.theme as string) || 'dark';
 
   useEffect(() => {
-    checkAuth();
-  }, [checkAuth]);
+    const unsubscribe = initialize();
+    return unsubscribe;
+  }, [initialize]);
 
-  // Connect/disconnect SSE based on auth state
-  useEffect(() => {
-    if (isAuthenticated) {
-      sseClient.connect(
-        () => localStorage.getItem('focus_access_token'),
-        refreshIfNeeded,
-      );
-    } else {
-      sseClient.disconnect();
-    }
-    return () => sseClient.disconnect();
-  }, [isAuthenticated]);
-
-  // Apply theme from settings (or localStorage fallback before settings load)
   useEffect(() => {
     const cached = localStorage.getItem('focus_theme');
     applyTheme(cached || 'dark');

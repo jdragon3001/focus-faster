@@ -3,12 +3,7 @@ import { useAudioRecorder } from './useAudioRecorder';
 import { useVoiceCommandStore } from '../stores/voice-command';
 import { useTasksStore } from '../stores/tasks';
 import { useToastStore } from '../stores/toast';
-import { api } from '../lib/api';
-
-interface VoiceCommandResponse {
-  commandId: string;
-  transcript: string;
-}
+import { supabase } from '../lib/supabase';
 
 export function useVoiceCommand() {
   const { isRecording, duration, startRecording, stopRecording } = useAudioRecorder();
@@ -50,20 +45,25 @@ export function useVoiceCommand() {
 
         setPhase('transcribing');
 
-        const formData = new FormData();
-        formData.append('audio', blob, `recording.${blob.type.includes('mp4') ? 'mp4' : 'webm'}`);
+        const arrayBuffer = await blob.arrayBuffer();
+        const base64 = btoa(String.fromCharCode(...new Uint8Array(arrayBuffer)));
 
         const currentTaskId = useTasksStore.getState().currentTaskId;
         const activeGroupId = useTasksStore.getState().activeGroupId;
-        if (currentTaskId) formData.append('current_task_id', currentTaskId);
-        if (activeGroupId) formData.append('current_group_id', activeGroupId);
 
         try {
-          const res = await api.upload<VoiceCommandResponse>('/voice/command', formData);
-          if (res.success && res.data) {
-            setAnalyzing(res.data.commandId, res.data.transcript);
+          const { data, error: fnError } = await supabase.functions.invoke('voice-command', {
+            body: {
+              audio: base64,
+              mimeType: blob.type,
+              current_task_id: currentTaskId,
+              current_group_id: activeGroupId,
+            },
+          });
+          if (!fnError && data?.commandId) {
+            setAnalyzing(data.commandId as string, data.transcript as string);
           } else {
-            setError(res.error ?? 'Voice command failed');
+            setError(fnError?.message ?? 'Voice command failed');
           }
         } catch {
           setError('Network error — please try again');

@@ -1,6 +1,7 @@
 import { create } from 'zustand';
-import { api } from '../lib/api';
-import type { Task, Group, PaginatedMeta } from '../types';
+import { supabase } from '../lib/supabase';
+import type { Task, Group } from '../types';
+import type { RealtimePostgresChangesPayload } from '@supabase/supabase-js';
 
 interface TasksState {
   tasks: Task[];
@@ -9,7 +10,7 @@ interface TasksState {
   activeGroupId: string | null;
   statusFilter: 'active' | 'completed';
   searchQuery: string;
-  meta: PaginatedMeta | null;
+  totalCount: number;
   loading: boolean;
 
   setCurrentTask: (id: string | null) => void;
@@ -23,17 +24,13 @@ interface TasksState {
   updateTask: (id: string, updates: Partial<Pick<Task, 'title' | 'status' | 'ended_at' | 'group_id'>>) => Promise<void>;
   deleteTask: (id: string) => Promise<boolean>;
   createGroup: (name: string, color?: string) => Promise<Group | null>;
-  updateGroup: (id: string, updates: Partial<Pick<Group, 'name' | 'color' | 'order'>>) => Promise<void>;
+  updateGroup: (id: string, updates: Partial<Pick<Group, 'name' | 'color' | 'sort_order'>>) => Promise<void>;
   deleteGroup: (id: string) => Promise<void>;
 
-  // SSE handlers
-  handleTaskCreated: (task: Task) => void;
-  handleTaskUpdated: (task: Task) => void;
-  handleTaskDeleted: (taskId: string) => void;
-  handleGroupCreated: (group: Group) => void;
-  handleGroupUpdated: (group: Group) => void;
-  handleGroupDeleted: (groupId: string) => void;
+  subscribeRealtime: () => () => void;
 }
+
+const PAGE_SIZE = 50;
 
 export const useTasksStore = create<TasksState>((set, get) => ({
   tasks: [],
@@ -42,7 +39,7 @@ export const useTasksStore = create<TasksState>((set, get) => ({
   activeGroupId: null,
   statusFilter: 'active',
   searchQuery: '',
-  meta: null,
+  totalCount: 0,
   loading: false,
 
   setCurrentTask: (id) => set({ currentTaskId: id }),
@@ -59,44 +56,83 @@ export const useTasksStore = create<TasksState>((set, get) => ({
   fetchTasks: async (page = 1) => {
     set({ loading: true });
     const { activeGroupId, statusFilter, searchQuery } = get();
-    const params = new URLSearchParams({ page: String(page), limit: '50', status: statusFilter });
-    if (activeGroupId) params.set('group_id', activeGroupId);
-    if (searchQuery) params.set('q', searchQuery);
+    const from = (page - 1) * PAGE_SIZE;
+    const to = from + PAGE_SIZE - 1;
 
-    const res = await api.get<Task[]>(`/tasks?${params}`);
-    if (res.success && res.data) {
-      set({ tasks: res.data, meta: res.meta ?? null, loading: false });
+    let query = supabase
+      .from('tasks')
+      .select('*', { count: 'exact' })
+      .eq('status', statusFilter)
+      .order('created_at', { ascending: false })
+      .range(from, to);
+
+    if (activeGroupId) {
+      query = query.eq('group_id', activeGroupId);
+    }
+
+    if (searchQuery) {
+      query = query.or(`title.ilike.%${searchQuery}%,description.ilike.%${searchQuery}%`);
+    }
+
+    const { data, count, error } = await query;
+    if (!error && data) {
+      set({ tasks: data, totalCount: count ?? 0, loading: false });
     } else {
       set({ loading: false });
     }
   },
 
   fetchGroups: async () => {
-    const res = await api.get<Group[]>('/groups');
-    if (res.success && res.data) {
-      set({ groups: res.data });
+    const { data, error } = await supabase
+      .from('groups')
+      .select('*')
+      .order('sort_order', { ascending: true });
+
+    if (!error && data) {
+      set({ groups: data });
     }
   },
 
   createTask: async (title, groupId) => {
-    const res = await api.post<Task>('/tasks', { title, group_id: groupId });
-    if (res.success && res.data) {
-      set((s) => ({ tasks: [res.data!, ...s.tasks] }));
-      return res.data;
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return null;
+
+    let resolvedGroupId = groupId;
+    if (!resolvedGroupId) {
+      const defaultGroup = get().groups.find((g) => g.is_default);
+      resolvedGroupId = defaultGroup?.id;
+    }
+    if (!resolvedGroupId) return null;
+
+    const { data, error } = await supabase
+      .from('tasks')
+      .insert({ user_id: user.id, title, group_id: resolvedGroupId })
+      .select()
+      .single();
+
+    if (!error && data) {
+      set((s) => ({ tasks: [data, ...s.tasks] }));
+      return data;
     }
     return null;
   },
 
   updateTask: async (id, updates) => {
-    const res = await api.patch<Task>(`/tasks/${id}`, updates);
-    if (res.success && res.data) {
-      set((s) => ({ tasks: s.tasks.map((t) => t.id === id ? res.data! : t) }));
+    const { error, data } = await supabase
+      .from('tasks')
+      .update(updates)
+      .eq('id', id)
+      .select()
+      .single();
+
+    if (!error && data) {
+      set((s) => ({ tasks: s.tasks.map((t) => t.id === id ? data : t) }));
     }
   },
 
   deleteTask: async (id) => {
-    const res = await api.delete(`/tasks/${id}`);
-    if (!res.success) return false;
+    const { error } = await supabase.from('tasks').delete().eq('id', id);
+    if (error) return false;
     set((s) => ({
       tasks: s.tasks.filter((t) => t.id !== id),
       currentTaskId: s.currentTaskId === id ? null : s.currentTaskId,
@@ -105,24 +141,48 @@ export const useTasksStore = create<TasksState>((set, get) => ({
   },
 
   createGroup: async (name, color) => {
-    const res = await api.post<Group>('/groups', { name, color });
-    if (res.success && res.data) {
-      set((s) => ({ groups: [...s.groups, res.data!] }));
-      return res.data;
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return null;
+
+    const groups = get().groups;
+    const maxOrder = groups.length > 0 ? Math.max(...groups.map((g) => g.sort_order)) : 0;
+
+    const { data, error } = await supabase
+      .from('groups')
+      .insert({ user_id: user.id, name, color: color ?? null, sort_order: maxOrder + 1 })
+      .select()
+      .single();
+
+    if (!error && data) {
+      set((s) => ({ groups: [...s.groups, data] }));
+      return data;
     }
     return null;
   },
 
   updateGroup: async (id, updates) => {
-    const res = await api.patch<Group>(`/groups/${id}`, updates);
-    if (res.success && res.data) {
-      set((s) => ({ groups: s.groups.map((g) => g.id === id ? res.data! : g) }));
+    const { data, error } = await supabase
+      .from('groups')
+      .update(updates)
+      .eq('id', id)
+      .select()
+      .single();
+
+    if (!error && data) {
+      set((s) => ({ groups: s.groups.map((g) => g.id === id ? data : g) }));
     }
   },
 
   deleteGroup: async (id) => {
-    const res = await api.delete(`/groups/${id}`);
-    if (res.success) {
+    const group = get().groups.find((g) => g.id === id);
+    if (!group || group.is_default) return;
+
+    const defaultGroup = get().groups.find((g) => g.is_default);
+    if (!defaultGroup) return;
+
+    await supabase.from('tasks').update({ group_id: defaultGroup.id }).eq('group_id', id);
+    const { error } = await supabase.from('groups').delete().eq('id', id);
+    if (!error) {
       set((s) => ({
         groups: s.groups.filter((g) => g.id !== id),
         activeGroupId: s.activeGroupId === id ? null : s.activeGroupId,
@@ -131,38 +191,73 @@ export const useTasksStore = create<TasksState>((set, get) => ({
     }
   },
 
-  handleTaskCreated: (task) => set((s) => {
-    const matchesGroup = !s.activeGroupId || task.group_id === s.activeGroupId;
-    const matchesStatus = task.status === s.statusFilter;
-    if (!matchesGroup || !matchesStatus) return s;
-    return { tasks: [task, ...s.tasks] };
-  }),
-  handleTaskUpdated: (task) => set((s) => {
-    const matchesGroup = !s.activeGroupId || task.group_id === s.activeGroupId;
-    const matchesStatus = task.status === s.statusFilter;
-    const existed = s.tasks.some((t) => t.id === task.id);
-    if (existed) {
-      if (!matchesGroup || !matchesStatus) {
-        return { tasks: s.tasks.filter((t) => t.id !== task.id) };
-      }
-      return { tasks: s.tasks.map((t) => t.id === task.id ? task : t) };
-    }
-    if (matchesGroup && matchesStatus) {
-      return { tasks: [task, ...s.tasks] };
-    }
-    return s;
-  }),
-  handleTaskDeleted: (taskId) => set((s) => ({
-    tasks: s.tasks.filter((t) => t.id !== taskId),
-    currentTaskId: s.currentTaskId === taskId ? null : s.currentTaskId,
-  })),
-  handleGroupCreated: (group) => {
-    set((s) => ({ groups: [...s.groups, group] }));
-    get().fetchTasks();
+  subscribeRealtime: () => {
+    const channel = supabase
+      .channel('tasks-and-groups')
+      .on<Task>(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'tasks' },
+        (payload: RealtimePostgresChangesPayload<Task>) => {
+          const { statusFilter, activeGroupId } = get();
+
+          if (payload.eventType === 'INSERT') {
+            const task = payload.new;
+            const matchesGroup = !activeGroupId || task.group_id === activeGroupId;
+            const matchesStatus = task.status === statusFilter;
+            if (matchesGroup && matchesStatus) {
+              set((s) => {
+                if (s.tasks.some((t) => t.id === task.id)) return s;
+                return { tasks: [task, ...s.tasks] };
+              });
+            }
+          } else if (payload.eventType === 'UPDATE') {
+            const task = payload.new;
+            const matchesGroup = !activeGroupId || task.group_id === activeGroupId;
+            const matchesStatus = task.status === statusFilter;
+            set((s) => {
+              const existed = s.tasks.some((t) => t.id === task.id);
+              if (existed) {
+                if (!matchesGroup || !matchesStatus) {
+                  return { tasks: s.tasks.filter((t) => t.id !== task.id) };
+                }
+                return { tasks: s.tasks.map((t) => t.id === task.id ? task : t) };
+              }
+              if (matchesGroup && matchesStatus) {
+                return { tasks: [task, ...s.tasks] };
+              }
+              return s;
+            });
+          } else if (payload.eventType === 'DELETE' && payload.old?.id) {
+            const taskId = payload.old.id;
+            set((s) => ({
+              tasks: s.tasks.filter((t) => t.id !== taskId),
+              currentTaskId: s.currentTaskId === taskId ? null : s.currentTaskId,
+            }));
+          }
+        }
+      )
+      .on<Group>(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'groups' },
+        (payload: RealtimePostgresChangesPayload<Group>) => {
+          if (payload.eventType === 'INSERT') {
+            set((s) => {
+              if (s.groups.some((g) => g.id === payload.new.id)) return s;
+              return { groups: [...s.groups, payload.new] };
+            });
+          } else if (payload.eventType === 'UPDATE') {
+            set((s) => ({ groups: s.groups.map((g) => g.id === payload.new.id ? payload.new : g) }));
+          } else if (payload.eventType === 'DELETE' && payload.old?.id) {
+            set((s) => ({
+              groups: s.groups.filter((g) => g.id !== payload.old!.id),
+              activeGroupId: s.activeGroupId === payload.old!.id ? null : s.activeGroupId,
+            }));
+            get().fetchTasks();
+          }
+        }
+      )
+      .subscribe();
+
+    return () => { supabase.removeChannel(channel); };
   },
-  handleGroupUpdated: (group) => set((s) => ({ groups: s.groups.map((g) => g.id === group.id ? group : g) })),
-  handleGroupDeleted: (groupId) => set((s) => ({
-    groups: s.groups.filter((g) => g.id !== groupId),
-    activeGroupId: s.activeGroupId === groupId ? null : s.activeGroupId,
-  })),
 }));

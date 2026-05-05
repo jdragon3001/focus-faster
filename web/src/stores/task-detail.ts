@@ -1,6 +1,7 @@
 import { create } from 'zustand';
-import { api } from '../lib/api';
+import { supabase } from '../lib/supabase';
 import type { SubStep, Session, LogEntry } from '../types';
+import type { RealtimePostgresChangesPayload } from '@supabase/supabase-js';
 
 interface TaskDetailState {
   substeps: SubStep[];
@@ -8,35 +9,24 @@ interface TaskDetailState {
   logEntries: LogEntry[];
   activeSession: Session | null;
   loading: boolean;
+  currentDetailTaskId: string | null;
 
   fetchTaskDetail: (taskId: string) => Promise<void>;
   clear: () => void;
 
-  // Substeps
   createSubstep: (taskId: string, text: string) => Promise<void>;
-  updateSubstep: (id: string, updates: Partial<Pick<SubStep, 'text' | 'completed' | 'completed_at' | 'order'>>) => Promise<void>;
+  updateSubstep: (id: string, updates: Partial<Pick<SubStep, 'text' | 'completed' | 'completed_at' | 'sort_order'>>) => Promise<void>;
   deleteSubstep: (id: string) => Promise<void>;
 
-  // Sessions
   startSession: (taskId: string) => Promise<Session | null>;
   endSession: (id: string) => Promise<void>;
+  heartbeatSession: (id: string) => Promise<void>;
 
-  // Log entries
   addLogEntry: (taskId: string, text: string) => Promise<LogEntry | null>;
   ensureSession: (taskId: string) => Promise<Session | null>;
   deleteLogEntry: (id: string) => Promise<void>;
 
-  // SSE handlers
-  handleSubstepCreated: (data: { taskId: string; substep: SubStep }) => void;
-  handleSubstepUpdated: (data: { taskId: string; substep: SubStep }) => void;
-  handleSubstepDeleted: (data: { taskId: string; substepId: string }) => void;
-  handleSessionStarted: (data: { taskId: string; session: Session }) => void;
-  handleSessionEnded: (data: { taskId: string; session: Session }) => void;
-  handleSessionSummary: (data: { taskId: string; session: Session }) => void;
-  handleLogEntryCreated: (data: { taskId: string; entry: LogEntry }) => void;
-  handleLogEntryUpdated: (data: { taskId: string; entry: LogEntry }) => void;
-  handleLogEntryDeleted: (data: { taskId: string; entryId: string }) => void;
-  handleTranscriptAnalyzed: (data: { taskId: string; entryId: string; cleaned_text: string }) => void;
+  subscribeRealtime: (taskId: string) => () => void;
 }
 
 export const useTaskDetailStore = create<TaskDetailState>((set, get) => ({
@@ -45,69 +35,109 @@ export const useTaskDetailStore = create<TaskDetailState>((set, get) => ({
   logEntries: [],
   activeSession: null,
   loading: false,
+  currentDetailTaskId: null,
 
   fetchTaskDetail: async (taskId) => {
-    set({ loading: true });
+    set({ loading: true, currentDetailTaskId: taskId });
+
     const [substepsRes, sessionsRes, logsRes] = await Promise.all([
-      api.get<SubStep[]>(`/tasks/${taskId}/substeps?limit=200`),
-      api.get<Session[]>(`/tasks/${taskId}/sessions?limit=200`),
-      api.get<LogEntry[]>(`/tasks/${taskId}/logs?limit=200`),
+      supabase.from('substeps').select('*').eq('task_id', taskId).order('sort_order', { ascending: true }).limit(200),
+      supabase.from('sessions').select('*').eq('task_id', taskId).order('started_at', { ascending: true }).limit(200),
+      supabase.from('log_entries').select('*').eq('task_id', taskId).order('created_at', { ascending: true }).limit(200),
     ]);
 
-    const substeps = substepsRes.success && substepsRes.data ? substepsRes.data : [];
-    const sessions = sessionsRes.success && sessionsRes.data ? sessionsRes.data : [];
-    const logEntries = logsRes.success && logsRes.data ? logsRes.data : [];
+    const substeps = substepsRes.data ?? [];
+    const sessions = sessionsRes.data ?? [];
+    const logEntries = logsRes.data ?? [];
     const activeSession = sessions.find((s) => !s.ended_at) ?? null;
 
     set({ substeps, sessions, logEntries, activeSession, loading: false });
   },
 
-  clear: () => set({ substeps: [], sessions: [], logEntries: [], activeSession: null }),
+  clear: () => set({ substeps: [], sessions: [], logEntries: [], activeSession: null, currentDetailTaskId: null }),
 
   createSubstep: async (taskId, text) => {
-    const res = await api.post<SubStep>(`/tasks/${taskId}/substeps`, { text });
-    if (res.success && res.data) {
-      set((s) => ({ substeps: [...s.substeps, res.data!] }));
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return;
+
+    const existing = get().substeps;
+    const maxOrder = existing.length > 0 ? Math.max(...existing.map((s) => s.sort_order)) : 0;
+
+    const { data, error } = await supabase
+      .from('substeps')
+      .insert({ user_id: user.id, task_id: taskId, text, sort_order: maxOrder + 1000 })
+      .select()
+      .single();
+
+    if (!error && data) {
+      set((s) => ({ substeps: [...s.substeps, data] }));
     }
   },
 
   updateSubstep: async (id, updates) => {
-    const res = await api.patch<SubStep>(`/substeps/${id}`, updates);
-    if (res.success && res.data) {
-      set((s) => ({ substeps: s.substeps.map((ss) => ss.id === id ? res.data! : ss) }));
+    const { data, error } = await supabase
+      .from('substeps')
+      .update(updates)
+      .eq('id', id)
+      .select()
+      .single();
+
+    if (!error && data) {
+      set((s) => ({ substeps: s.substeps.map((ss) => ss.id === id ? data : ss) }));
     }
   },
 
   deleteSubstep: async (id) => {
-    const res = await api.delete(`/substeps/${id}`);
-    if (res.success) {
+    const { error } = await supabase.from('substeps').delete().eq('id', id);
+    if (!error) {
       set((s) => ({ substeps: s.substeps.filter((ss) => ss.id !== id) }));
     }
   },
 
   startSession: async (taskId) => {
-    const res = await api.post<Session>(`/tasks/${taskId}/sessions`);
-    if (res.success && res.data) {
-      set((s) => ({ sessions: [...s.sessions, res.data!], activeSession: res.data! }));
-      return res.data;
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return null;
+
+    const now = new Date().toISOString();
+    const { data, error } = await supabase
+      .from('sessions')
+      .insert({ user_id: user.id, task_id: taskId, started_at: now, last_heartbeat_at: now })
+      .select()
+      .single();
+
+    if (!error && data) {
+      set((s) => ({ sessions: [...s.sessions, data], activeSession: data }));
+      return data;
     }
     return null;
   },
 
   endSession: async (id) => {
-    const res = await api.post<Session>(`/sessions/${id}/end`);
-    if (res.success) {
+    const now = new Date().toISOString();
+    const { data } = await supabase
+      .from('sessions')
+      .update({ ended_at: now })
+      .eq('id', id)
+      .select()
+      .single();
+
+    if (data) {
       set((s) => ({
-        sessions: s.sessions.map((ses) => ses.id === id ? { ...ses, ended_at: new Date().toISOString() } : ses),
+        sessions: s.sessions.map((ses) => ses.id === id ? data : ses),
         activeSession: s.activeSession?.id === id ? null : s.activeSession,
       }));
     }
   },
 
+  heartbeatSession: async (id) => {
+    const now = new Date().toISOString();
+    await supabase
+      .from('sessions')
+      .update({ last_heartbeat_at: now })
+      .eq('id', id);
+  },
+
   ensureSession: async (taskId) => {
-    // Sessions are now presence-based — started explicitly when TaskDetail
-    // mounts for an active task. This just returns the current one if present,
-    // and as a safety net, starts one if somehow missing.
     const existing = get().activeSession;
     if (existing) return existing;
     return get().startSession(taskId);
@@ -116,49 +146,99 @@ export const useTaskDetailStore = create<TaskDetailState>((set, get) => ({
   addLogEntry: async (taskId, text) => {
     const trimmed = text.trim();
     if (!trimmed) return null;
+
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return null;
+
     const session = await get().ensureSession(taskId);
     if (!session) return null;
-    const res = await api.post<LogEntry>(`/tasks/${taskId}/logs`, {
-      session_id: session.id,
-      transcript: trimmed,
-    });
-    if (res.success && res.data) {
-      set((s) => ({ logEntries: [...s.logEntries, res.data!] }));
-      return res.data;
+
+    const { data, error } = await supabase
+      .from('log_entries')
+      .insert({
+        user_id: user.id,
+        task_id: taskId,
+        session_id: session.id,
+        transcript: trimmed,
+      })
+      .select()
+      .single();
+
+    if (!error && data) {
+      set((s) => ({ logEntries: [...s.logEntries, data] }));
+      return data;
     }
     return null;
   },
 
   deleteLogEntry: async (id) => {
-    const res = await api.delete(`/logs/${id}`);
-    if (res.success) {
+    const { error } = await supabase.from('log_entries').delete().eq('id', id);
+    if (!error) {
       set((s) => ({ logEntries: s.logEntries.filter((le) => le.id !== id) }));
     }
   },
 
-  // SSE handlers
-  handleSubstepCreated: ({ substep }) => set((s) => ({ substeps: [...s.substeps, substep] })),
-  handleSubstepUpdated: ({ substep }) => set((s) => ({ substeps: s.substeps.map((ss) => ss.id === substep.id ? substep : ss) })),
-  handleSubstepDeleted: ({ substepId }) => set((s) => ({ substeps: s.substeps.filter((ss) => ss.id !== substepId) })),
-  handleSessionStarted: ({ session }) => set((s) => ({ sessions: [...s.sessions, session], activeSession: session })),
-  handleSessionEnded: ({ session }) => set((s) => ({
-    sessions: s.sessions.map((ses) => ses.id === session.id ? session : ses),
-    activeSession: s.activeSession?.id === session.id ? null : s.activeSession,
-  })),
-  handleSessionSummary: ({ session }) => set((s) => ({
-    sessions: s.sessions.map((ses) => ses.id === session.id ? session : ses),
-  })),
-  handleLogEntryCreated: ({ entry }) => set((s) => ({
-    // Deduplicate: if an optimistic insert already added this entry (same id),
-    // replace it rather than appending a duplicate. This handles the race where
-    // LogComposer inserts from the HTTP response and the SSE event arrives later.
-    logEntries: s.logEntries.some((le) => le.id === entry.id)
-      ? s.logEntries.map((le) => le.id === entry.id ? entry : le)
-      : [...s.logEntries, entry],
-  })),
-  handleLogEntryUpdated: ({ entry }) => set((s) => ({ logEntries: s.logEntries.map((le) => le.id === entry.id ? entry : le) })),
-  handleLogEntryDeleted: ({ entryId }) => set((s) => ({ logEntries: s.logEntries.filter((le) => le.id !== entryId) })),
-  handleTranscriptAnalyzed: ({ entryId, cleaned_text }) => set((s) => ({
-    logEntries: s.logEntries.map((le) => le.id === entryId ? { ...le, cleaned_text } : le),
-  })),
+  subscribeRealtime: (taskId) => {
+    const channel = supabase
+      .channel(`task-detail-${taskId}`)
+      .on<SubStep>(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'substeps', filter: `task_id=eq.${taskId}` },
+        (payload: RealtimePostgresChangesPayload<SubStep>) => {
+          if (payload.eventType === 'INSERT') {
+            set((s) => {
+              if (s.substeps.some((ss) => ss.id === payload.new.id)) return s;
+              return { substeps: [...s.substeps, payload.new] };
+            });
+          } else if (payload.eventType === 'UPDATE') {
+            set((s) => ({ substeps: s.substeps.map((ss) => ss.id === payload.new.id ? payload.new : ss) }));
+          } else if (payload.eventType === 'DELETE' && payload.old?.id) {
+            set((s) => ({ substeps: s.substeps.filter((ss) => ss.id !== payload.old!.id) }));
+          }
+        }
+      )
+      .on<Session>(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'sessions', filter: `task_id=eq.${taskId}` },
+        (payload: RealtimePostgresChangesPayload<Session>) => {
+          if (payload.eventType === 'INSERT') {
+            const session = payload.new;
+            set((s) => {
+              if (s.sessions.some((ses) => ses.id === session.id)) return s;
+              return {
+                sessions: [...s.sessions, session],
+                activeSession: !session.ended_at ? session : s.activeSession,
+              };
+            });
+          } else if (payload.eventType === 'UPDATE') {
+            const session = payload.new;
+            set((s) => ({
+              sessions: s.sessions.map((ses) => ses.id === session.id ? session : ses),
+              activeSession: s.activeSession?.id === session.id
+                ? (session.ended_at ? null : session)
+                : s.activeSession,
+            }));
+          }
+        }
+      )
+      .on<LogEntry>(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'log_entries', filter: `task_id=eq.${taskId}` },
+        (payload: RealtimePostgresChangesPayload<LogEntry>) => {
+          if (payload.eventType === 'INSERT') {
+            set((s) => {
+              if (s.logEntries.some((le) => le.id === payload.new.id)) return s;
+              return { logEntries: [...s.logEntries, payload.new] };
+            });
+          } else if (payload.eventType === 'UPDATE') {
+            set((s) => ({ logEntries: s.logEntries.map((le) => le.id === payload.new.id ? payload.new : le) }));
+          } else if (payload.eventType === 'DELETE' && payload.old?.id) {
+            set((s) => ({ logEntries: s.logEntries.filter((le) => le.id !== payload.old!.id) }));
+          }
+        }
+      )
+      .subscribe();
+
+    return () => { supabase.removeChannel(channel); };
+  },
 }));

@@ -1,17 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { api } from '../lib/api';
-
-/**
- * Presence-based session heartbeat.
- *
- * While the tab is visible AND focused, pings POST /sessions/:id/heartbeat
- * every HEARTBEAT_INTERVAL_MS. When the tab is hidden or blurred, the pings
- * stop — the server sweeper will auto-close the session after its idle
- * cutoff. This keeps session duration honest: it only accumulates while the
- * user is actually looking at the app.
- *
- * On unmount or page unload, we attempt a best-effort end-session call.
- */
+import { supabase } from '../lib/supabase';
 
 const HEARTBEAT_INTERVAL_MS = 15_000;
 
@@ -38,18 +26,21 @@ export function useSessionHeartbeat(
 
     const sendBeat = async () => {
       if (!isPresent()) return;
-      const res = await api.post<{ last_heartbeat_at: string }>(`/sessions/${sessionId}/heartbeat`);
+      const now = new Date().toISOString();
+      const { error } = await supabase
+        .from('sessions')
+        .update({ last_heartbeat_at: now })
+        .eq('id', sessionId)
+        .is('ended_at', null);
+
       if (cancelled) return;
-      // Server returns 410 if the session is already ended (likely swept).
-      // api.request always returns a normalized object, so we infer from success.
-      if (!res.success && res.error === 'session_ended') {
+      if (error) {
         onEndedRef.current?.();
       }
     };
 
     const start = () => {
       if (intervalId != null) return;
-      // Fire one immediately so the server knows we're here, then interval.
       void sendBeat();
       intervalId = window.setInterval(() => { void sendBeat(); }, HEARTBEAT_INTERVAL_MS);
     };
@@ -66,18 +57,18 @@ export function useSessionHeartbeat(
       else stop();
     };
 
-    // Initial state
     handleVisibility();
 
     document.addEventListener('visibilitychange', handleVisibility);
     window.addEventListener('focus', handleVisibility);
     window.addEventListener('blur', handleVisibility);
 
-    // On tab close, try to end the session cleanly. Uses the centralized
-    // api.keepalivePost so base-URL config stays in one place (sendBeacon
-    // can't set Authorization headers, hence keepalive fetch instead).
     const handleBeforeUnload = () => {
-      api.keepalivePost(`/sessions/${sessionId}/end`);
+      const now = new Date().toISOString();
+      navigator.sendBeacon?.(
+        `${import.meta.env.VITE_SUPABASE_URL}/rest/v1/sessions?id=eq.${sessionId}`,
+        JSON.stringify({ ended_at: now })
+      );
     };
     window.addEventListener('beforeunload', handleBeforeUnload);
     window.addEventListener('pagehide', handleBeforeUnload);

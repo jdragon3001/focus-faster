@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import { api } from '../lib/api';
+import { supabase } from '../lib/supabase';
 import { useTasksStore } from '../stores/tasks';
 import type { ReportData, ReportTaskEntry, Group } from '../types';
 
@@ -120,13 +120,78 @@ export function Reports() {
     setIsLoading(true);
     setSummary(null);
     const range = getDateRange(preset);
-    const params = new URLSearchParams({ start_date: range.start, end_date: range.end });
-    if (groupFilter) params.set('group_id', groupFilter);
 
-    const res = await api.get<ReportData>(`/reports/data?${params}`);
-    if (res.success && res.data) {
-      setReport(res.data);
+    let taskQuery = supabase
+      .from('tasks')
+      .select('*')
+      .eq('status', 'completed')
+      .gte('ended_at', range.start)
+      .lt('ended_at', range.end)
+      .order('ended_at', { ascending: false });
+
+    if (groupFilter) {
+      taskQuery = taskQuery.eq('group_id', groupFilter);
     }
+
+    const { data: tasks } = await taskQuery;
+    if (!tasks || tasks.length === 0) {
+      setReport({
+        start_date: range.start,
+        end_date: range.end,
+        group_filter: groupFilter,
+        tasks: [],
+        total_tasks: 0,
+        total_session_minutes: 0,
+      });
+      setIsLoading(false);
+      return;
+    }
+
+    const taskIds = tasks.map((t) => t.id);
+    const { data: groups } = await supabase.from('groups').select('id, name');
+    const groupMap = new Map((groups ?? []).map((g) => [g.id, g.name]));
+
+    const { data: logEntries } = await supabase
+      .from('log_entries')
+      .select('task_id, cleaned_text, transcript, created_at')
+      .in('task_id', taskIds)
+      .gte('created_at', range.start)
+      .lt('created_at', range.end)
+      .order('created_at', { ascending: true });
+
+    const { data: sessions } = await supabase
+      .from('sessions')
+      .select('task_id, started_at, ended_at')
+      .in('task_id', taskIds)
+      .not('ended_at', 'is', null);
+
+    const reportTasks: ReportTaskEntry[] = tasks.map((task) => {
+      const taskLogs = (logEntries ?? []).filter((le) => le.task_id === task.id);
+      const taskSessions = (sessions ?? []).filter((s) => s.task_id === task.id);
+      let totalMs = 0;
+      for (const s of taskSessions) {
+        if (s.started_at && s.ended_at) {
+          const diff = new Date(s.ended_at).getTime() - new Date(s.started_at).getTime();
+          if (diff > 0) totalMs += diff;
+        }
+      }
+      return {
+        task,
+        group_name: groupMap.get(task.group_id) ?? 'Unknown',
+        log_entries: taskLogs.map((le) => ({ text: le.cleaned_text || le.transcript, created_at: le.created_at })),
+        session_minutes: Math.round(totalMs / 60000),
+      };
+    });
+
+    const totalMinutes = reportTasks.reduce((sum, t) => sum + t.session_minutes, 0);
+    setReport({
+      start_date: range.start,
+      end_date: range.end,
+      group_filter: groupFilter,
+      tasks: reportTasks,
+      total_tasks: tasks.length,
+      total_session_minutes: totalMinutes,
+    });
     setIsLoading(false);
   }, [preset, groupFilter]);
 
@@ -138,13 +203,15 @@ export function Reports() {
     if (!report || report.total_tasks === 0) return;
     setIsSummarizing(true);
     const range = getDateRange(preset);
-    const res = await api.post<string | null>('/reports/summary', {
-      start_date: range.start,
-      end_date: range.end,
-      group_id: groupFilter,
+    const { data, error } = await supabase.functions.invoke('report-summary', {
+      body: {
+        start_date: range.start,
+        end_date: range.end,
+        group_id: groupFilter,
+      },
     });
-    if (res.success) {
-      setSummary(res.data ?? null);
+    if (!error && data?.summary) {
+      setSummary(data.summary as string);
     }
     setIsSummarizing(false);
   }, [report, preset, groupFilter]);

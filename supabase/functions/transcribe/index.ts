@@ -1,0 +1,198 @@
+import { corsHeaders } from '../_shared/cors.ts';
+import { getUser } from '../_shared/supabase.ts';
+import OpenAI from 'npm:openai@4';
+import Anthropic from 'npm:@anthropic-ai/sdk@0.39';
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') {
+    return new Response('ok', { headers: corsHeaders });
+  }
+
+  try {
+    const { user, client } = await getUser(req);
+    const { audio, mimeType, taskId, sessionId } = await req.json();
+
+    if (!audio || !taskId || !sessionId) {
+      return new Response(JSON.stringify({ error: 'audio, taskId, and sessionId required' }), {
+        status: 400,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    const audioBuffer = Uint8Array.from(atob(audio), (c) => c.charCodeAt(0));
+    if (audioBuffer.length < 1024) {
+      return new Response(JSON.stringify({ error: 'Recording too short' }), {
+        status: 422,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    // Verify task ownership
+    const { data: task } = await client.from('tasks').select('id, title').eq('id', taskId).single();
+    if (!task) {
+      return new Response(JSON.stringify({ error: 'Task not found' }), {
+        status: 404,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    // Transcribe with Whisper
+    const ext = mimeType?.includes('mp4') ? 'mp4' : mimeType?.includes('ogg') ? 'ogg' : 'webm';
+    const file = new File([audioBuffer], `recording.${ext}`, { type: mimeType || 'audio/webm' });
+    const openai = new OpenAI({ apiKey: Deno.env.get('OPENAI_API_KEY')! });
+    const transcription = await openai.audio.transcriptions.create({ model: 'whisper-1', file });
+
+    const transcript = transcription.text?.trim();
+    if (!transcript || transcript.length < 3) {
+      return new Response(JSON.stringify({ error: 'Transcription empty' }), {
+        status: 422,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    // Save raw log entry
+    const { data: logEntry } = await client
+      .from('log_entries')
+      .insert({ user_id: user.id, task_id: taskId, session_id: sessionId, transcript })
+      .select()
+      .single();
+
+    // Fire Claude analysis asynchronously (don't block response)
+    const analyzeAsync = async () => {
+      try {
+        const { data: substeps } = await client
+          .from('substeps')
+          .select('id, text, completed')
+          .eq('task_id', taskId)
+          .order('sort_order', { ascending: true });
+
+        const { data: recentLogs } = await client
+          .from('log_entries')
+          .select('cleaned_text, transcript')
+          .eq('task_id', taskId)
+          .order('created_at', { ascending: false })
+          .limit(5);
+
+        const { data: candidateTasks } = await client
+          .from('tasks')
+          .select('id, title')
+          .eq('status', 'active')
+          .neq('id', taskId)
+          .order('created_at', { ascending: false })
+          .limit(20);
+
+        const substepList = (substeps ?? [])
+          .map((s) => `- [${s.completed ? 'x' : ' '}] (id: ${s.id}) ${s.text}`)
+          .join('\n');
+
+        const recentLogList = (recentLogs ?? [])
+          .map((l) => `- ${l.cleaned_text || l.transcript}`)
+          .join('\n');
+
+        const candidateList = (candidateTasks ?? [])
+          .map((t) => `- (id: ${t.id}) ${t.title}`)
+          .join('\n');
+
+        const anthropic = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY')! });
+        const response = await anthropic.messages.create({
+          model: 'claude-sonnet-4-20250514',
+          max_tokens: 1024,
+          system: `You are analyzing a voice-transcribed work log for a task-tracking app.
+
+The user is currently viewing a specific task and just spoke about their work. Your job is to figure out:
+- Whether they're actually talking about the current task or might be on the wrong one
+- Which existing sub-steps they completed
+- Any NEW things they said they finished that don't match existing sub-steps
+- Any NEW things they said they still need to do
+
+Return a JSON object with this exact shape:
+{
+  "cleaned_text": "<concise past-tense changelog sentence, 1-2 sentences max>",
+  "completed_substeps": [ { "id": "<existing_substep_id>", "confidence": <0-1> } ],
+  "new_done_items": [ "<brief actionable past-tense item>" ],
+  "new_todo_items": [ "<brief actionable future item>" ]
+}
+
+CRITICAL rules:
+- Keep item titles short (under 8 words), capitalize first letter.
+- cleaned_text should be a proper sentence.
+- Return ONLY valid JSON.`,
+          messages: [{
+            role: 'user',
+            content: `Current task: ${task.title}
+
+Sub-steps:
+${substepList || '(none)'}
+
+Recent logs:
+${recentLogList || '(none)'}
+
+New transcript:
+"${transcript}"`,
+          }],
+        });
+
+        const text = response.content[0].type === 'text' ? response.content[0].text : '';
+        let parsed: Record<string, unknown>;
+        try { parsed = JSON.parse(text); } catch { parsed = {}; }
+
+        const cleanedText = typeof parsed.cleaned_text === 'string' ? parsed.cleaned_text : transcript;
+
+        // Update log entry with cleaned text
+        await client.from('log_entries').update({ cleaned_text: cleanedText }).eq('id', logEntry!.id);
+
+        // Mark completed substeps
+        const completedSubsteps = Array.isArray(parsed.completed_substeps) ? parsed.completed_substeps : [];
+        for (const cs of completedSubsteps) {
+          const item = cs as { id?: string; confidence?: number };
+          if (typeof item.id === 'string' && typeof item.confidence === 'number' && item.confidence >= 0.85) {
+            await client
+              .from('substeps')
+              .update({ completed: true, completed_at: new Date().toISOString() })
+              .eq('id', item.id)
+              .eq('task_id', taskId)
+              .eq('completed', false);
+          }
+        }
+
+        // Insert new done/todo items as substeps
+        const maxOrderRes = await client
+          .from('substeps')
+          .select('sort_order')
+          .eq('task_id', taskId)
+          .order('sort_order', { ascending: false })
+          .limit(1);
+        let nextOrder = ((maxOrderRes.data?.[0]?.sort_order) ?? 0) + 1000;
+
+        const newDone = Array.isArray(parsed.new_done_items) ? parsed.new_done_items.filter((s: unknown) => typeof s === 'string').slice(0, 10) : [];
+        for (const title of newDone) {
+          const now = new Date().toISOString();
+          await client.from('substeps').insert({ user_id: user.id, task_id: taskId, text: (title as string).slice(0, 200), completed: true, completed_at: now, sort_order: nextOrder });
+          nextOrder += 1000;
+        }
+
+        const newTodo = Array.isArray(parsed.new_todo_items) ? parsed.new_todo_items.filter((s: unknown) => typeof s === 'string').slice(0, 10) : [];
+        for (const title of newTodo) {
+          await client.from('substeps').insert({ user_id: user.id, task_id: taskId, text: (title as string).slice(0, 200), completed: false, sort_order: nextOrder });
+          nextOrder += 1000;
+        }
+      } catch (err) {
+        console.error('Claude analysis failed:', err);
+      }
+    };
+
+    // Don't await — let it run in background
+    EdgeRuntime.waitUntil?.(analyzeAsync()) ?? analyzeAsync();
+
+    return new Response(JSON.stringify({ transcript, logEntry }), {
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Internal error';
+    const status = message === 'Unauthorized' ? 401 : 500;
+    return new Response(JSON.stringify({ error: message }), {
+      status,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
+  }
+});

@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { api } from '../lib/api';
+import { supabase } from '../lib/supabase';
 
 interface SettingsState {
   settings: Record<string, unknown>;
@@ -13,17 +13,35 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   loaded: false,
 
   fetchSettings: async () => {
-    const res = await api.get<Record<string, unknown>>('/settings');
-    if (res.success && res.data) {
-      set({ settings: res.data, loaded: true });
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return;
+
+    const { data } = await supabase
+      .from('user_settings')
+      .select('settings')
+      .eq('user_id', user.id)
+      .single();
+
+    if (data) {
+      set({ settings: data.settings as Record<string, unknown>, loaded: true });
+    } else {
+      set({ loaded: true });
     }
   },
 
   updateSetting: async (key, value) => {
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return;
+
     const previous = get().settings;
-    set({ settings: { ...previous, [key]: value } });
-    const res = await api.put('/settings', { [key]: value });
-    if (!res.success) {
+    const updated = { ...previous, [key]: value };
+    set({ settings: updated });
+
+    const { error } = await supabase
+      .from('user_settings')
+      .upsert({ user_id: user.id, settings: updated as unknown as Record<string, never> });
+
+    if (error) {
       set({ settings: previous });
     }
   },

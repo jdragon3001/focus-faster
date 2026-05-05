@@ -1,6 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
 import { useTaskDetailStore } from '../stores/task-detail';
-import { sseClient } from '../lib/sse';
 
 export function SubstepList({ taskId }: { taskId: string }) {
   const { substeps, createSubstep, updateSubstep, deleteSubstep } = useTaskDetailStore();
@@ -10,25 +9,13 @@ export function SubstepList({ taskId }: { taskId: string }) {
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const newInputRef = useRef<HTMLInputElement>(null);
 
-  // Listen for Claude substep suggestions
-  useEffect(() => {
-    const unsub = sseClient.subscribe('substep-suggestions', (data) => {
-      const d = data as { taskId: string; suggestions: string[] };
-      if (d.taskId !== taskId) return;
-      const existingTexts = new Set(substeps.map((s) => s.text.toLowerCase()));
-      setSuggestions(d.suggestions.filter((s) => !existingTexts.has(s.toLowerCase())));
-    });
-    return unsub;
-  }, [taskId, substeps]);
-
-  // Clear suggestions when task changes
   useEffect(() => {
     setSuggestions([]);
   }, [taskId]);
 
   const sorted = [...substeps].sort((a, b) => {
     if (a.completed !== b.completed) return a.completed ? 1 : -1;
-    return a.order - b.order;
+    return a.sort_order - b.sort_order;
   });
 
   const handleAdd = async () => {
