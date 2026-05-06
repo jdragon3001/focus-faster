@@ -5,7 +5,6 @@ import { useSettingsStore } from '../stores/settings';
 import { useSessionHeartbeat } from '../hooks/useSessionHeartbeat';
 import { SubstepList } from './SubstepList';
 import { LogTimeline } from './LogTimeline';
-import { LogComposer } from './LogComposer';
 
 function formatDurationMs(ms: number): string {
   const totalMin = Math.floor(ms / 60000);
@@ -136,11 +135,6 @@ export function TaskDetail() {
     }
   };
 
-  const handleDelete = async () => {
-    await deleteTask(task.id);
-    setCurrentTask(null);
-  };
-
   return (
     <div className="flex-1 flex flex-col bg-white dark:bg-slate-900 min-h-0">
       {/* Mobile back button */}
@@ -153,26 +147,52 @@ export function TaskDetail() {
         </svg>
         Back
       </button>
-      {/* Title + time info */}
-      <div className="px-6 pt-5 pb-4">
-        {editingTitle ? (
-          <input
-            ref={titleInputRef}
-            value={titleValue}
-            onChange={(e) => setTitleValue(e.target.value)}
-            onBlur={handleTitleSave}
-            onKeyDown={(e) => { if (e.key === 'Enter') handleTitleSave(); if (e.key === 'Escape') setEditingTitle(false); }}
-            autoFocus
-            className="w-full text-xl font-semibold bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md px-3 py-1.5 text-slate-900 dark:text-slate-100 outline-none focus:border-slate-400 dark:focus:border-slate-500"
-          />
-        ) : (
-          <h2
-            onClick={() => { setEditingTitle(true); setTitleValue(task.title); }}
-            className="text-xl font-semibold text-slate-900 dark:text-slate-100 cursor-text hover:text-black dark:hover:text-white transition-colors"
-          >
-            {task.title}
-          </h2>
-        )}
+
+      {/* Header: title + Mark Complete / Reopen */}
+      <div className="px-6 pt-5 pb-4 flex-shrink-0">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex-1 min-w-0">
+            {editingTitle ? (
+              <input
+                ref={titleInputRef}
+                value={titleValue}
+                onChange={(e) => setTitleValue(e.target.value)}
+                onBlur={handleTitleSave}
+                onKeyDown={(e) => { if (e.key === 'Enter') handleTitleSave(); if (e.key === 'Escape') setEditingTitle(false); }}
+                autoFocus
+                className="w-full text-xl font-semibold bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md px-3 py-1.5 text-slate-900 dark:text-slate-100 outline-none focus:border-slate-400 dark:focus:border-slate-500"
+              />
+            ) : (
+              <h2
+                onClick={() => { setEditingTitle(true); setTitleValue(task.title); }}
+                className="text-xl font-semibold text-slate-900 dark:text-slate-100 cursor-text hover:text-black dark:hover:text-white transition-colors"
+              >
+                {task.title}
+              </h2>
+            )}
+          </div>
+          {task.status === 'active' && (
+            <button
+              onClick={handleComplete}
+              className={`flex-shrink-0 px-3 py-1 rounded-md text-xs font-medium transition-colors ${
+                completionBehavior === 'delete'
+                  ? 'bg-red-100 dark:bg-red-900/30 hover:bg-red-200 dark:hover:bg-red-800/40 text-red-600 dark:text-red-400'
+                  : 'bg-emerald-100 dark:bg-emerald-900/20 hover:bg-emerald-200 dark:hover:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400'
+              }`}
+            >
+              {completionBehavior === 'delete' ? 'Complete & Delete' : 'Mark Complete'}
+            </button>
+          )}
+          {task.status === 'completed' && (
+            <button
+              onClick={handleResumeTask}
+              className="flex-shrink-0 px-3 py-1 rounded-md bg-accent-purple/15 text-accent-purple hover:bg-accent-purple/25 text-xs font-medium transition-colors"
+            >
+              Reopen
+            </button>
+          )}
+        </div>
+
         <div className="mt-1 text-xs text-slate-500">
           {activeSession && (
             <span>Session: {formatDurationMs(sessionElapsed)} &middot; </span>
@@ -194,56 +214,16 @@ export function TaskDetail() {
       </div>
 
       {/* Substeps */}
-      <div className="px-6 pb-4">
+      <div className="px-6 pb-4 flex-shrink-0">
+        <h3 className="text-[10px] uppercase tracking-wider text-slate-500 font-medium mb-2">
+          Sub-steps
+        </h3>
         <SubstepList taskId={task.id} />
       </div>
 
       {/* Log timeline */}
       <div className="flex-1 min-h-0 overflow-hidden flex flex-col px-2">
         <LogTimeline />
-      </div>
-
-      {/* Composer + actions footer */}
-      <div
-        className="px-4 md:px-6 py-3 border-t border-slate-200 dark:border-white/5 flex flex-col gap-2"
-        style={{ paddingBottom: 'calc(0.75rem + env(safe-area-inset-bottom, 0px))' }}
-      >
-        {task.status === 'active' && (
-          <LogComposer taskId={task.id} />
-        )}
-        <div className="flex gap-2 items-center flex-wrap">
-          {task.status === 'active' ? (
-            <>
-              <div className="flex-1" />
-              <button
-                onClick={handleComplete}
-                className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
-                  completionBehavior === 'delete'
-                    ? 'bg-red-100 dark:bg-red-900/20 hover:bg-red-200 dark:hover:bg-red-900/30 text-red-600 dark:text-red-400'
-                    : 'bg-emerald-100 dark:bg-accent-green/10 text-emerald-700 dark:text-accent-green hover:bg-emerald-200 dark:hover:bg-accent-green/20'
-                }`}
-              >
-                {completionBehavior === 'delete' ? 'Complete & Delete' : 'Mark Complete'}
-              </button>
-            </>
-          ) : (
-            <>
-              <button
-                onClick={handleResumeTask}
-                className="px-3 py-1.5 rounded-md bg-accent-purple/20 text-accent-purple hover:bg-accent-purple/30 text-xs font-medium transition-colors"
-              >
-                Reopen Task
-              </button>
-              <div className="flex-1" />
-              <button
-                onClick={handleDelete}
-                className="px-3 py-1.5 rounded-md bg-red-900/30 hover:bg-red-800/40 text-red-400 hover:text-red-300 text-xs font-medium transition-colors"
-              >
-                Delete
-              </button>
-            </>
-          )}
-        </div>
       </div>
     </div>
   );

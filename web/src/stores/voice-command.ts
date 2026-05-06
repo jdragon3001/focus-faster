@@ -8,14 +8,18 @@ export type VoiceCommandPhase =
   | 'done'
   | 'error';
 
+export type VoiceCommandSource = 'global' | 'create_task' | 'log_update' | null;
+
 interface VoiceCommandState {
   phase: VoiceCommandPhase;
   transcript: string | null;
   summary: string | null;
   error: string | null;
   commandId: string | null;
+  activeSource: VoiceCommandSource;
 
   setPhase: (phase: VoiceCommandPhase) => void;
+  setActiveSource: (source: VoiceCommandSource) => void;
   setTranscribing: (transcript?: string) => void;
   setAnalyzing: (commandId: string, transcript: string) => void;
   setDone: (summary: string) => void;
@@ -31,8 +35,10 @@ export const useVoiceCommandStore = create<VoiceCommandState>((set, get) => ({
   summary: null,
   error: null,
   commandId: null,
+  activeSource: null,
 
   setPhase: (phase) => set({ phase }),
+  setActiveSource: (source) => set({ activeSource: source }),
 
   setTranscribing: (transcript) => set({ phase: 'transcribing', transcript: transcript ?? null }),
 
@@ -52,6 +58,7 @@ export const useVoiceCommandStore = create<VoiceCommandState>((set, get) => ({
     summary: null,
     error: null,
     commandId: null,
+    activeSource: null,
   }),
 
   handleCommandResult: (data) => {

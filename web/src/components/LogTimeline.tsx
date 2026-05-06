@@ -1,10 +1,13 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useTaskDetailStore } from '../stores/task-detail';
-import { supabase } from '../lib/supabase';
-import type { Session, LogEntry } from '../types';
 import { useTasksStore } from '../stores/tasks';
+import { useVoiceCommand } from '../hooks/useVoiceCommand';
+import { supabase } from '../lib/supabase';
+import type { LogEntry } from '../types';
 
-function formatTime(iso: string): string {
+// ─── Formatting helpers ───────────────────────────────────────────
+
+function formatShortTime(iso: string): string {
   const d = new Date(iso);
   let h = d.getHours();
   const m = d.getMinutes();
@@ -13,145 +16,201 @@ function formatTime(iso: string): string {
   return `${h}:${m.toString().padStart(2, '0')}${ampm}`;
 }
 
-function formatSessionDate(iso: string): string {
+function formatDateLabel(iso: string): string {
   const d = new Date(iso);
   const now = new Date();
-  const isToday = d.toDateString() === now.toDateString();
-  const yesterday = new Date(now);
-  yesterday.setDate(yesterday.getDate() - 1);
-  const isYesterday = d.toDateString() === yesterday.toDateString();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const target = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const diffDays = Math.round((today.getTime() - target.getTime()) / 86400000);
 
-  if (isToday) return 'Today';
-  if (isYesterday) return 'Yesterday';
+  if (diffDays === 0) return 'Today';
+  if (diffDays === 1) return 'Yesterday';
   return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 
-function SessionDivider({ session, index }: { session: Session; index: number }) {
-  return (
-    <div className="flex items-center gap-3 px-4 py-3">
-      <div className="h-px flex-1 bg-slate-200 dark:bg-white/5" />
-      <span className="text-[10px] uppercase tracking-wider text-slate-500 font-medium whitespace-nowrap">
-        Session {index + 1} &middot; {formatSessionDate(session.started_at)}
-      </span>
-      <div className="h-px flex-1 bg-slate-200 dark:bg-white/5" />
-    </div>
-  );
+function formatHourLabel(iso: string): string {
+  const d = new Date(iso);
+  let h = d.getHours();
+  const ampm = h >= 12 ? 'pm' : 'am';
+  h = h % 12 || 12;
+  return `${h}${ampm}`;
 }
 
-function LogEntryRow({ entry }: { entry: LogEntry }) {
-  const deleteLogEntry = useTaskDetailStore((s) => s.deleteLogEntry);
-  const [expanded, setExpanded] = useState(false);
-  const [editing, setEditing] = useState(false);
-  const [editText, setEditText] = useState('');
+function getDateKey(iso: string): string {
+  const d = new Date(iso);
+  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+}
 
-  const text = entry.cleaned_text || entry.transcript;
-  const hasRaw = Boolean(entry.cleaned_text) && entry.transcript !== entry.cleaned_text;
-  const awaitingClean = !entry.cleaned_text;
+function getHourKey(iso: string): string {
+  const d = new Date(iso);
+  return `${getDateKey(iso)}-${d.getHours()}`;
+}
 
-  const handleStartEdit = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    setExpanded(true);
-    setEditing(true);
-    setEditText(text);
-  };
+// ─── Grouping ─────────────────────────────────────────────────────
 
-  const handleSaveEdit = async () => {
-    const trimmed = editText.trim();
-    if (trimmed && trimmed !== text) {
-      await supabase
-        .from('log_entries')
-        .update({ cleaned_text: trimmed })
-        .eq('id', entry.id);
+interface EntryGroup {
+  key: string;
+  label: string;
+  entries: LogEntry[];
+}
+
+function groupEntries(entries: LogEntry[], mode: 'days' | 'hours'): EntryGroup[] {
+  const sorted = [...entries].sort(
+    (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+  );
+
+  const groups = new Map<string, { label: string; entries: LogEntry[] }>();
+
+  for (const entry of sorted) {
+    const key = mode === 'hours' ? getHourKey(entry.created_at) : getDateKey(entry.created_at);
+    if (!groups.has(key)) {
+      const label =
+        mode === 'hours'
+          ? `${formatDateLabel(entry.created_at)} · ${formatHourLabel(entry.created_at)}`
+          : formatDateLabel(entry.created_at);
+      groups.set(key, { label, entries: [] });
     }
-    setEditing(false);
+    groups.get(key)!.entries.push(entry);
+  }
+
+  return [...groups.entries()].map(([key, g]) => ({
+    key,
+    label: g.label,
+    entries: g.entries,
+  }));
+}
+
+// ─── Inline Voice Mic ─────────────────────────────────────────────
+
+function InlineVoiceMic({ isEmpty }: { isEmpty: boolean }) {
+  const { phase: rawPhase, duration, summary, error, activeSource, toggle } = useVoiceCommand();
+  const phase = activeSource === 'log_update' || activeSource === null ? rawPhase : 'idle';
+
+  const handleClick = () => {
+    if (phase === 'recording') {
+      toggle();
+    } else if (phase === 'idle') {
+      toggle('log_update');
+    } else if (phase === 'done' || phase === 'error') {
+      toggle();
+    }
   };
 
-  const toggle = () => {
-    if (editing) return;
-    setExpanded((v) => !v);
-  };
+  if (isEmpty) {
+    return (
+      <div className="px-4 py-8 flex flex-col items-center gap-3 select-none">
+        <button
+          onClick={handleClick}
+          disabled={phase === 'transcribing' || phase === 'analyzing'}
+          className={`flex items-center gap-2.5 px-5 py-3 rounded-xl text-sm font-medium transition-all ${
+            phase === 'recording'
+              ? 'bg-accent-rose/15 text-accent-rose'
+              : phase === 'transcribing' || phase === 'analyzing'
+                ? 'bg-slate-100 dark:bg-slate-800/50 text-slate-400 cursor-wait'
+                : phase === 'done'
+                  ? 'bg-accent-green/15 text-accent-green'
+                  : phase === 'error'
+                    ? 'bg-accent-rose/10 text-accent-rose'
+                    : 'bg-accent-purple/10 text-accent-purple hover:bg-accent-purple/20 hover:scale-[1.02]'
+          }`}
+        >
+          {phase === 'recording' ? (
+            <>
+              <span className="w-2.5 h-2.5 rounded-sm bg-accent-rose animate-pulse" />
+              {duration}s — tap to stop
+            </>
+          ) : phase === 'transcribing' || phase === 'analyzing' ? (
+            <>
+              <svg className="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
+                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+              </svg>
+              Processing...
+            </>
+          ) : phase === 'done' && summary ? (
+            <>
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+              </svg>
+              <span className="truncate max-w-[200px]">{summary}</span>
+            </>
+          ) : phase === 'error' && error ? (
+            <span className="truncate max-w-[240px]">{error}</span>
+          ) : (
+            <>
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M19 11a7 7 0 01-14 0m7 7v4m-4 0h8M12 1a3 3 0 00-3 3v7a3 3 0 006 0V4a3 3 0 00-3-3z" />
+              </svg>
+              Record your first update
+            </>
+          )}
+        </button>
+      </div>
+    );
+  }
 
   return (
-    <div
-      role="button"
-      tabIndex={0}
-      aria-expanded={expanded}
-      onClick={toggle}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          toggle();
-        }
-      }}
-      className="group/log px-4 py-1.5 hover:bg-slate-50 dark:hover:bg-white/[0.02] transition-colors cursor-pointer outline-none focus-visible:bg-slate-100 dark:focus-visible:bg-white/[0.04]"
-    >
-      <div className="flex items-start gap-3">
-        <span className="text-[11px] text-text-muted tabular-nums flex-shrink-0 mt-0.5 w-14">
-          {formatTime(entry.created_at)}
-        </span>
-
-        {editing ? (
-          <input
-            autoFocus
-            value={editText}
-            onChange={(e) => setEditText(e.target.value)}
-            onClick={(e) => e.stopPropagation()}
-            onBlur={handleSaveEdit}
-            onKeyDown={(e) => {
-              e.stopPropagation();
-              if (e.key === 'Enter') handleSaveEdit();
-              if (e.key === 'Escape') setEditing(false);
-            }}
-            className="flex-1 bg-slate-100 dark:bg-slate-800/50 border border-slate-200 dark:border-white/5 text-slate-700 dark:text-slate-300 rounded-md px-2 py-0.5 text-sm outline-none focus:border-slate-400 dark:focus:border-slate-600"
-          />
+    <div className="flex justify-center py-3">
+      <button
+        onClick={handleClick}
+        disabled={phase === 'transcribing' || phase === 'analyzing'}
+        className={`group flex items-center gap-1.5 transition-all ${
+          phase === 'recording'
+            ? 'bg-accent-rose/15 text-accent-rose px-3 py-1.5 rounded-full text-xs font-medium'
+            : phase === 'transcribing' || phase === 'analyzing'
+              ? 'text-slate-400 cursor-wait px-3 py-1.5 rounded-full text-xs'
+              : phase === 'done'
+                ? 'text-accent-green px-3 py-1.5 rounded-full text-xs font-medium'
+                : phase === 'error'
+                  ? 'text-accent-rose px-3 py-1.5 rounded-full text-xs'
+                  : ''
+        }`}
+        title="Record a voice update"
+      >
+        {phase === 'recording' ? (
+          <>
+            <span className="w-2 h-2 rounded-sm bg-accent-rose animate-pulse" />
+            {duration}s — tap to stop
+          </>
+        ) : phase === 'transcribing' || phase === 'analyzing' ? (
+          <>
+            <svg className="w-3.5 h-3.5 animate-spin" fill="none" viewBox="0 0 24 24">
+              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+            </svg>
+            Processing...
+          </>
+        ) : phase === 'done' && summary ? (
+          <>
+            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+            </svg>
+            <span className="truncate max-w-[180px]">{summary}</span>
+          </>
+        ) : phase === 'error' && error ? (
+          <span className="truncate max-w-[200px]">{error}</span>
         ) : (
-          <p className={`flex-1 text-sm leading-relaxed ${awaitingClean ? 'text-slate-400 italic dark:text-slate-500' : 'text-slate-700 dark:text-slate-300'}`}>
-            {text}
-            {awaitingClean && <span className="ml-2 text-[10px] text-slate-400">transcribing…</span>}
-          </p>
+          <svg
+            className="w-5 h-5 text-accent-purple/60 hover:text-accent-purple transition-colors"
+            fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}
+          >
+            <path strokeLinecap="round" strokeLinejoin="round" d="M19 11a7 7 0 01-14 0m7 7v4m-4 0h8M12 1a3 3 0 00-3 3v7a3 3 0 006 0V4a3 3 0 00-3-3z" />
+          </svg>
         )}
-
-        {!editing && (
-          <div className="flex gap-1 opacity-0 group-hover/log:opacity-100 focus-within:opacity-100 transition-opacity flex-shrink-0">
-            <button
-              onClick={handleStartEdit}
-              className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition-colors"
-              aria-label="Edit log entry"
-              title="Edit"
-            >
-              <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
-              </svg>
-            </button>
-            <button
-              onClick={(e) => { e.stopPropagation(); deleteLogEntry(entry.id); }}
-              className="text-slate-400 hover:text-red-400 transition-colors"
-              aria-label="Delete log entry"
-              title="Delete"
-            >
-              <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            </button>
-          </div>
-        )}
-      </div>
-
-      {expanded && !editing && hasRaw && (
-        <div className="mt-1.5 ml-[4.25rem] pl-3 border-l border-slate-200 dark:border-white/10 text-[11px] text-slate-500 dark:text-slate-400 italic leading-relaxed">
-          <div className="text-[9px] uppercase tracking-wider text-slate-400 dark:text-slate-600 not-italic font-medium mb-0.5">
-            Raw transcript
-          </div>
-          {entry.transcript}
-        </div>
-      )}
+      </button>
     </div>
   );
 }
+
+// ─── Main LogTimeline ─────────────────────────────────────────────
 
 export function LogTimeline() {
-  const { sessions, logEntries, fetchTaskDetail } = useTaskDetailStore();
+  const { logEntries, fetchTaskDetail, deleteLogEntry } = useTaskDetailStore();
   const currentTaskId = useTasksStore((s) => s.currentTaskId);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editText, setEditText] = useState('');
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [groupMode, setGroupMode] = useState<'days' | 'hours'>('days');
   const scrollRef = useRef<HTMLDivElement>(null);
   const prevCountRef = useRef(0);
 
@@ -163,56 +222,161 @@ export function LogTimeline() {
     prevCountRef.current = logEntries.length;
   }, [logEntries.length]);
 
-  // Poll for updates while any entry is still awaiting Claude analysis.
-  // SSE should deliver `transcript-analyzed` in real time, but if the
-  // connection is broken/buffered this ensures the UI never stays stuck
-  // on "transcribing…" indefinitely.
-  const hasPending = logEntries.some((e) => !e.cleaned_text);
-  useEffect(() => {
-    if (!hasPending || !currentTaskId) return;
-    const interval = setInterval(() => {
-      fetchTaskDetail(currentTaskId);
-    }, 3000);
-    return () => clearInterval(interval);
-  }, [hasPending, currentTaskId, fetchTaskDetail]);
+  const handleStartEdit = useCallback((entry: LogEntry) => {
+    setEditingId(entry.id);
+    setEditText(entry.cleaned_text || entry.transcript);
+  }, []);
 
-  if (sessions.length === 0 && logEntries.length === 0) {
-    return (
-      <div className="px-4 pt-4 text-text-muted text-xs">
-        No log entries yet. Type below or tap the mic to begin.
-      </div>
-    );
+  const handleSaveEdit = useCallback(async (id: string) => {
+    const trimmed = editText.trim();
+    if (trimmed) {
+      await supabase
+        .from('log_entries')
+        .update({ cleaned_text: trimmed })
+        .eq('id', id);
+    }
+    setEditingId(null);
+    if (currentTaskId) fetchTaskDetail(currentTaskId);
+  }, [editText, currentTaskId, fetchTaskDetail]);
+
+  if (logEntries.length === 0) {
+    return <InlineVoiceMic isEmpty />;
   }
 
-  // Group entries by session
-  const entriesBySession = new Map<string, LogEntry[]>();
-  for (const entry of logEntries) {
-    const list = entriesBySession.get(entry.session_id) ?? [];
-    list.push(entry);
-    entriesBySession.set(entry.session_id, list);
-  }
-  for (const [, list] of entriesBySession) {
-    list.sort((a, b) => a.created_at.localeCompare(b.created_at));
-  }
-
-  // Filter out empty sessions (no log entries and no summary)
-  const sortedSessions = [...sessions]
-    .filter((s) => entriesBySession.has(s.id) || s.summary)
-    .sort((a, b) => new Date(a.started_at).getTime() - new Date(b.started_at).getTime());
+  const groups = groupEntries(logEntries, groupMode);
 
   return (
-    <div ref={scrollRef} className="flex-1 overflow-y-auto min-h-0">
-      {sortedSessions.map((session, idx) => {
-        const sessionEntries = entriesBySession.get(session.id) ?? [];
-        return (
-          <div key={session.id}>
-            <SessionDivider session={session} index={idx} />
-            {sessionEntries.map((entry) => (
-              <LogEntryRow key={entry.id} entry={entry} />
-            ))}
+    <div className="flex-1 flex flex-col min-h-0">
+      {/* Group mode toggle */}
+      <div className="flex justify-end px-4 pb-1.5 flex-shrink-0">
+        <div className="flex bg-slate-100 dark:bg-slate-800/50 rounded p-0.5 gap-0.5">
+          <button
+            onClick={() => setGroupMode('days')}
+            className={`px-1.5 py-0.5 rounded text-[9px] transition-colors ${
+              groupMode === 'days'
+                ? 'bg-white text-slate-700 shadow-sm dark:bg-white/10 dark:text-slate-300'
+                : 'text-slate-400 hover:text-slate-600 dark:text-slate-600 dark:hover:text-slate-500'
+            }`}
+          >
+            Days
+          </button>
+          <button
+            onClick={() => setGroupMode('hours')}
+            className={`px-1.5 py-0.5 rounded text-[9px] transition-colors ${
+              groupMode === 'hours'
+                ? 'bg-white text-slate-700 shadow-sm dark:bg-white/10 dark:text-slate-300'
+                : 'text-slate-400 hover:text-slate-600 dark:text-slate-600 dark:hover:text-slate-500'
+            }`}
+          >
+            Hours
+          </button>
+        </div>
+      </div>
+
+      <div ref={scrollRef} className="flex-1 overflow-y-auto min-h-0">
+        {groups.map((group) => (
+          <div key={group.key} className="mb-2">
+            {/* Date/hour label */}
+            <div className="flex items-center gap-3 px-4 py-2 select-none">
+              <div className="h-px flex-1 bg-slate-200 dark:bg-white/5" />
+              <span className="text-[10px] uppercase tracking-wider text-slate-400 dark:text-slate-600 font-medium whitespace-nowrap">
+                {group.label}
+              </span>
+              <div className="h-px flex-1 bg-slate-200 dark:bg-white/5" />
+            </div>
+
+            {/* Entries with vertical timeline */}
+            <div className="px-4">
+              {group.entries.map((entry, idx) => {
+                const isExpanded = expandedId === entry.id;
+                const hasRaw = Boolean(entry.cleaned_text) && entry.transcript !== entry.cleaned_text;
+                const isLast = idx === group.entries.length - 1;
+
+                return (
+                  <div
+                    key={entry.id}
+                    onClick={() => {
+                      if (editingId === entry.id) return;
+                      setExpandedId(isExpanded ? null : entry.id);
+                    }}
+                    className="group flex items-stretch hover:bg-slate-50 dark:hover:bg-white/[0.02] transition-colors cursor-pointer rounded-md -mx-1 px-1"
+                  >
+                    {/* Timeline column */}
+                    <div className="flex flex-col items-center w-5 flex-shrink-0 mr-2.5">
+                      <div className="w-1.5 h-1.5 rounded-full bg-accent-purple/40 dark:bg-accent-purple/30 mt-2.5 flex-shrink-0" />
+                      {!isLast && (
+                        <div className="w-px flex-1 bg-slate-200 dark:bg-white/8 my-0.5" />
+                      )}
+                    </div>
+
+                    {/* Content */}
+                    <div className="flex-1 min-w-0 py-1.5">
+                      <div className="flex items-start gap-2">
+                        <span className="text-[11px] text-slate-400 dark:text-slate-600 mt-0.5 w-12 flex-shrink-0 tabular-nums">
+                          {formatShortTime(entry.created_at)}
+                        </span>
+
+                        {editingId === entry.id ? (
+                          <input
+                            autoFocus
+                            value={editText}
+                            onClick={(e) => e.stopPropagation()}
+                            onChange={(e) => setEditText(e.target.value)}
+                            onBlur={() => handleSaveEdit(entry.id)}
+                            onKeyDown={(e) => {
+                              e.stopPropagation();
+                              if (e.key === 'Enter') handleSaveEdit(entry.id);
+                              if (e.key === 'Escape') setEditingId(null);
+                            }}
+                            className="flex-1 bg-slate-100 border border-slate-300 rounded px-2 py-0.5 text-sm text-slate-900 outline-none focus:border-slate-400 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-100 dark:focus:border-slate-500"
+                          />
+                        ) : (
+                          <span className="flex-1 text-sm leading-relaxed text-slate-700 dark:text-slate-300">
+                            {entry.cleaned_text || entry.transcript}
+                          </span>
+                        )}
+
+                        {editingId !== entry.id && (
+                          <div className="flex items-center gap-1 flex-shrink-0 mt-0.5">
+                            <button
+                              onClick={(e) => { e.stopPropagation(); handleStartEdit(entry); }}
+                              className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition-opacity"
+                              title="Edit"
+                            >
+                              <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                                <path strokeLinecap="round" strokeLinejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+                              </svg>
+                            </button>
+                            <button
+                              onClick={(e) => { e.stopPropagation(); deleteLogEntry(entry.id); }}
+                              className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-red-400 transition-opacity"
+                              title="Delete"
+                            >
+                              <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                                <path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                              </svg>
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      {isExpanded && editingId !== entry.id && hasRaw && (
+                        <div className="mt-1.5 ml-14 pl-3 border-l border-slate-200 dark:border-white/10 text-[11px] text-slate-500 dark:text-slate-400 italic leading-relaxed">
+                          <div className="text-[9px] uppercase tracking-wider text-slate-400 dark:text-slate-600 not-italic font-medium mb-0.5">
+                            Raw transcript
+                          </div>
+                          {entry.transcript}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
-        );
-      })}
+        ))}
+        <InlineVoiceMic isEmpty={false} />
+      </div>
     </div>
   );
 }

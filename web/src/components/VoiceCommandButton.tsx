@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useVoiceCommand } from '../hooks/useVoiceCommand';
 
 function formatDuration(secs: number): string {
@@ -7,19 +8,34 @@ function formatDuration(secs: number): string {
 }
 
 export function VoiceCommandButton() {
-  const { phase, transcript, summary, error, duration, toggle, reset } = useVoiceCommand();
+  const { phase: rawPhase, transcript, summary, error, duration, activeSource, toggle, reset } = useVoiceCommand();
+  const [isHovered, setIsHovered] = useState(false);
+
+  const isOwnSource = activeSource === 'global' || activeSource === null;
+  const phase = isOwnSource ? rawPhase : 'idle';
+  const isActive = phase !== 'idle';
+  const showExpanded = isHovered || isActive;
 
   return (
-    <div className="fixed bottom-20 right-6 z-40 flex flex-col items-end gap-2">
-      {/* Feedback tooltip above the button */}
+    <div
+      className="fixed bottom-0 left-1/2 -translate-x-1/2 z-40 flex flex-col items-center pb-0"
+      onMouseEnter={() => setIsHovered(true)}
+      onMouseLeave={() => setIsHovered(false)}
+    >
+      {/* Invisible hover catch area — extends ~48px above the pill */}
+      {!isActive && (
+        <div className="w-24 h-12" />
+      )}
+
+      {/* Popover feedback */}
       {(phase === 'transcribing' || phase === 'analyzing') && (
-        <div className="bg-slate-800 border border-white/10 rounded-lg px-3 py-2 text-xs max-w-[240px] shadow-xl animate-in fade-in">
+        <div className="mb-2 bg-slate-800 border border-white/10 rounded-lg px-3 py-2 text-xs max-w-[220px] shadow-xl animate-in fade-in slide-in-from-bottom-2 duration-200">
           <div className="flex items-start justify-between gap-2">
             <div className="flex-1 min-w-0">
               {transcript ? (
                 <>
                   <div className="text-slate-500 text-[10px] mb-1">Heard:</div>
-                  <div className="text-slate-300 italic break-words">"{transcript}"</div>
+                  <div className="text-slate-300 italic break-words">&ldquo;{transcript}&rdquo;</div>
                 </>
               ) : (
                 <div className="text-slate-300">Transcribing...</div>
@@ -45,55 +61,23 @@ export function VoiceCommandButton() {
         </div>
       )}
       {phase === 'done' && summary && (
-        <div className="bg-slate-800 border border-accent-green/20 rounded-lg px-3 py-2 text-xs max-w-[280px] shadow-xl animate-in fade-in">
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex-1 min-w-0">
-              {transcript && (
-                <div className="mb-1.5">
-                  <div className="text-slate-500 text-[10px]">Heard:</div>
-                  <div className="text-slate-400 italic break-words text-[11px]">"{transcript}"</div>
-                </div>
-              )}
-              <div className="flex items-center gap-1.5 text-accent-green mb-1">
-                <svg className="w-3 h-3 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                </svg>
-                Done
-              </div>
-              <div className="text-slate-300 break-words">{summary}</div>
-            </div>
-            <button
-              onClick={reset}
-              className="flex-shrink-0 p-1 -mr-1 -mt-0.5 text-slate-600 hover:text-slate-300 transition-colors rounded"
-              aria-label="Dismiss"
-            >
-              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            </button>
+        <div className="mb-2 bg-slate-800 border border-accent-green/20 rounded-lg px-3 py-2 text-xs max-w-[220px] shadow-xl">
+          <div className="flex items-center gap-1.5 text-accent-green mb-1">
+            <svg className="w-3 h-3 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+            </svg>
+            Done
           </div>
+          <div className="text-slate-300 break-words">{summary}</div>
         </div>
       )}
       {phase === 'error' && error && (
-        <div className="bg-slate-800 border border-accent-rose/20 rounded-lg px-3 py-2 text-xs max-w-[240px] shadow-xl animate-in fade-in">
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex-1 min-w-0">
-              <div className="text-accent-rose break-words">{error}</div>
-            </div>
-            <button
-              onClick={reset}
-              className="flex-shrink-0 p-1 -mr-1 -mt-0.5 text-slate-600 hover:text-slate-300 transition-colors rounded"
-              aria-label="Dismiss"
-            >
-              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            </button>
-          </div>
+        <div className="mb-2 bg-slate-800 border border-accent-rose/20 rounded-lg px-3 py-2 text-xs max-w-[220px] shadow-xl">
+          <div className="text-accent-rose break-words">{error}</div>
         </div>
       )}
 
-      {/* The button */}
+      {/* The fluid button */}
       <button
         onClick={phase === 'transcribing' || phase === 'analyzing' ? reset : () => toggle()}
         aria-label={
@@ -103,44 +87,55 @@ export function VoiceCommandButton() {
           : phase === 'error' ? 'Command failed'
           : 'Start voice command'
         }
-        className={`group relative w-14 h-14 rounded-full shadow-lg transition-all duration-200 flex items-center justify-center ${
+        className={`relative transition-all ease-out flex items-center justify-center ${
+          showExpanded
+            ? 'w-11 h-11 rounded-full mb-2 shadow-lg'
+            : 'w-14 h-2 rounded-t-full mb-0'
+        } ${
           phase === 'recording'
-            ? 'bg-accent-rose/90 hover:bg-accent-rose scale-110'
+            ? 'bg-accent-rose/90 hover:bg-accent-rose'
             : phase === 'transcribing' || phase === 'analyzing'
-              ? 'bg-slate-700 hover:bg-slate-600 cursor-pointer'
+              ? 'bg-slate-700 hover:bg-slate-600'
               : phase === 'done'
                 ? 'bg-accent-green/80 hover:bg-accent-green'
                 : phase === 'error'
                   ? 'bg-accent-rose/50 hover:bg-accent-rose/70'
-                  : 'bg-accent-purple/80 hover:bg-accent-purple hover:scale-105'
+                  : showExpanded
+                    ? 'bg-accent-purple/80 hover:bg-accent-purple'
+                    : 'bg-accent-purple/30 hover:bg-accent-purple/50'
         }`}
+        style={{
+          transitionDuration: showExpanded ? '300ms' : '400ms',
+          transitionTimingFunction: showExpanded ? 'cubic-bezier(0.34, 1.56, 0.64, 1)' : 'cubic-bezier(0.4, 0, 0.2, 1)',
+        }}
       >
-        {/* Pulse ring while recording */}
         {phase === 'recording' && (
           <span className="absolute inset-0 rounded-full bg-accent-rose/30 animate-ping" />
         )}
 
-        {phase === 'recording' ? (
-          <div className="flex flex-col items-center relative z-10">
-            <span className="w-3 h-3 rounded-sm bg-white" />
-            <span className="text-[9px] text-white/80 mt-0.5 font-medium">{formatDuration(duration)}</span>
-          </div>
-        ) : phase === 'transcribing' || phase === 'analyzing' ? (
-          <svg className="w-5 h-5 text-white/60 group-hover:text-white transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-          </svg>
-        ) : phase === 'done' ? (
-          <svg className="w-6 h-6 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-          </svg>
-        ) : phase === 'error' ? (
-          <svg className="w-6 h-6 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-          </svg>
-        ) : (
-          <svg className="w-6 h-6 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M19 11a7 7 0 01-14 0m7 7v4m-4 0h8M12 1a3 3 0 00-3 3v7a3 3 0 006 0V4a3 3 0 00-3-3z" />
-          </svg>
+        {showExpanded && (
+          phase === 'recording' ? (
+            <div className="flex flex-col items-center relative z-10">
+              <span className="w-2.5 h-2.5 rounded-sm bg-white" />
+              <span className="text-[7px] text-white/80 mt-0.5 font-medium">{formatDuration(duration)}</span>
+            </div>
+          ) : phase === 'transcribing' || phase === 'analyzing' ? (
+            <svg className="w-4 h-4 text-white/60" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          ) : phase === 'done' ? (
+            <svg className="w-4 h-4 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+            </svg>
+          ) : phase === 'error' ? (
+            <svg className="w-4 h-4 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          ) : (
+            <svg className="w-4 h-4 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M19 11a7 7 0 01-14 0m7 7v4m-4 0h8M12 1a3 3 0 00-3 3v7a3 3 0 006 0V4a3 3 0 00-3-3z" />
+            </svg>
+          )
         )}
       </button>
     </div>

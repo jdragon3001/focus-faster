@@ -56,8 +56,8 @@ async function executeActions(actions: Record<string, unknown>[]): Promise<void>
 export function useVoiceCommand() {
   const { isRecording, duration, startRecording, stopRecording } = useAudioRecorder();
   const {
-    phase, transcript, summary, error,
-    setPhase, setDone, setError, reset,
+    phase, transcript, summary, error, activeSource,
+    setPhase, setActiveSource, setDone, setError, reset,
   } = useVoiceCommandStore();
   const addToast = useToastStore((s) => s.addToast);
   const autoDismissRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -130,6 +130,8 @@ export function useVoiceCommand() {
       }
     } else if (phase === 'idle') {
       intentRef.current = intent;
+      const source = intent === 'create_task' ? 'create_task' : intent === 'log_update' ? 'log_update' : 'global';
+      setActiveSource(source as 'global' | 'create_task' | 'log_update');
       try {
         await startRecording();
       } catch (err) {
@@ -147,6 +149,7 @@ export function useVoiceCommand() {
     error,
     duration,
     isRecording,
+    activeSource,
     toggle,
     reset,
   };
