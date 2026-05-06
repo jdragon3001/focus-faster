@@ -37,7 +37,7 @@ Deno.serve(async (req) => {
     }
 
     // Transcribe with Whisper
-    const ext = mimeType?.includes('mp4') ? 'mp4' : mimeType?.includes('ogg') ? 'ogg' : 'webm';
+    const ext = mimeType?.includes('mp4') || mimeType?.includes('m4a') ? 'm4a' : mimeType?.includes('ogg') ? 'ogg' : 'webm';
     const file = new File([audioBuffer], `recording.${ext}`, { type: mimeType || 'audio/webm' });
     const openai = new OpenAI({ apiKey: Deno.env.get('OPENAI_API_KEY')! });
     const transcription = await openai.audio.transcriptions.create({ model: 'whisper-1', file });

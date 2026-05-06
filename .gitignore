@@ -18,3 +18,10 @@ web/.env
 # Supabase
 supabase/.env
 supabase/functions/.env
+
+# iOS
+ios/Config/*.xcconfig
+ios/*.xcodeproj/xcuserdata/
+ios/*.xcodeproj/project.xcworkspace/xcuserdata/
+ios/DerivedData/
+ios/build/

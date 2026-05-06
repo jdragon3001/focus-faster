@@ -1,0 +1,104 @@
+name: Focus
+options:
+  bundleIdPrefix: com.focus
+  deploymentTarget:
+    iOS: "17.0"
+  xcodeVersion: "16.0"
+  generateEmptyDirectories: true
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+
+packages:
+  Supabase:
+    url: https://github.com/supabase/supabase-swift
+    from: "2.0.0"
+  Factory:
+    url: https://github.com/hmlongco/Factory
+    from: "2.3.0"
+
+targets:
+  Focus:
+    type: application
+    platform: iOS
+    sources:
+      - path: Focus
+      - path: Shared
+    resources:
+      - path: Focus/Assets.xcassets
+    settings:
+      base:
+        INFOPLIST_FILE: Focus/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Focus/Focus.entitlements
+        PRODUCT_BUNDLE_IDENTIFIER: com.focusfaster.app
+        PRODUCT_NAME: Focus
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: 1
+      configs:
+        Debug:
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG
+        Release:
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: ""
+    configFiles:
+      Debug: Config/Debug.xcconfig
+      Release: Config/Release.xcconfig
+    dependencies:
+      - package: Supabase
+      - package: Factory
+      - target: FocusWidgetExtension
+        embed: true
+
+  FocusWidgetExtension:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: FocusWidget
+      - path: Shared
+    resources:
+      - path: FocusWidget/Assets.xcassets
+    settings:
+      base:
+        INFOPLIST_FILE: FocusWidget/Info.plist
+        CODE_SIGN_ENTITLEMENTS: FocusWidget/FocusWidget.entitlements
+        PRODUCT_BUNDLE_IDENTIFIER: com.focusfaster.app.widget
+        PRODUCT_NAME: FocusWidgetExtension
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: 1
+        SKIP_INSTALL: true
+    dependencies: []
+
+  FocusTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: FocusTests
+    dependencies:
+      - target: Focus
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.focusfaster.app.tests
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Focus.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Focus"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+
+schemes:
+  Focus:
+    build:
+      targets:
+        Focus: all
+        FocusWidgetExtension: all
+        FocusTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - FocusTests
+    profile:
+      config: Release
+    analyze:
+      config: Debug
+    archive:
+      config: Release

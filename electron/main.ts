@@ -1,5 +1,6 @@
 import { app, BrowserWindow, globalShortcut, ipcMain, Tray, Menu, nativeImage, screen, systemPreferences, session, powerMonitor } from 'electron';
 import path from 'node:path';
+import fs from 'node:fs';
 import started from 'electron-squirrel-startup';
 import { config } from 'dotenv';
 import { initDatabase, closeDatabase, endSession, updateTask, getAllTasks, deleteTask, sweepIdleSessions, heartbeatSession, getAllGroups } from './db';
@@ -174,14 +175,22 @@ function createMainWindow(): BrowserWindow {
 }
 
 function createTrayIcon(): Electron.NativeImage {
-  // Focus target / crosshair icon for the menu bar
-  // Template images on macOS: black shapes with alpha, system handles light/dark
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 22 22">
-    <circle cx="11" cy="11" r="7" fill="none" stroke="black" stroke-width="1.5"/>
-    <circle cx="11" cy="11" r="2" fill="black"/>
-  </svg>`;
-  const dataUrl = `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
-  const icon = nativeImage.createFromDataURL(dataUrl);
+  const iconPath = path.join(__dirname, '..', 'assets', 'icons', 'trayIcon.png');
+  const icon2xPath = path.join(__dirname, '..', 'assets', 'icons', 'trayIcon@2x.png');
+  let icon: Electron.NativeImage;
+  if (fs.existsSync(icon2xPath)) {
+    icon = nativeImage.createFromPath(icon2xPath);
+    icon = icon.resize({ width: 16, height: 16 });
+  } else if (fs.existsSync(iconPath)) {
+    icon = nativeImage.createFromPath(iconPath);
+  } else {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 22 22">
+      <circle cx="11" cy="11" r="7" fill="none" stroke="black" stroke-width="1.5"/>
+      <circle cx="11" cy="11" r="2" fill="black"/>
+    </svg>`;
+    const dataUrl = `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
+    icon = nativeImage.createFromDataURL(dataUrl);
+  }
   icon.setTemplateImage(true);
   return icon;
 }
