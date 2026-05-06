@@ -45,6 +45,7 @@ export function TaskDetail({ taskId }: TaskDetailProps) {
 
   const currentTaskId = useStore((s) => s.currentTaskId);
   const activeSession = useStore((s) => s.activeSession);
+  const storeGroups = useStore((s) => s.groups);
 
   const isCurrentTask = taskId === currentTaskId;
   const hasActiveSession = isCurrentTask && activeSession !== null;
@@ -184,12 +185,6 @@ export function TaskDetail({ taskId }: TaskDetailProps) {
     // Session starts automatically via presence effect.
   };
 
-  const handleVoiceLog = async () => {
-    if (!task) return;
-    await ipc.setCurrentTask(task.id);
-    await window.electronAPI.showOverlay('task');
-  };
-
   if (!task) {
     return (
       <div className="flex-1 flex items-center justify-center text-slate-500 text-sm select-none">
@@ -208,35 +203,76 @@ export function TaskDetail({ taskId }: TaskDetailProps) {
 
       {/* Header */}
       <div className="px-6 pb-4 flex-shrink-0">
-        {isEditingTitle ? (
-          <input
-            ref={titleInputRef}
-            autoFocus
-            value={titleDraft}
-            onChange={(e) => setTitleDraft(e.target.value)}
-            onBlur={handleSaveTitle}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') handleSaveTitle();
-              if (e.key === 'Escape') setIsEditingTitle(false);
-            }}
-            className="w-full text-xl font-semibold bg-slate-100 border border-slate-300 rounded-md px-3 py-1.5 text-slate-900 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-100 outline-none focus:border-slate-400 dark:focus:border-slate-500"
-            style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
-          />
-        ) : (
-          <h1
-            onClick={handleStartEditTitle}
-            className="text-xl font-semibold text-slate-900 dark:text-slate-100 cursor-text hover:text-black dark:hover:text-white transition-colors"
-            style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
-          >
-            {task.title}
-          </h1>
-        )}
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex-1 min-w-0">
+            {isEditingTitle ? (
+              <input
+                ref={titleInputRef}
+                autoFocus
+                value={titleDraft}
+                onChange={(e) => setTitleDraft(e.target.value)}
+                onBlur={handleSaveTitle}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') handleSaveTitle();
+                  if (e.key === 'Escape') setIsEditingTitle(false);
+                }}
+                className="w-full text-xl font-semibold bg-slate-100 border border-slate-300 rounded-md px-3 py-1.5 text-slate-900 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-100 outline-none focus:border-slate-400 dark:focus:border-slate-500"
+                style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+              />
+            ) : (
+              <h1
+                onClick={handleStartEditTitle}
+                className="text-xl font-semibold text-slate-900 dark:text-slate-100 cursor-text hover:text-black dark:hover:text-white transition-colors"
+                style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+              >
+                {task.title}
+              </h1>
+            )}
+          </div>
+          {task.status === 'active' && (
+            <button
+              onClick={handleMarkComplete}
+              className={`flex-shrink-0 px-3 py-1 rounded-md text-xs font-medium transition-colors ${
+                completionBehavior === 'delete'
+                  ? 'bg-red-100 dark:bg-red-900/30 hover:bg-red-200 dark:hover:bg-red-800/40 text-red-600 dark:text-red-400'
+                  : 'bg-emerald-100 dark:bg-emerald-900/20 hover:bg-emerald-200 dark:hover:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400'
+              }`}
+              style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+            >
+              {completionBehavior === 'delete' ? 'Complete & Delete' : 'Mark Complete'}
+            </button>
+          )}
+          {task.status === 'completed' && (
+            <button
+              onClick={handleResumeTask}
+              className="flex-shrink-0 px-3 py-1 rounded-md bg-accent-purple/15 text-accent-purple hover:bg-accent-purple/25 text-xs font-medium transition-colors"
+              style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+            >
+              Reopen
+            </button>
+          )}
+        </div>
 
         <div className="mt-1 text-xs text-slate-500">
           {hasActiveSession && (
             <span>Session: {formatDurationMs(sessionElapsed)} &middot; </span>
           )}
           <span>Total: {formatDurationMs(totalTimeMs)}</span>
+        </div>
+        <div className="mt-2 flex items-center gap-2" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+          <span className="text-[10px] uppercase tracking-wider text-slate-400 dark:text-slate-500 font-medium">Group</span>
+          <select
+            value={task.group_id ?? ''}
+            onChange={async (e) => {
+              await ipc.updateTask(taskId, { group_id: e.target.value });
+              fetchData();
+            }}
+            className="text-xs bg-slate-100 dark:bg-slate-800/50 border border-slate-200 dark:border-white/5 rounded px-2 py-0.5 text-slate-700 dark:text-slate-300 outline-none hover:border-slate-400 dark:hover:border-slate-600 transition-colors cursor-pointer"
+          >
+            {storeGroups.map((g) => (
+              <option key={g.id} value={g.id}>{g.name}</option>
+            ))}
+          </select>
         </div>
       </div>
 
@@ -251,45 +287,6 @@ export function TaskDetail({ taskId }: TaskDetailProps) {
       {/* Log timeline */}
       <div className="flex-1 min-h-0 overflow-hidden flex flex-col px-2">
         <LogTimeline taskId={taskId} />
-      </div>
-
-      {/* Action buttons */}
-      <div className="px-6 py-4 border-t border-slate-200 dark:border-white/5 flex gap-3 items-center flex-shrink-0">
-        {task.status === 'active' ? (
-          <>
-            <button
-              onClick={handleVoiceLog}
-              className="flex items-center gap-2 px-4 py-2.5 rounded-lg bg-accent-purple/15 hover:bg-accent-purple/25 text-accent-purple text-sm font-medium transition-colors"
-              style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
-              title="Open the overlay to log via voice"
-            >
-              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8} aria-hidden>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M19 11a7 7 0 01-14 0m7 7v4m-4 0h8M12 1a3 3 0 00-3 3v7a3 3 0 006 0V4a3 3 0 00-3-3z" />
-              </svg>
-              Voice log
-            </button>
-            <div className="flex-1" />
-            <button
-              onClick={handleMarkComplete}
-              className={`px-4 py-2 rounded-lg text-sm transition-colors ${
-                completionBehavior === 'delete'
-                  ? 'bg-red-100 dark:bg-red-900/30 hover:bg-red-200 dark:hover:bg-red-800/40 text-red-600 dark:text-red-400'
-                  : 'bg-emerald-100 dark:bg-emerald-900/20 hover:bg-emerald-200 dark:hover:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400'
-              }`}
-              style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
-            >
-              {completionBehavior === 'delete' ? 'Complete & Delete' : 'Mark Complete'}
-            </button>
-          </>
-        ) : (
-          <button
-            onClick={handleResumeTask}
-            className="px-4 py-2 rounded-lg bg-accent-purple/20 text-accent-purple hover:bg-accent-purple/30 text-sm font-medium transition-colors"
-            style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
-          >
-            Reopen Task
-          </button>
-        )}
       </div>
     </div>
   );

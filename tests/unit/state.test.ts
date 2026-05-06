@@ -90,11 +90,11 @@ describe('Settings', () => {
 
   it('merges shortcut updates with existing shortcuts', () => {
     const updated = updateSettings({
-      shortcuts: { logUpdate: 'Ctrl+L', newTask: DEFAULT_SETTINGS.shortcuts.newTask, viewTask: DEFAULT_SETTINGS.shortcuts.viewTask, mainWindow: DEFAULT_SETTINGS.shortcuts.mainWindow },
+      shortcuts: { voiceCommand: 'Ctrl+L', viewTask: DEFAULT_SETTINGS.shortcuts.viewTask, mainWindow: DEFAULT_SETTINGS.shortcuts.mainWindow },
     });
-    expect(updated.shortcuts.logUpdate).toBe('Ctrl+L');
+    expect(updated.shortcuts.voiceCommand).toBe('Ctrl+L');
     // Other shortcuts still present
-    expect(updated.shortcuts.newTask).toBe(DEFAULT_SETTINGS.shortcuts.newTask);
+    expect(updated.shortcuts.viewTask).toBe(DEFAULT_SETTINGS.shortcuts.viewTask);
   });
 
   it('resets settings to defaults', () => {

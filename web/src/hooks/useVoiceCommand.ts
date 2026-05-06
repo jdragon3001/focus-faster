@@ -6,30 +6,51 @@ import { useToastStore } from '../stores/toast';
 import { supabase } from '../lib/supabase';
 import { arrayBufferToBase64 } from '../lib/audio-utils';
 
+function resolveGroupId(name: string, groups: Array<{ id: string; name: string }>): string | null {
+  const normalized = name.toLowerCase().trim();
+  for (const g of groups) {
+    if (g.name.toLowerCase().trim() === normalized) return g.id;
+  }
+  for (const g of groups) {
+    if (g.name.toLowerCase().includes(normalized) || normalized.includes(g.name.toLowerCase())) return g.id;
+  }
+  return null;
+}
+
 async function executeActions(actions: Record<string, unknown>[]): Promise<void> {
-  const tasks = useTasksStore.getState();
+  const store = useTasksStore.getState();
+  const groups = store.groups;
 
   for (const data of actions) {
     const action = data.action as string;
+    const groupId = typeof data.group_name === 'string' ? resolveGroupId(data.group_name, groups) : null;
+
     if (action === 'create_task' && typeof data.title === 'string') {
-      await tasks.createTask(data.title, data.group_id as string | undefined);
+      await store.createTask(data.title, groupId ?? undefined);
     } else if (action === 'complete_task' && typeof data.task_id === 'string') {
-      await tasks.updateTask(data.task_id, { status: 'completed', ended_at: new Date().toISOString() });
+      await store.updateTask(data.task_id, { status: 'completed', ended_at: new Date().toISOString() });
     } else if (action === 'switch_task' && typeof data.task_id === 'string') {
-      tasks.setCurrentTask(data.task_id);
+      store.setCurrentTask(data.task_id);
+    } else if (action === 'move_task' && typeof data.task_id === 'string' && groupId) {
+      await store.updateTask(data.task_id, { group_id: groupId });
+    } else if (action === 'rename_task' && typeof data.task_id === 'string' && typeof data.title === 'string') {
+      await store.updateTask(data.task_id, { title: data.title });
     } else if (action === 'create_group' && typeof data.name === 'string') {
-      await tasks.createGroup(data.name, (data.color as string) ?? undefined);
-    } else if (action === 'rename_group' && typeof data.group_id === 'string' && typeof data.name === 'string') {
-      await tasks.updateGroup(data.group_id, { name: data.name });
-    } else if (action === 'reorder_group' && typeof data.group_id === 'string' && typeof data.position === 'number') {
-      await tasks.updateGroup(data.group_id, { sort_order: data.position });
-    } else if (action === 'delete_group' && typeof data.group_id === 'string') {
-      await tasks.deleteGroup(data.group_id);
+      await store.createGroup(data.name, (data.color as string) ?? undefined);
+    } else if (action === 'rename_group' && typeof data.group_name === 'string' && typeof data.new_name === 'string') {
+      const gId = resolveGroupId(data.group_name, groups);
+      if (gId) await store.updateGroup(gId, { name: data.new_name });
+    } else if (action === 'reorder_group' && typeof data.group_name === 'string' && typeof data.position === 'number') {
+      const gId = resolveGroupId(data.group_name, groups);
+      if (gId) await store.updateGroup(gId, { sort_order: data.position });
+    } else if (action === 'delete_group' && typeof data.group_name === 'string') {
+      const gId = resolveGroupId(data.group_name, groups);
+      if (gId) await store.deleteGroup(gId);
     }
   }
 
-  tasks.fetchTasks();
-  tasks.fetchGroups();
+  store.fetchTasks();
+  store.fetchGroups();
 }
 
 export function useVoiceCommand() {
@@ -57,7 +78,9 @@ export function useVoiceCommand() {
     };
   }, [phase, reset]);
 
-  const toggle = useCallback(async () => {
+  const intentRef = useRef<string | undefined>(undefined);
+
+  const toggle = useCallback(async (intent?: string) => {
     if (inFlightRef.current) return;
 
     if (phase === 'recording' && isRecording) {
@@ -85,8 +108,10 @@ export function useVoiceCommand() {
               mimeType: blob.type,
               current_task_id: currentTaskId,
               current_group_id: activeGroupId,
+              intent: intentRef.current,
             },
           });
+          intentRef.current = undefined;
           if (!fnError && data) {
             const actions = (data.actions ?? []) as Record<string, unknown>[];
             if (data.transcript) {
@@ -104,6 +129,7 @@ export function useVoiceCommand() {
         inFlightRef.current = false;
       }
     } else if (phase === 'idle') {
+      intentRef.current = intent;
       try {
         await startRecording();
       } catch (err) {

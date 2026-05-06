@@ -415,6 +415,13 @@ export function createLogEntry(
   return db.prepare('SELECT * FROM log_entries WHERE id = ?').get(id) as LogEntry;
 }
 
+export function deleteLogEntry(id: string): string | undefined {
+  const entry = db.prepare('SELECT task_id FROM log_entries WHERE id = ?').get(id) as { task_id: string } | undefined;
+  if (!entry) return undefined;
+  db.prepare('DELETE FROM log_entries WHERE id = ?').run(id);
+  return entry.task_id;
+}
+
 export function updateLogEntry(
   id: string,
   fields: Partial<Pick<LogEntry, 'transcript' | 'cleaned_text'>>

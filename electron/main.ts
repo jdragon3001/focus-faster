@@ -2,10 +2,10 @@ import { app, BrowserWindow, globalShortcut, ipcMain, Tray, Menu, nativeImage, s
 import path from 'node:path';
 import started from 'electron-squirrel-startup';
 import { config } from 'dotenv';
-import { initDatabase, closeDatabase, endSession, updateTask, getAllTasks, deleteTask, sweepIdleSessions, heartbeatSession } from './db';
+import { initDatabase, closeDatabase, endSession, updateTask, getAllTasks, deleteTask, sweepIdleSessions, heartbeatSession, getAllGroups } from './db';
 import { initState, getState, updateState, getSettings } from './state';
-import { registerIpcHandlers, setShortcutRegistrar, setDismissTimerClearer, setBlurSuppressionSetter } from './ipc-handlers';
-import { initSyncMode, getSyncMode, setTokenStore, initSupabaseClient, refreshSession, handleAuthCallback, tokenStore } from './sync';
+import { registerIpcHandlers, setShortcutRegistrar, setDismissTimerClearer, setBlurSuppressionSetter, setOverlayHider } from './ipc-handlers';
+import { initSyncMode, getSyncMode, setTokenStore, initSupabaseClient, refreshSession, handleAuthCallback, tokenStore, pullAll, subscribeToChanges } from './sync';
 
 // Load environment variables — try project .env first, then ~/.focus-faster.env for packaged builds
 config();
@@ -203,8 +203,12 @@ function rebuildTrayMenu(): void {
     },
     { type: 'separator' },
     { label: 'Open Log', accelerator: shortcuts.mainWindow, click: () => showMainWindow() },
-    { label: 'New Task', accelerator: shortcuts.newTask, click: () => showOverlay('new-task') },
-    { label: 'Log Update', accelerator: shortcuts.logUpdate, click: () => showOverlay('task') },
+    { label: 'Voice Command', accelerator: shortcuts.voiceCommand, click: () => {
+      showMainWindow();
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('toggle-voice-command');
+      }
+    }},
     { label: 'View Task', accelerator: shortcuts.viewTask, click: () => showOverlay('task') },
     { type: 'separator' },
     {
@@ -263,6 +267,11 @@ function createTray(): Tray {
 function hideOverlay() {
   if (!overlayWindow || overlayWindow.isDestroyed()) return;
   overlayWindow.hide();
+  // If hideMainOnOverlay is on, restore the main window now that the overlay is gone
+  const settings = getSettings();
+  if (settings.hideMainOnOverlay && mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible()) {
+    mainWindow.show();
+  }
 }
 
 let pendingOverlayMode: 'task' | 'new-task' | null = null;
@@ -397,17 +406,15 @@ function registerGlobalShortcuts(): Record<string, boolean> {
   };
 
   try {
-    status.logUpdate = globalShortcut.register(shortcuts.logUpdate, withBlurSuppress(() => showOverlay('task')));
+    status.voiceCommand = globalShortcut.register(shortcuts.voiceCommand, withBlurSuppress(() => {
+      showMainWindow();
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('toggle-voice-command');
+      }
+    }));
   } catch (e) {
-    console.error(`[shortcuts] Failed to register logUpdate (${shortcuts.logUpdate}):`, e);
-    status.logUpdate = false;
-  }
-
-  try {
-    status.newTask = globalShortcut.register(shortcuts.newTask, withBlurSuppress(() => showOverlay('new-task')));
-  } catch (e) {
-    console.error(`[shortcuts] Failed to register newTask (${shortcuts.newTask}):`, e);
-    status.newTask = false;
+    console.error(`[shortcuts] Failed to register voiceCommand (${shortcuts.voiceCommand}):`, e);
+    status.voiceCommand = false;
   }
 
   try {
@@ -479,9 +486,16 @@ app.on('ready', () => {
   updateState({ syncMode });
   if (syncMode === 'synced') {
     initSupabaseClient();
-    refreshSession().then((user) => {
+    refreshSession().then(async (user) => {
       if (user) {
-        updateState({ authUser: user, syncStatus: 'idle' });
+        updateState({ authUser: user, syncStatus: 'syncing' });
+        try {
+          await pullAll();
+          subscribeToChanges(user.id);
+        } catch (err) {
+          console.error('[sync] Startup pull/subscribe failed:', err);
+        }
+        updateState({ syncStatus: 'idle', groups: getAllGroups() });
       } else {
         updateState({ syncMode: 'local', syncStatus: 'idle', authUser: null });
       }
@@ -501,6 +515,7 @@ app.on('ready', () => {
   setBlurSuppressionSetter((untilMs: number) => {
     suppressBlurUntil = untilMs;
   });
+  setOverlayHider(hideOverlay);
 
   // Create windows and tray
   overlayWindow = createOverlayWindow();

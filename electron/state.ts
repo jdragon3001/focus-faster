@@ -23,8 +23,7 @@ function getSettingsFile(): string {
 export const DEFAULT_SETTINGS: Settings = {
   taskCompletionBehavior: 'completed',
   shortcuts: {
-    logUpdate: 'Alt+Space',
-    newTask: 'Alt+N',
+    voiceCommand: 'Alt+Space',
     viewTask: 'Alt+B',
     mainWindow: 'Alt+V',
   },
@@ -103,13 +102,18 @@ export function initState(): void {
   };
   // Merge persisted user settings with defaults
   if (persisted.userSettings) {
+    const persistedShortcuts = persisted.userSettings.shortcuts as Record<string, string> | undefined;
+    const migratedShortcuts = { ...DEFAULT_SETTINGS.shortcuts };
+    if (persistedShortcuts) {
+      if (persistedShortcuts.voiceCommand) migratedShortcuts.voiceCommand = persistedShortcuts.voiceCommand;
+      else if (persistedShortcuts.logUpdate) migratedShortcuts.voiceCommand = persistedShortcuts.logUpdate;
+      if (persistedShortcuts.viewTask) migratedShortcuts.viewTask = persistedShortcuts.viewTask;
+      if (persistedShortcuts.mainWindow) migratedShortcuts.mainWindow = persistedShortcuts.mainWindow;
+    }
     userSettings = {
       ...DEFAULT_SETTINGS,
       ...persisted.userSettings,
-      shortcuts: {
-        ...DEFAULT_SETTINGS.shortcuts,
-        ...persisted.userSettings.shortcuts,
-      },
+      shortcuts: migratedShortcuts,
     };
   }
   console.log('[state] Initialized state:', JSON.stringify(state));

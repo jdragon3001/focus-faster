@@ -73,6 +73,7 @@ let reregisterShortcuts: (() => Record<string, boolean>) | null = null;
 let lastShortcutStatus: Record<string, boolean> = {};
 let clearDismissTimer: (() => void) | null = null;
 let setBlurSuppression: ((untilMs: number) => void) | null = null;
+let hideOverlayFn: (() => void) | null = null;
 
 export function setShortcutRegistrar(fn: () => Record<string, boolean>): void {
   reregisterShortcuts = fn;
@@ -84,6 +85,10 @@ export function setDismissTimerClearer(fn: () => void): void {
 
 export function setBlurSuppressionSetter(fn: (untilMs: number) => void): void {
   setBlurSuppression = fn;
+}
+
+export function setOverlayHider(fn: () => void): void {
+  hideOverlayFn = fn;
 }
 
 export function registerIpcHandlers(): void {
@@ -110,9 +115,11 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('set-overlay-mode', (_event, mode: OverlayMode) => {
     updateState({ overlayMode: mode });
-    // Clear blur suppression when overlay is explicitly hidden
-    if (mode === 'hidden' && setBlurSuppression) {
-      setBlurSuppression(0);
+    // When the renderer explicitly hides the overlay, physically hide the window too.
+    // This ensures the main window is restored (hideOverlay handles that).
+    if (mode === 'hidden') {
+      if (hideOverlayFn) hideOverlayFn();
+      if (setBlurSuppression) setBlurSuppression(0);
     }
   });
 
@@ -376,6 +383,9 @@ export function registerIpcHandlers(): void {
 
       // 6. Save log entry to database
       const logEntry = db.createLogEntry(taskId, sessionId, transcription.text);
+      if (getSyncMode() === 'synced') {
+        pushChange('log_entries', logEntry.id, 'upsert', logEntry as unknown as Record<string, unknown>).catch(() => {});
+      }
       broadcastDataChanged('log-entries', taskId);
 
       // 7. Fire Claude analysis asynchronously (don't block the response)
@@ -400,7 +410,10 @@ export function registerIpcHandlers(): void {
         if (!analysis) return;
 
         // Update cleaned text
-        db.updateLogEntry(logEntry.id, { cleaned_text: analysis.cleaned_text });
+        const updatedEntry = db.updateLogEntry(logEntry.id, { cleaned_text: analysis.cleaned_text });
+        if (getSyncMode() === 'synced' && updatedEntry) {
+          pushChange('log_entries', logEntry.id, 'upsert', updatedEntry as unknown as Record<string, unknown>).catch(() => {});
+        }
         broadcastDataChanged('log-entries', taskId);
 
         // Wrong-task detection → push event to renderers
@@ -439,6 +452,10 @@ export function registerIpcHandlers(): void {
                 completed: true,
                 completed_at: new Date().toISOString(),
               });
+              if (getSyncMode() === 'synced') {
+                const subRow = db.getSubsteps(taskId).find(s => s.id === substepId);
+                if (subRow) pushChange('substeps', substepId, 'upsert', subRow as unknown as Record<string, unknown>).catch(() => {});
+              }
               anyAutoCompleted = true;
             } else {
               BrowserWindow.getAllWindows().forEach(win => {
@@ -463,11 +480,19 @@ export function registerIpcHandlers(): void {
         for (const title of analysis.new_done_items) {
           const substep = db.createSubstep(taskId, title);
           db.updateSubstep(substep.id, { completed: true, completed_at: new Date().toISOString() });
+          if (getSyncMode() === 'synced') {
+            const subRow = db.getSubsteps(taskId).find(s => s.id === substep.id);
+            if (subRow) pushChange('substeps', substep.id, 'upsert', subRow as unknown as Record<string, unknown>).catch(() => {});
+          }
           anyCreated = true;
         }
         // Auto-insert new todo items as pending substeps
         for (const title of analysis.new_todo_items) {
-          db.createSubstep(taskId, title);
+          const substep = db.createSubstep(taskId, title);
+          if (getSyncMode() === 'synced') {
+            const subRow = db.getSubsteps(taskId).find(s => s.id === substep.id);
+            if (subRow) pushChange('substeps', substep.id, 'upsert', subRow as unknown as Record<string, unknown>).catch(() => {});
+          }
           anyCreated = true;
         }
         if (anyCreated) {
@@ -547,7 +572,15 @@ export function registerIpcHandlers(): void {
         }
         const st = getState();
         const task = db.createTask(fallbackTitle, st.activeGroupId ?? undefined);
+        if (getSyncMode() === 'synced') {
+          const row = db.getTask(task.id);
+          if (row) pushChange('tasks', task.id, 'upsert', row as unknown as Record<string, unknown>).catch(() => {});
+        }
         const session = db.createSession(task.id);
+        if (getSyncMode() === 'synced') {
+          const sRow = db.getSessionsByTask(task.id).find(s => s.id === session.id);
+          if (sRow) pushChange('sessions', session.id, 'upsert', sRow as unknown as Record<string, unknown>).catch(() => {});
+        }
         updateState({ tasks: db.getAllTasks(st.activeGroupId), currentTaskId: task.id, activeSession: session });
         return { task, substeps: [], transcript: transcription.text };
       }
@@ -558,11 +591,23 @@ export function registerIpcHandlers(): void {
       }
       const st2 = getState();
       const task = db.createTask(title, st2.activeGroupId ?? undefined);
+      if (getSyncMode() === 'synced') {
+        const row = db.getTask(task.id);
+        if (row) pushChange('tasks', task.id, 'upsert', row as unknown as Record<string, unknown>).catch(() => {});
+      }
       const session = db.createSession(task.id);
+      if (getSyncMode() === 'synced') {
+        const sRow = db.getSessionsByTask(task.id).find(s => s.id === session.id);
+        if (sRow) pushChange('sessions', session.id, 'upsert', sRow as unknown as Record<string, unknown>).catch(() => {});
+      }
 
       // Create any substeps the user explicitly mentioned
       for (const stepText of parsed.substeps) {
-        db.createSubstep(task.id, stepText);
+        const substep = db.createSubstep(task.id, stepText);
+        if (getSyncMode() === 'synced') {
+          const subRow = db.getSubsteps(task.id).find(s => s.id === substep.id);
+          if (subRow) pushChange('substeps', substep.id, 'upsert', subRow as unknown as Record<string, unknown>).catch(() => {});
+        }
       }
       if (parsed.substeps.length > 0) {
         broadcastDataChanged('substeps', task.id);
@@ -610,7 +655,7 @@ export function registerIpcHandlers(): void {
 
   // ─── Voice Command ────────────────────────────────────────────────
 
-  ipcMain.handle('submit-voice-command', async (_event, audioBuffer: ArrayBuffer) => {
+  ipcMain.handle('submit-voice-command', async (_event, audioBuffer: ArrayBuffer, intent?: string) => {
     if (!currentOpenAIKey && !process.env.OPENAI_API_KEY) {
       return { error: 'Add your OpenAI API key in Settings to enable voice.' };
     }
@@ -646,6 +691,7 @@ export function registerIpcHandlers(): void {
         transcript,
         focusedTaskId: state.currentTaskId,
         focusedGroupId: state.activeGroupId,
+        intent: (intent === 'create_task' ? 'create_task' : intent === 'log_update' ? 'log_update' : 'general'),
       });
 
       const hasAmbiguous = result.operations.some((op) => op.op === 'ambiguous');
@@ -673,6 +719,9 @@ export function registerIpcHandlers(): void {
 
       broadcastDataChanged('tasks', '');
       broadcastDataChanged('groups', '');
+      broadcastDataChanged('log-entries', '');
+      broadcastDataChanged('sessions', '');
+      broadcastDataChanged('substeps', '');
 
       return { transcript, result };
     } catch (error) {
@@ -738,6 +787,14 @@ export function registerIpcHandlers(): void {
       broadcastDataChanged('log-entries', entry.task_id);
     }
     return entry;
+  });
+
+  ipcMain.handle('delete-log-entry', (_event, entryId: string) => {
+    if (getSyncMode() === 'synced') {
+      pushChange('log_entries', entryId, 'delete').catch(() => {});
+    }
+    const taskId = db.deleteLogEntry(entryId);
+    if (taskId) broadcastDataChanged('log-entries', taskId);
   });
 
   ipcMain.handle('get-log-entries', (_event, taskId: string) => {

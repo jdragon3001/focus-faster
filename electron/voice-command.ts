@@ -2,20 +2,29 @@ import Anthropic from '@anthropic-ai/sdk';
 import { randomUUID } from 'crypto';
 import * as db from './db';
 import type { Task, Group, Session, LogEntry } from '../src/shared/types';
+import { pushChange } from './sync/push';
+import { getSyncMode } from './sync/mode';
 
 // ─── Types ──────────────────────────────────────────────────────────
+
+export type VoiceCommandIntent = 'general' | 'create_task' | 'log_update';
 
 export interface VoiceCommandContext {
   transcript: string;
   focusedTaskId?: string | null;
   focusedGroupId?: string | null;
+  intent?: VoiceCommandIntent;
 }
 
 type VoiceOp =
   | { op: 'create_task'; title: string; group_name?: string; substeps?: string[]; confidence: number }
   | { op: 'log_update'; task_id: string; text: string; confidence: number }
   | { op: 'complete_task'; task_id: string; confidence: number }
+  | { op: 'move_task'; task_id: string; group_name: string; confidence: number }
+  | { op: 'rename_task'; task_id: string; title: string; confidence: number }
   | { op: 'create_group'; name: string; tasks?: string[]; confidence: number }
+  | { op: 'rename_group'; group_name: string; new_name: string; confidence: number }
+  | { op: 'delete_group'; group_name: string; confidence: number }
   | { op: 'quick_complete'; title: string; description: string | null; group_name: string; confidence: number }
   | { op: 'ambiguous'; message: string };
 
@@ -108,7 +117,11 @@ Each operation object MUST have an "op" field. Available op values:
 - "create_task": Fields: op, title (2-8 words), group_name (optional), substeps (optional string array)
 - "log_update": Fields: op, task_id (must be from task list), text (clean past-tense summary)
 - "complete_task": Fields: op, task_id (must be from task list)
+- "move_task": Fields: op, task_id (must be from task list), group_name (must match existing group)
+- "rename_task": Fields: op, task_id (must be from task list), title (new name)
 - "create_group": Fields: op, name, tasks (optional string array of task titles)
+- "rename_group": Fields: op, group_name (existing group name), new_name (new name)
+- "delete_group": Fields: op, group_name (existing group name)
 - "quick_complete": Fields: op, title (2-8 word summary), description (1-3 sentence past-tense detail, or null if brief), group_name (MUST match an existing group)
 - "ambiguous": Fields: op, message (explain what was unclear)
 
@@ -134,6 +147,7 @@ function buildUserMessage(
   snapshot: { tasks: TaskSnapshot[]; groups: GroupSnapshot[] },
   focusedTaskId?: string | null,
   focusedGroupId?: string | null,
+  intent?: VoiceCommandIntent,
 ): string {
   const groupList = snapshot.groups
     .map((g) => `- "${g.name}"${g.is_default ? ' (default)' : ''}`)
@@ -157,6 +171,24 @@ function buildUserMessage(
     context += '\n\nUI context (what the user currently has open):';
     if (focusedTask) context += `\n- Focused task: (id: ${focusedTask.id}) "${focusedTask.title}"`;
     if (focusedGroup) context += `\n- Focused group: "${focusedGroup.name}"`;
+  }
+
+  if (intent === 'create_task') {
+    context += '\n\nIMPORTANT: The user clicked the "Create task" button before speaking. They intend to CREATE A NEW TASK. Use create_task unless they explicitly ask for something else (like logging to an existing task). Do NOT log_update to an existing task unless the user clearly references one by name.';
+  } else if (intent === 'log_update' && focusedTask) {
+    const substeps = db.getSubsteps(focusedTask.id);
+    const substepList = substeps.length > 0
+      ? substeps.map(s => `  - [${s.completed ? 'x' : ' '}] ${s.text}`).join('\n')
+      : '  (none)';
+    const recentLogs = db.getLogEntries(focusedTask.id).slice(-10);
+    const logHistory = recentLogs.length > 0
+      ? recentLogs.map(l => `  - ${l.cleaned_text || l.transcript}`).join('\n')
+      : '  (none yet)';
+    context += `\n\nIMPORTANT: The user clicked the voice log button inside the task "${focusedTask.title}" (id: ${focusedTask.id}).`;
+    context += `\nTask sub-steps:\n${substepList}`;
+    context += `\nPrevious log entries:\n${logHistory}`;
+    context += '\nThey intend to LOG AN UPDATE to this task. You MUST ALWAYS call log_update first to record what the user said. Consider the existing logs above to avoid duplicate entries and to understand what has already been done.';
+    context += '\n\nCompletion detection: If the user\'s update also indicates the task is done, call BOTH log_update AND complete_task (in that order — log first, then complete). NEVER call complete_task without also calling log_update. Only add complete_task if ALL aspects of the task are clearly finished — consider the full task title, all incomplete sub-steps, AND the log history. If the update only covers part of the task, do NOT mark it complete.';
   }
 
   context += `\n\nVoice transcript:\n"${transcript}"`;
@@ -221,6 +253,26 @@ export function parseCommandResponse(jsonText: string): CommandParseResult {
               group_name: r.group_name.trim(),
               confidence: conf,
             });
+          }
+          break;
+        case 'move_task':
+          if (typeof r.task_id === 'string' && typeof r.group_name === 'string') {
+            operations.push({ op: 'move_task', task_id: r.task_id, group_name: r.group_name.trim(), confidence: conf });
+          }
+          break;
+        case 'rename_task':
+          if (typeof r.task_id === 'string' && typeof r.title === 'string' && r.title.trim()) {
+            operations.push({ op: 'rename_task', task_id: r.task_id, title: r.title.trim().slice(0, 200), confidence: conf });
+          }
+          break;
+        case 'rename_group':
+          if (typeof r.group_name === 'string' && typeof r.new_name === 'string' && r.new_name.trim()) {
+            operations.push({ op: 'rename_group', group_name: r.group_name.trim(), new_name: r.new_name.trim().slice(0, 100), confidence: conf });
+          }
+          break;
+        case 'delete_group':
+          if (typeof r.group_name === 'string' && r.group_name.trim()) {
+            operations.push({ op: 'delete_group', group_name: r.group_name.trim(), confidence: conf });
           }
           break;
         case 'create_group':
@@ -301,10 +353,21 @@ function opDetail(operation: VoiceOp, snapshot: { groups: GroupSnapshot[] }, foc
     }
     case 'log_update': return `Log to task`;
     case 'complete_task': return `Mark task complete`;
+    case 'move_task': return `Move task to ${operation.group_name}`;
+    case 'rename_task': return `Rename task to "${operation.title}"`;
     case 'quick_complete': return `"${operation.title}" in ${operation.group_name}`;
     case 'create_group': return `Create group "${operation.name}"`;
+    case 'rename_group': return `Rename "${operation.group_name}" to "${operation.new_name}"`;
+    case 'delete_group': return `Delete group "${operation.group_name}"`;
     case 'ambiguous': return operation.message;
   }
+}
+
+function syncPush(table: 'groups' | 'tasks' | 'substeps' | 'sessions' | 'log_entries', id: string, op: 'upsert' | 'delete', row?: Record<string, unknown>): void {
+  if (getSyncMode() !== 'synced') return;
+  pushChange(table, id, op, row).catch((err) => {
+    console.error('[sync] pushChange failed:', table, id, err);
+  });
 }
 
 export function executeOperations(
@@ -329,11 +392,17 @@ export function executeOperations(
           }
 
           const task = db.createTask(operation.title, groupId);
-          db.createSession(task.id);
+          syncPush('tasks', task.id, 'upsert', db.getTask(task.id) as unknown as Record<string, unknown>);
+
+          const session = db.createSession(task.id);
+          const sessionRow = db.getSessionsByTask(task.id).find(s => s.id === session.id);
+          if (sessionRow) syncPush('sessions', session.id, 'upsert', sessionRow as unknown as Record<string, unknown>);
 
           if (operation.substeps) {
             for (const stepText of operation.substeps) {
-              db.createSubstep(task.id, stepText);
+              const substep = db.createSubstep(task.id, stepText);
+              const substepRow = db.getSubsteps(task.id).find(s => s.id === substep.id);
+              if (substepRow) syncPush('substeps', substep.id, 'upsert', substepRow as unknown as Record<string, unknown>);
             }
           }
 
@@ -353,10 +422,15 @@ export function executeOperations(
           let session = sessions.find((s) => !s.ended_at);
           if (!session) {
             session = db.createSession(task.id);
+            const sessionRow = db.getSessionsByTask(task.id).find(s => s.id === session!.id);
+            if (sessionRow) syncPush('sessions', session.id, 'upsert', sessionRow as unknown as Record<string, unknown>);
           }
 
           const entry = db.createLogEntry(task.id, session.id, operation.text);
-          db.updateLogEntry(entry.id, { cleaned_text: operation.text });
+          syncPush('log_entries', entry.id, 'upsert', entry as unknown as Record<string, unknown>);
+
+          const updated = db.updateLogEntry(entry.id, { cleaned_text: operation.text });
+          if (updated) syncPush('log_entries', entry.id, 'upsert', updated as unknown as Record<string, unknown>);
 
           executedOps.push({ op: 'log_update', detail: `Logged to "${task.title}"` });
           break;
@@ -370,6 +444,7 @@ export function executeOperations(
           }
 
           db.updateTask(task.id, { status: 'completed', ended_at: new Date().toISOString() });
+          syncPush('tasks', task.id, 'upsert', db.getTask(task.id) as unknown as Record<string, unknown>);
           executedOps.push({ op: 'complete_task', detail: `Completed "${task.title}"` });
           break;
         }
@@ -383,27 +458,99 @@ export function executeOperations(
 
           const now = new Date().toISOString();
           const task = db.createTask(operation.title, groupId, operation.description);
+          syncPush('tasks', task.id, 'upsert', db.getTask(task.id) as unknown as Record<string, unknown>);
+
           const session = db.createSession(task.id);
+          const sessionRow = db.getSessionsByTask(task.id).find(s => s.id === session.id);
+          if (sessionRow) syncPush('sessions', session.id, 'upsert', sessionRow as unknown as Record<string, unknown>);
+
           db.endSession(session.id);
+          const endedSession = db.getSessionsByTask(task.id).find(s => s.id === session.id);
+          if (endedSession) syncPush('sessions', session.id, 'upsert', endedSession as unknown as Record<string, unknown>);
 
           const logText = operation.description || operation.title;
           const entry = db.createLogEntry(task.id, session.id, logText);
-          db.updateLogEntry(entry.id, { cleaned_text: logText });
+          syncPush('log_entries', entry.id, 'upsert', entry as unknown as Record<string, unknown>);
+
+          const updated = db.updateLogEntry(entry.id, { cleaned_text: logText });
+          if (updated) syncPush('log_entries', entry.id, 'upsert', updated as unknown as Record<string, unknown>);
 
           db.updateTask(task.id, { status: 'completed', ended_at: now });
+          syncPush('tasks', task.id, 'upsert', db.getTask(task.id) as unknown as Record<string, unknown>);
 
           const groupName = snapshot.groups.find((g) => g.id === groupId)?.name ?? operation.group_name;
           executedOps.push({ op: 'quick_complete', detail: `"${operation.title}" in ${groupName}` });
           break;
         }
 
+        case 'move_task': {
+          const task = db.getTask(operation.task_id);
+          if (!task) {
+            executedOps.push({ op: 'move_task', detail: 'Task not found — skipped' });
+            break;
+          }
+          const targetGroupId = resolveGroupId(operation.group_name, snapshot.groups);
+          if (!targetGroupId) {
+            executedOps.push({ op: 'move_task', detail: `No matching group "${operation.group_name}" — skipped` });
+            break;
+          }
+          db.updateTask(task.id, { group_id: targetGroupId });
+          syncPush('tasks', task.id, 'upsert', db.getTask(task.id) as unknown as Record<string, unknown>);
+          const targetName = snapshot.groups.find((g) => g.id === targetGroupId)?.name ?? operation.group_name;
+          executedOps.push({ op: 'move_task', detail: `Moved "${task.title}" to ${targetName}` });
+          break;
+        }
+
+        case 'rename_task': {
+          const task = db.getTask(operation.task_id);
+          if (!task) {
+            executedOps.push({ op: 'rename_task', detail: 'Task not found — skipped' });
+            break;
+          }
+          db.updateTask(task.id, { title: operation.title });
+          syncPush('tasks', task.id, 'upsert', db.getTask(task.id) as unknown as Record<string, unknown>);
+          executedOps.push({ op: 'rename_task', detail: `Renamed to "${operation.title}"` });
+          break;
+        }
+
+        case 'rename_group': {
+          const groupId = resolveGroupId(operation.group_name, snapshot.groups);
+          if (!groupId) {
+            executedOps.push({ op: 'rename_group', detail: `No matching group "${operation.group_name}" — skipped` });
+            break;
+          }
+          db.updateGroup(groupId, { name: operation.new_name });
+          const groupRow = db.getAllGroups().find(g => g.id === groupId);
+          if (groupRow) syncPush('groups', groupId, 'upsert', groupRow as unknown as Record<string, unknown>);
+          executedOps.push({ op: 'rename_group', detail: `Renamed to "${operation.new_name}"` });
+          break;
+        }
+
+        case 'delete_group': {
+          const groupId = resolveGroupId(operation.group_name, snapshot.groups);
+          if (!groupId) {
+            executedOps.push({ op: 'delete_group', detail: `No matching group "${operation.group_name}" — skipped` });
+            break;
+          }
+          syncPush('groups', groupId, 'delete');
+          db.deleteGroup(groupId);
+          executedOps.push({ op: 'delete_group', detail: `Deleted "${operation.group_name}"` });
+          break;
+        }
+
         case 'create_group': {
           const group = db.createGroup(operation.name);
+          const groupRow = db.getAllGroups().find(g => g.id === group.id);
+          if (groupRow) syncPush('groups', group.id, 'upsert', groupRow as unknown as Record<string, unknown>);
 
           if (operation.tasks) {
             for (const taskTitle of operation.tasks) {
               const task = db.createTask(taskTitle, group.id);
-              db.createSession(task.id);
+              syncPush('tasks', task.id, 'upsert', db.getTask(task.id) as unknown as Record<string, unknown>);
+
+              const session = db.createSession(task.id);
+              const sessionRow = db.getSessionsByTask(task.id).find(s => s.id === session.id);
+              if (sessionRow) syncPush('sessions', session.id, 'upsert', sessionRow as unknown as Record<string, unknown>);
             }
           }
 
@@ -429,43 +576,63 @@ export function executeOperations(
   return executedOps;
 }
 
+import { getToolsByName } from '../supabase/functions/_shared/voice-tools';
+
+const TOOLS = getToolsByName([
+  'create_task', 'complete_task', 'move_task', 'rename_task',
+  'log_update', 'create_group', 'rename_group', 'delete_group',
+  'quick_complete', 'switch_task',
+]);
+
+function toolUseToVoiceOps(response: Anthropic.Messages.Message): VoiceOp[] {
+  const ops: VoiceOp[] = [];
+  for (const block of response.content) {
+    if (block.type !== 'tool_use') continue;
+    const input = block.input as Record<string, unknown>;
+    switch (block.name) {
+      case 'create_task': ops.push({ op: 'create_task', title: input.title as string, group_name: input.group_name as string | undefined, substeps: input.substeps as string[] | undefined, confidence: 1.0 }); break;
+      case 'complete_task': ops.push({ op: 'complete_task', task_id: input.task_id as string, confidence: 1.0 }); break;
+      case 'move_task': ops.push({ op: 'move_task', task_id: input.task_id as string, group_name: input.group_name as string, confidence: 1.0 }); break;
+      case 'rename_task': ops.push({ op: 'rename_task', task_id: input.task_id as string, title: input.title as string, confidence: 1.0 }); break;
+      case 'log_update': ops.push({ op: 'log_update', task_id: input.task_id as string, text: input.text as string, confidence: 1.0 }); break;
+      case 'create_group': ops.push({ op: 'create_group', name: input.name as string, tasks: input.tasks as string[] | undefined, confidence: 1.0 }); break;
+      case 'rename_group': ops.push({ op: 'rename_group', group_name: input.group_name as string, new_name: input.new_name as string, confidence: 1.0 }); break;
+      case 'delete_group': ops.push({ op: 'delete_group', group_name: input.group_name as string, confidence: 1.0 }); break;
+      case 'quick_complete': ops.push({ op: 'quick_complete', title: input.title as string, description: (input.description as string) ?? null, group_name: input.group_name as string, confidence: 1.0 }); break;
+    }
+  }
+  return ops;
+}
+
 export async function executeVoiceCommand(
   anthropicKey: string,
   context: VoiceCommandContext,
 ): Promise<CommandExecutionResult> {
-  const { transcript, focusedTaskId, focusedGroupId } = context;
+  const { transcript, focusedTaskId, focusedGroupId, intent } = context;
   const commandId = randomUUID();
   const snapshot = buildContextSnapshot();
 
-  const userMessage = buildUserMessage(transcript, snapshot, focusedTaskId, focusedGroupId);
+  const userMessage = buildUserMessage(transcript, snapshot, focusedTaskId, focusedGroupId, intent);
 
   const client = new Anthropic({ apiKey: anthropicKey });
   const response = await client.messages.create({
     model: 'claude-sonnet-4-20250514',
     max_tokens: 1024,
-    system: SYSTEM_PROMPT,
+    tools: TOOLS,
+    tool_choice: { type: 'any' },
+    system: `You interpret voice commands for a task-tracking app. The user's speech has been transcribed — interpret it generously. Use the provided tools to execute what the user asked for. You can call multiple tools for multiple requests.`,
     messages: [{ role: 'user', content: userMessage }],
   });
 
-  const text = response.content[0].type === 'text' ? response.content[0].text : '';
-  const parsed = parseCommandResponse(text);
+  const operations = toolUseToVoiceOps(response);
 
-  const autoOps = parsed.operations.filter(op => op.op === 'ambiguous' || ('confidence' in op && op.confidence >= CONFIDENCE_THRESHOLD));
-  const pendingOps = parsed.operations.filter(op => op.op !== 'ambiguous' && 'confidence' in op && op.confidence < CONFIDENCE_THRESHOLD);
-
-  const executedOps = executeOperations(autoOps, snapshot, focusedGroupId);
-
-  const proposed: ProposedOperation[] = pendingOps.map(op => ({
-    op: op.op,
-    detail: opDetail(op, snapshot, focusedGroupId),
-    confidence: 'confidence' in op ? op.confidence : 1.0,
-  }));
-
-  let pendingCommandId: string | null = null;
-  if (pendingOps.length > 0) {
-    pendingCommandId = commandId;
-    pendingOpsCache.set(commandId, { ops: pendingOps, expiresAt: Date.now() + 60_000 });
+  if (operations.length === 0) {
+    return { commandId, transcript, summary: 'Could not understand command', operations: [], proposed: [], pendingCommandId: null };
   }
 
-  return { commandId, transcript, summary: parsed.summary, operations: executedOps, proposed, pendingCommandId };
+  const executedOps = executeOperations(operations, snapshot, focusedGroupId);
+
+  const summary = executedOps.map((o) => o.detail).join('. ') || 'Done';
+
+  return { commandId, transcript, summary, operations: executedOps, proposed: [], pendingCommandId: null };
 }

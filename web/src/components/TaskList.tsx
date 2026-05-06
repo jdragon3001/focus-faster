@@ -2,9 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { useTasksStore } from '../stores/tasks';
 import { useToastStore } from '../stores/toast';
-import { useAudioRecorder } from '../hooks/useAudioRecorder';
-import { supabase } from '../lib/supabase';
-import { arrayBufferToBase64 } from '../lib/audio-utils';
+import { useVoiceCommand } from '../hooks/useVoiceCommand';
 import type { Task } from '../types';
 
 function formatDate(iso: string): string {
@@ -55,9 +53,8 @@ export function TaskList() {
   const newTaskInputRef = useRef<HTMLInputElement>(null);
   const groupDropdownRef = useRef<HTMLDivElement>(null);
 
-  // Voice new-task state
-  const { isRecording, duration, error: micError, startRecording, stopRecording } = useAudioRecorder();
-  const [isTranscribingNewTask, setIsTranscribingNewTask] = useState(false);
+  // Voice new-task via global voice command
+  const { isRecording, duration, phase: voicePhase, error: micError, toggle: toggleVoice } = useVoiceCommand();
 
   useEffect(() => {
     if (searchTimeout.current) clearTimeout(searchTimeout.current);
@@ -118,32 +115,7 @@ export function TaskList() {
   };
 
   const handleVoiceNewTask = async () => {
-    if (isRecording) {
-      const blob = await stopRecording();
-      if (blob.size === 0) {
-        addToast('No audio captured — try again', 'error');
-        return;
-      }
-
-      setIsTranscribingNewTask(true);
-      const arrayBuffer = await blob.arrayBuffer();
-      const base64 = arrayBufferToBase64(arrayBuffer);
-
-      const { data, error: fnError } = await supabase.functions.invoke('new-task', {
-        body: { audio: base64, mimeType: blob.type, group_id: activeGroupId ?? undefined },
-      });
-      setIsTranscribingNewTask(false);
-
-      if (!fnError && data?.task) {
-        addToast(`Created "${(data.task as Task).title}"`, 'success');
-        setCurrentTask((data.task as Task).id);
-        fetchTasks();
-      } else {
-        addToast(fnError?.message ?? 'Voice task creation failed', 'error');
-      }
-    } else {
-      startRecording();
-    }
+    await toggleVoice(isRecording ? undefined : 'create_task');
   };
 
   const handleContextMenu = (e: React.MouseEvent, taskId: string) => {
@@ -389,11 +361,11 @@ export function TaskList() {
               {/* Voice create — primary */}
               <button
                 onClick={handleVoiceNewTask}
-                disabled={isTranscribingNewTask}
+                disabled={voicePhase === 'transcribing'}
                 className={`flex-1 flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-medium transition-colors ${
                   isRecording
                     ? 'bg-accent-rose/20 text-accent-rose'
-                    : isTranscribingNewTask
+                    : voicePhase === 'transcribing'
                       ? 'text-slate-400 cursor-wait'
                       : 'text-slate-500 dark:text-slate-400 hover:bg-slate-200/60 dark:hover:bg-white/5 hover:text-slate-700 dark:hover:text-slate-300'
                 }`}
@@ -403,14 +375,14 @@ export function TaskList() {
                     <span className="w-2 h-2 rounded-full bg-accent-rose animate-pulse" />
                     {formatRecordingDuration(duration)} — Tap to finish
                   </>
-                ) : isTranscribingNewTask ? (
+                ) : voicePhase === 'transcribing' ? (
                   'Creating task...'
                 ) : (
                   <>
                     <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                       <path strokeLinecap="round" strokeLinejoin="round" d="M19 11a7 7 0 01-14 0m7 7v4m-4 0h8M12 1a3 3 0 00-3 3v7a3 3 0 006 0V4a3 3 0 00-3-3z" />
                     </svg>
-                    Voice create
+                    Create task
                   </>
                 )}
               </button>

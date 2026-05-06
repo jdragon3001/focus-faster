@@ -74,8 +74,7 @@ export interface AuthUser {
 export interface Settings {
   taskCompletionBehavior: 'completed' | 'delete';
   shortcuts: {
-    logUpdate: string;
-    newTask: string;
+    voiceCommand: string;
     viewTask: string;
     mainWindow: string;
   };

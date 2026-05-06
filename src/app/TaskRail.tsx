@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import type { Task, Group } from '../shared/types';
 import { ipc } from '../lib/ipc';
 import { useStore } from '../lib/store';
+import { startRecording, stopRecording } from '../lib/audio';
 
 interface ContextMenu {
   taskId: string;
@@ -77,13 +78,106 @@ export function TaskRail({ selectedTaskId, onSelectTask, onShowSettings, onShowR
   const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
   const [editGroupName, setEditGroupName] = useState('');
   const [dragGroupId, setDragGroupId] = useState<string | null>(null);
+  const [createMode, setCreateMode] = useState<'voice' | 'type'>('voice');
+  const [newTaskTitle, setNewTaskTitle] = useState('');
+  const [isVoiceRecording, setIsVoiceRecording] = useState(false);
+  const [isVoiceProcessing, setIsVoiceProcessing] = useState(false);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [voiceSummary, setVoiceSummary] = useState<string | null>(null);
+  const isRailActiveRef = useRef(false);
   const searchTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const voiceDurationRef = useRef<ReturnType<typeof setInterval>>(undefined);
+  const [voiceDuration, setVoiceDuration] = useState(0);
   const menuRef = useRef<HTMLDivElement>(null);
   const groupDropdownRef = useRef<HTMLDivElement>(null);
+  const newTaskInputRef = useRef<HTMLInputElement>(null);
   const currentTaskId = useStore((s) => s.currentTaskId);
   const tasks = useStore((s) => s.tasks);
   const storeGroups = useStore((s) => s.groups);
   const activeGroupId = useStore((s) => s.activeGroupId);
+
+  // Cleanup recording interval on unmount
+  useEffect(() => {
+    return () => {
+      if (voiceDurationRef.current) clearInterval(voiceDurationRef.current);
+    };
+  }, []);
+
+  // Auto-clear voice error/summary after 4s
+  useEffect(() => {
+    if (!voiceError) return;
+    const t = setTimeout(() => setVoiceError(null), 4000);
+    return () => clearTimeout(t);
+  }, [voiceError]);
+
+  useEffect(() => {
+    if (!voiceSummary) return;
+    const t = setTimeout(() => setVoiceSummary(null), 4000);
+    return () => clearTimeout(t);
+  }, [voiceSummary]);
+
+  // Listen for voice command results initiated from this button
+  useEffect(() => {
+    const unsub = ipc.onVoiceCommandResult((data) => {
+      if (!isRailActiveRef.current) return;
+      isRailActiveRef.current = false;
+      setIsVoiceProcessing(false);
+      if (data.hasError) {
+        const ambiguous = data.operations.find((op) => op.op === 'ambiguous');
+        setVoiceError(ambiguous?.detail ?? 'Could not understand the command');
+      } else {
+        setVoiceSummary(data.summary);
+      }
+    });
+    return unsub;
+  }, []);
+
+  const handleCreateTaskTyped = async () => {
+    const title = newTaskTitle.trim();
+    if (!title) return;
+    try {
+      await ipc.createTask(title);
+      setNewTaskTitle('');
+    } catch {
+      setVoiceError('Failed to create task.');
+    }
+  };
+
+  const handleVoiceCreate = async () => {
+    if (isVoiceRecording) {
+      if (voiceDurationRef.current) clearInterval(voiceDurationRef.current);
+      setIsVoiceRecording(false);
+      setIsVoiceProcessing(true);
+      setVoiceError(null);
+      try {
+        const result = await stopRecording();
+        if (result.buffer.byteLength < 1024) {
+          setIsVoiceProcessing(false);
+          return;
+        }
+        const res = await ipc.submitVoiceCommand(result.buffer, 'create_task');
+        if (res.error) {
+          setVoiceError(res.error);
+        }
+      } catch {
+        setVoiceError('Voice command failed.');
+      }
+      setIsVoiceProcessing(false);
+      setVoiceDuration(0);
+    } else {
+      setVoiceError(null);
+      setVoiceSummary(null);
+      setVoiceDuration(0);
+      try {
+        await startRecording();
+        isRailActiveRef.current = true;
+        setIsVoiceRecording(true);
+        voiceDurationRef.current = setInterval(() => setVoiceDuration(d => d + 1), 1000);
+      } catch {
+        setVoiceError('Microphone access denied.');
+      }
+    }
+  };
 
   // Close group dropdown on click outside
   useEffect(() => {
@@ -391,6 +485,97 @@ export function TaskRail({ selectedTaskId, onSelectTask, onShowSettings, onShowR
           className="w-full bg-slate-100 border border-slate-200 text-slate-700 placeholder:text-slate-400 dark:bg-slate-800/50 dark:border-white/5 dark:text-slate-300 dark:placeholder:text-slate-600 rounded-md px-2.5 py-1 text-xs outline-none focus:border-slate-400 dark:focus:border-slate-600 transition-colors"
           style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
         />
+      </div>
+
+      {/* Create task bar */}
+      <div className="px-4 pb-2" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+        {createMode === 'voice' ? (
+          <div className="flex items-center gap-1.5">
+            <button
+              onClick={voiceSummary ? () => setVoiceSummary(null) : handleVoiceCreate}
+              disabled={isVoiceProcessing}
+              className={`flex-1 flex items-center justify-center gap-2 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                voiceSummary
+                  ? 'bg-accent-green/15 text-accent-green'
+                  : isVoiceRecording
+                    ? 'bg-accent-rose/15 text-accent-rose hover:bg-accent-rose/25'
+                    : isVoiceProcessing
+                      ? 'bg-slate-100 dark:bg-slate-800/50 text-slate-400 cursor-wait'
+                      : 'bg-accent-purple/10 text-accent-purple hover:bg-accent-purple/20'
+              }`}
+            >
+              {voiceSummary ? (
+                <>
+                  <svg className="w-3 h-3 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                  </svg>
+                  <span className="truncate">{voiceSummary}</span>
+                </>
+              ) : isVoiceRecording ? (
+                <>
+                  <span className="w-2 h-2 rounded-sm bg-accent-rose animate-pulse" />
+                  <span>{voiceDuration}s — tap to stop</span>
+                </>
+              ) : isVoiceProcessing ? (
+                <>
+                  <svg className="w-3 h-3 animate-spin" fill="none" viewBox="0 0 24 24">
+                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                  </svg>
+                  Processing...
+                </>
+              ) : (
+                <>
+                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M19 11a7 7 0 01-14 0m7 7v4m-4 0h8M12 1a3 3 0 00-3 3v7a3 3 0 006 0V4a3 3 0 00-3-3z" />
+                  </svg>
+                  Create task
+                </>
+              )}
+            </button>
+            <button
+              onClick={() => { setCreateMode('type'); setTimeout(() => newTaskInputRef.current?.focus(), 0); }}
+              className="px-2 py-1.5 text-[10px] text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition-colors"
+              title="Switch to type mode"
+            >
+              Type
+            </button>
+          </div>
+        ) : (
+          <div className="flex items-center gap-1.5">
+            <button
+              onClick={() => setCreateMode('voice')}
+              className="flex-shrink-0 p-1.5 text-slate-400 hover:text-accent-purple transition-colors"
+              title="Switch to voice mode"
+            >
+              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M19 11a7 7 0 01-14 0m7 7v4m-4 0h8M12 1a3 3 0 00-3 3v7a3 3 0 006 0V4a3 3 0 00-3-3z" />
+              </svg>
+            </button>
+            <input
+              ref={newTaskInputRef}
+              type="text"
+              placeholder="New task..."
+              value={newTaskTitle}
+              onChange={(e) => setNewTaskTitle(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') handleCreateTaskTyped(); }}
+              className="flex-1 min-w-0 bg-slate-100 border border-slate-200 text-slate-700 placeholder:text-slate-400 dark:bg-slate-800/50 dark:border-white/5 dark:text-slate-300 dark:placeholder:text-slate-600 rounded-md px-2.5 py-1 text-xs outline-none focus:border-slate-400 dark:focus:border-slate-600 transition-colors"
+            />
+            {newTaskTitle.trim() && (
+              <button
+                onClick={handleCreateTaskTyped}
+                className="flex-shrink-0 p-1.5 text-accent-purple hover:text-accent-purple/80 transition-colors"
+              >
+                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
+                </svg>
+              </button>
+            )}
+          </div>
+        )}
+        {voiceError && (
+          <div className="mt-1 text-[10px] text-accent-rose">{voiceError}</div>
+        )}
       </div>
 
       {/* Bulk actions bar — shown when any tasks are selected */}

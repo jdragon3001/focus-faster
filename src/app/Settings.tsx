@@ -24,8 +24,7 @@ const NEW_TASK_DISMISS_OPTIONS: { label: string; value: number }[] = [
 ];
 
 const SHORTCUT_LABELS: { key: keyof SettingsType['shortcuts']; label: string }[] = [
-  { key: 'logUpdate', label: 'Log Update' },
-  { key: 'newTask', label: 'New Task' },
+  { key: 'voiceCommand', label: 'Voice Command' },
   { key: 'viewTask', label: 'View Task' },
   { key: 'mainWindow', label: 'Open Log' },
 ];

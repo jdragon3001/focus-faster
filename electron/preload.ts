@@ -120,8 +120,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   submitNewTaskAudio: (audioBuffer: ArrayBuffer): Promise<{ task?: unknown; substeps?: string[]; transcript?: string; error?: string }> =>
     ipcRenderer.invoke('submit-new-task-audio', audioBuffer),
 
-  submitVoiceCommand: (audioBuffer: ArrayBuffer): Promise<{ transcript?: string; result?: unknown; error?: string }> =>
-    ipcRenderer.invoke('submit-voice-command', audioBuffer),
+  submitVoiceCommand: (audioBuffer: ArrayBuffer, intent?: string): Promise<{ transcript?: string; result?: unknown; error?: string }> =>
+    ipcRenderer.invoke('submit-voice-command', audioBuffer, intent),
 
   confirmVoiceCommand: (commandId: string, approvedIndices: number[]): Promise<unknown> =>
     ipcRenderer.invoke('confirm-voice-command', commandId, approvedIndices),
@@ -143,6 +143,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     entryId: string,
     updates: { cleaned_text?: string; transcript?: string }
   ): Promise<unknown> => ipcRenderer.invoke('update-log-entry', entryId, updates),
+
+  deleteLogEntry: (entryId: string): Promise<void> =>
+    ipcRenderer.invoke('delete-log-entry', entryId),
 
   getLogEntries: (taskId: string): Promise<unknown> =>
     ipcRenderer.invoke('get-log-entries', taskId),
@@ -215,6 +218,14 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('auto-record', handler);
     return () => {
       ipcRenderer.removeListener('auto-record', handler);
+    };
+  },
+
+  onToggleVoiceCommand: (callback: () => void): (() => void) => {
+    const handler = () => callback();
+    ipcRenderer.on('toggle-voice-command', handler);
+    return () => {
+      ipcRenderer.removeListener('toggle-voice-command', handler);
     };
   },
 

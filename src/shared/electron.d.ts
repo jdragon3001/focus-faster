@@ -59,7 +59,7 @@ export interface ElectronAPI {
   // Audio
   submitAudio(audioBuffer: ArrayBuffer): Promise<{ transcript: string; logEntry: LogEntry | null }>;
   submitNewTaskAudio(audioBuffer: ArrayBuffer): Promise<{ task?: Task; substeps?: string[]; transcript?: string; error?: string }>;
-  submitVoiceCommand(audioBuffer: ArrayBuffer): Promise<{ transcript?: string; result?: unknown; error?: string }>;
+  submitVoiceCommand(audioBuffer: ArrayBuffer, intent?: string): Promise<{ transcript?: string; result?: unknown; error?: string }>;
   confirmVoiceCommand(commandId: string, approvedIndices: number[]): Promise<{ operations?: Array<{ op: string; detail: string }>; summary?: string; error?: string }>;
 
   // Voice command events
@@ -73,6 +73,7 @@ export interface ElectronAPI {
     entryId: string,
     updates: { cleaned_text?: string; transcript?: string }
   ): Promise<LogEntry | null>;
+  deleteLogEntry(entryId: string): Promise<void>;
   getLogEntries(taskId: string): Promise<LogEntry[]>;
 
   // Events (main -> renderer)
@@ -82,6 +83,7 @@ export interface ElectronAPI {
   onSubstepSuggestions(callback: (data: { taskId?: string; suggestions: string[] }) => void): () => void;
   onStopRecording(callback: () => void): () => void;
   onAutoRecord(callback: () => void): () => void;
+  onToggleVoiceCommand(callback: () => void): () => void;
   onDataChanged(callback: (data: { type: string; taskId: string }) => void): () => void;
   onSettingsChanged(callback: (settings: unknown) => void): () => void;
 

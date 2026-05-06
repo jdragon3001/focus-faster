@@ -53,7 +53,7 @@ export const ipc = {
 
   updateTask(
     taskId: string,
-    updates: { title?: string; status?: 'active' | 'completed'; ended_at?: string | null }
+    updates: { title?: string; status?: 'active' | 'completed'; ended_at?: string | null; group_id?: string }
   ): Promise<Task | null> {
     return window.electronAPI.updateTask(taskId, updates);
   },
@@ -147,8 +147,8 @@ export const ipc = {
     return window.electronAPI.submitNewTaskAudio(audioBuffer);
   },
 
-  submitVoiceCommand(audioBuffer: ArrayBuffer): Promise<{ transcript?: string; result?: unknown; error?: string }> {
-    return window.electronAPI.submitVoiceCommand(audioBuffer);
+  submitVoiceCommand(audioBuffer: ArrayBuffer, intent?: string): Promise<{ transcript?: string; result?: unknown; error?: string }> {
+    return window.electronAPI.submitVoiceCommand(audioBuffer, intent);
   },
 
   confirmVoiceCommand(commandId: string, approvedIndices: number[]): Promise<{ operations?: Array<{ op: string; detail: string }>; summary?: string; error?: string }> {
@@ -174,6 +174,10 @@ export const ipc = {
     return window.electronAPI.updateLogEntry(entryId, updates);
   },
 
+  deleteLogEntry(entryId: string): Promise<void> {
+    return window.electronAPI.deleteLogEntry(entryId);
+  },
+
   getLogEntries(taskId: string): Promise<LogEntry[]> {
     return window.electronAPI.getLogEntries(taskId);
   },
@@ -196,6 +200,10 @@ export const ipc = {
 
   onAutoRecord(callback: () => void): () => void {
     return window.electronAPI.onAutoRecord(callback);
+  },
+
+  onToggleVoiceCommand(callback: () => void): () => void {
+    return window.electronAPI.onToggleVoiceCommand(callback);
   },
 
   onDataChanged(callback: (data: { type: string; taskId: string }) => void): () => void {

@@ -1,91 +1,25 @@
 import { corsHeaders } from '../_shared/cors.ts';
 import { getUser } from '../_shared/supabase.ts';
+import { getToolsByName } from '../_shared/voice-tools.ts';
 import OpenAI from 'npm:openai@4';
 import Anthropic from 'npm:@anthropic-ai/sdk@0.39';
 
-const tools: Anthropic.Messages.Tool[] = [
-  {
-    name: 'create_task',
-    description: 'Create a new task. Use when the user wants to add a task or todo item.',
-    input_schema: {
-      type: 'object' as const,
-      properties: {
-        title: { type: 'string', description: 'Short task title (2-8 words)' },
-        group_id: { type: 'string', description: 'ID of the group to put it in. Omit to use default.' },
-      },
-      required: ['title'],
-    },
-  },
-  {
-    name: 'complete_task',
-    description: 'Mark a task as done/completed.',
-    input_schema: {
-      type: 'object' as const,
-      properties: {
-        task_id: { type: 'string', description: 'ID of the task to complete' },
-      },
-      required: ['task_id'],
-    },
-  },
-  {
-    name: 'switch_task',
-    description: 'Switch focus to a different task.',
-    input_schema: {
-      type: 'object' as const,
-      properties: {
-        task_id: { type: 'string', description: 'ID of the task to focus on' },
-      },
-      required: ['task_id'],
-    },
-  },
-  {
-    name: 'create_group',
-    description: 'Create a new task group or project category.',
-    input_schema: {
-      type: 'object' as const,
-      properties: {
-        name: { type: 'string', description: 'Name of the group' },
-        color: { type: 'string', description: 'Optional hex color like #ff6b6b' },
-      },
-      required: ['name'],
-    },
-  },
-  {
-    name: 'rename_group',
-    description: 'Rename an existing task group.',
-    input_schema: {
-      type: 'object' as const,
-      properties: {
-        group_id: { type: 'string', description: 'ID of the group to rename' },
-        name: { type: 'string', description: 'New name for the group' },
-      },
-      required: ['group_id', 'name'],
-    },
-  },
-  {
-    name: 'reorder_group',
-    description: 'Move a task group to a different position in the list.',
-    input_schema: {
-      type: 'object' as const,
-      properties: {
-        group_id: { type: 'string', description: 'ID of the group to move' },
-        position: { type: 'number', description: 'New position (1-based). 1 = first, 2 = second, etc.' },
-      },
-      required: ['group_id', 'position'],
-    },
-  },
-  {
-    name: 'delete_group',
-    description: 'Delete a task group.',
-    input_schema: {
-      type: 'object' as const,
-      properties: {
-        group_id: { type: 'string', description: 'ID of the group to delete' },
-      },
-      required: ['group_id'],
-    },
-  },
-];
+const tools = getToolsByName([
+  'create_task', 'complete_task', 'move_task', 'rename_task',
+  'create_group', 'rename_group', 'reorder_group', 'delete_group',
+  'switch_task', 'log_update', 'quick_complete',
+]);
+
+function resolveGroupId(name: string, groups: Array<{ id: string; name: string }>): string | null {
+  const normalized = name.toLowerCase().trim();
+  for (const g of groups) {
+    if (g.name.toLowerCase().trim() === normalized) return g.id;
+  }
+  for (const g of groups) {
+    if (g.name.toLowerCase().includes(normalized) || normalized.includes(g.name.toLowerCase())) return g.id;
+  }
+  return null;
+}
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
@@ -94,7 +28,7 @@ Deno.serve(async (req) => {
 
   try {
     const { client } = await getUser(req);
-    const { audio, mimeType, current_task_id, current_group_id } = await req.json();
+    const { audio, mimeType, current_task_id, current_group_id, intent } = await req.json();
 
     if (!audio) {
       return new Response(JSON.stringify({ error: 'audio required' }), {
@@ -130,6 +64,33 @@ Deno.serve(async (req) => {
     const taskList = (activeTasks ?? []).map((t) => `- (id: ${t.id}) ${t.title}`).join('\n');
     const groupList = (groups ?? []).map((g) => `- (id: ${g.id}) ${g.name}`).join('\n');
 
+    let logUpdateContext = '';
+    if (intent === 'log_update' && current_task_id) {
+      const focusedTask = (activeTasks ?? []).find((t) => t.id === current_task_id);
+      const { data: substeps } = await client
+        .from('substeps')
+        .select('text, completed')
+        .eq('task_id', current_task_id)
+        .order('sort_order', { ascending: true });
+      const { data: recentLogs } = await client
+        .from('log_entries')
+        .select('cleaned_text, transcript')
+        .eq('task_id', current_task_id)
+        .order('created_at', { ascending: false })
+        .limit(10);
+      const substepList = (substeps ?? []).length > 0
+        ? (substeps ?? []).map((s: { text: string; completed: boolean }) => `  - [${s.completed ? 'x' : ' '}] ${s.text}`).join('\n')
+        : '  (none)';
+      const logHistory = (recentLogs ?? []).length > 0
+        ? (recentLogs ?? []).reverse().map((l: { cleaned_text: string | null; transcript: string }) => `  - ${l.cleaned_text || l.transcript}`).join('\n')
+        : '  (none yet)';
+      logUpdateContext = `\nIMPORTANT: The user clicked the voice log button inside the task "${focusedTask?.title ?? 'unknown'}" (id: ${current_task_id}).`
+        + `\nTask sub-steps:\n${substepList}`
+        + `\nPrevious log entries:\n${logHistory}`
+        + `\nThey intend to LOG AN UPDATE to this task. You MUST ALWAYS call log_update first to record what the user said. Consider the existing logs above to avoid duplicate entries and to understand what has already been done.`
+        + `\n\nCompletion detection: If the user's update also indicates the task is done, call BOTH log_update AND complete_task (in that order — log first, then complete). NEVER call complete_task without also calling log_update. Only add complete_task if ALL aspects of the task are clearly finished — consider the full task title, all incomplete sub-steps, AND the log history. If the update only covers part of the task, do NOT mark it complete.`;
+    }
+
     const commandId = crypto.randomUUID();
 
     const anthropic = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY')! });
@@ -137,15 +98,17 @@ Deno.serve(async (req) => {
       model: 'claude-sonnet-4-20250514',
       max_tokens: 1024,
       tools,
+      tool_choice: { type: 'any' },
       system: `You interpret voice commands for a task-tracking app. The user's speech has been transcribed — interpret it generously even if there are transcription errors, filler words, or unusual phrasing. When someone spells something out letter by letter, combine the letters into the word.
 
-Use the provided tools to execute what the user asked for. You can call multiple tools if the user requested multiple things. Always try to fulfill the request.
+Use the provided tools to execute what the user asked for. You MUST use tools — never respond with text. You can call multiple tools if the user requested multiple things.
 
 Context:
 - Current task: ${current_task_id ?? 'none'}
 - Current group: ${current_group_id ?? 'none'}
 - Active tasks:\n${taskList || '(none)'}
-- Groups:\n${groupList || '(none)'}`,
+- Groups:\n${groupList || '(none)'}
+${intent === 'create_task' ? '\nIMPORTANT: The user clicked the "Create task" button before speaking. They intend to CREATE A NEW TASK. Use create_task unless they explicitly ask for something else (like logging to an existing task). Do NOT log_update to an existing task unless the user clearly references one by name.' : logUpdateContext}`,
       messages: [{
         role: 'user',
         content: transcript,
@@ -173,6 +136,8 @@ Context:
         if (action === 'rename_group') return `Renamed group to "${a.name}"`;
         if (action === 'reorder_group') return `Moved group to position ${a.position}`;
         if (action === 'create_task') return `Created task "${a.title}"`;
+        if (action === 'rename_task') return `Renamed task to "${a.title}"`;
+        if (action === 'move_task') return 'Moved task to different group';
         if (action === 'complete_task') return 'Marked task as done';
         if (action === 'switch_task') return 'Switched task';
         if (action === 'delete_group') return 'Deleted group';

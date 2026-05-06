@@ -27,7 +27,7 @@ function sessionDurationMs(session: { started_at: string; ended_at: string | nul
 }
 
 export function TaskDetail() {
-  const { currentTaskId, tasks, updateTask, deleteTask, setCurrentTask } = useTasksStore();
+  const { currentTaskId, tasks, groups, updateTask, deleteTask, setCurrentTask } = useTasksStore();
   const { activeSession, sessions, fetchTaskDetail, clear, startSession, endSession } = useTaskDetailStore();
   const completionBehavior = useSettingsStore((s) => s.settings.taskCompletionBehavior as string) || 'completed';
   const [editingTitle, setEditingTitle] = useState(false);
@@ -178,6 +178,18 @@ export function TaskDetail() {
             <span>Session: {formatDurationMs(sessionElapsed)} &middot; </span>
           )}
           <span>Total: {formatDurationMs(totalTimeMs)}</span>
+        </div>
+        <div className="mt-2 flex items-center gap-2">
+          <span className="text-[10px] uppercase tracking-wider text-slate-400 dark:text-slate-500 font-medium">Group</span>
+          <select
+            value={task.group_id}
+            onChange={(e) => updateTask(task.id, { group_id: e.target.value })}
+            className="text-xs bg-slate-100 dark:bg-slate-800/50 border border-slate-200 dark:border-white/5 rounded px-2 py-0.5 text-slate-700 dark:text-slate-300 outline-none hover:border-slate-400 dark:hover:border-slate-600 transition-colors cursor-pointer"
+          >
+            {groups.map((g) => (
+              <option key={g.id} value={g.id}>{g.name}</option>
+            ))}
+          </select>
         </div>
       </div>
 

@@ -95,7 +95,7 @@ export function VoiceCommandButton() {
 
       {/* The button */}
       <button
-        onClick={phase === 'transcribing' || phase === 'analyzing' ? reset : toggle}
+        onClick={phase === 'transcribing' || phase === 'analyzing' ? reset : () => toggle()}
         aria-label={
           phase === 'recording' ? 'Stop recording'
           : phase === 'transcribing' || phase === 'analyzing' ? 'Cancel voice command'
