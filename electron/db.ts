@@ -616,8 +616,10 @@ export function upsertFromRemote(table: SyncTableName, row: Record<string, unkno
   const remoteUpdatedAt = row.updated_at as string | null;
 
   const existing = db.prepare(`SELECT updated_at FROM ${table} WHERE id = ?`).get(id) as { updated_at: string | null } | undefined;
-  if (existing && remoteUpdatedAt && existing.updated_at && existing.updated_at >= remoteUpdatedAt) {
-    return;
+  if (existing && remoteUpdatedAt && existing.updated_at) {
+    const localMs = new Date(existing.updated_at).getTime();
+    const remoteMs = new Date(remoteUpdatedAt).getTime();
+    if (localMs >= remoteMs) return;
   }
 
   const keys = Object.keys(row);

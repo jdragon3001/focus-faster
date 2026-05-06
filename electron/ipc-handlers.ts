@@ -890,8 +890,11 @@ export function registerIpcHandlers(): void {
     const result = await startEmailAuth(email, password);
     if (result.user) {
       setSyncMode('synced');
-      updateState({ syncMode: 'synced', authUser: result.user, syncStatus: 'idle' });
+      updateState({ syncMode: 'synced', authUser: result.user, syncStatus: 'syncing' });
+      db.wipeSqliteData();
+      await pullAll();
       subscribeToChanges(result.user.id);
+      updateState({ syncStatus: 'idle', groups: db.getAllGroups() });
     }
     return result;
   });
@@ -901,8 +904,11 @@ export function registerIpcHandlers(): void {
     const result = await startEmailSignUp(email, password);
     if (result.user) {
       setSyncMode('synced');
-      updateState({ syncMode: 'synced', authUser: result.user, syncStatus: 'idle' });
+      updateState({ syncMode: 'synced', authUser: result.user, syncStatus: 'syncing' });
+      db.wipeSqliteData();
+      await pullAll();
       subscribeToChanges(result.user.id);
+      updateState({ syncStatus: 'idle', groups: db.getAllGroups() });
     }
     return result;
   });
@@ -928,6 +934,7 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('sync-now', async () => {
     updateState({ syncStatus: 'syncing' });
+    db.wipeSqliteData();
     await pullAll();
     await processQueue();
     updateState({ syncStatus: 'idle', groups: db.getAllGroups() });
