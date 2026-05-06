@@ -2,6 +2,7 @@ import { useEffect, useState, useRef } from 'react';
 import { useTasksStore } from '../stores/tasks';
 import { useTaskDetailStore } from '../stores/task-detail';
 import { useSettingsStore } from '../stores/settings';
+import { useVoiceCommandStore } from '../stores/voice-command';
 import { useSessionHeartbeat } from '../hooks/useSessionHeartbeat';
 import { SubstepList } from './SubstepList';
 import { LogTimeline } from './LogTimeline';
@@ -37,6 +38,7 @@ export function TaskDetail() {
   const task = tasks.find((t) => t.id === currentTaskId);
 
   useEffect(() => {
+    useVoiceCommandStore.getState().reset();
     if (currentTaskId) {
       fetchTaskDetail(currentTaskId);
     } else {

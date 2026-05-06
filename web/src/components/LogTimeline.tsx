@@ -297,7 +297,7 @@ export function LogTimeline() {
                     key={entry.id}
                     onClick={() => {
                       if (editingId === entry.id) return;
-                      setExpandedId(isExpanded ? null : entry.id);
+                      handleStartEdit(entry);
                     }}
                     className="group flex items-stretch hover:bg-slate-50 dark:hover:bg-white/[0.02] transition-colors cursor-pointer rounded-md -mx-1 px-1"
                   >

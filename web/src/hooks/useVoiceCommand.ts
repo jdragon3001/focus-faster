@@ -2,6 +2,7 @@ import { useCallback, useRef, useEffect } from 'react';
 import { useAudioRecorder } from './useAudioRecorder';
 import { useVoiceCommandStore } from '../stores/voice-command';
 import { useTasksStore } from '../stores/tasks';
+import { useTaskDetailStore } from '../stores/task-detail';
 import { useToastStore } from '../stores/toast';
 import { supabase } from '../lib/supabase';
 import { arrayBufferToBase64 } from '../lib/audio-utils';
@@ -19,13 +20,22 @@ function resolveGroupId(name: string, groups: Array<{ id: string; name: string }
 
 async function executeActions(actions: Record<string, unknown>[]): Promise<void> {
   const store = useTasksStore.getState();
+  const detailStore = useTaskDetailStore.getState();
   const groups = store.groups;
 
   for (const data of actions) {
     const action = data.action as string;
     const groupId = typeof data.group_name === 'string' ? resolveGroupId(data.group_name, groups) : null;
 
-    if (action === 'create_task' && typeof data.title === 'string') {
+    if (action === 'log_update' && typeof data.task_id === 'string' && typeof data.text === 'string') {
+      await detailStore.addLogEntry(data.task_id, data.text);
+      // If the detail panel is open for a different task, also refetch so the
+      // timeline reflects the new entry immediately.
+      const openTaskId = detailStore.currentDetailTaskId;
+      if (openTaskId && openTaskId !== data.task_id) {
+        await detailStore.fetchTaskDetail(openTaskId);
+      }
+    } else if (action === 'create_task' && typeof data.title === 'string') {
       await store.createTask(data.title, groupId ?? undefined);
     } else if (action === 'complete_task' && typeof data.task_id === 'string') {
       await store.updateTask(data.task_id, { status: 'completed', ended_at: new Date().toISOString() });
