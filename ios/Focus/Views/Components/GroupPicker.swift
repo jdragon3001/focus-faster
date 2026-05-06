@@ -3,46 +3,63 @@ import SwiftUI
 struct GroupPicker: View {
     let groups: [FocusGroup]
     @Binding var selectedGroupId: UUID?
+    var allLabel: String = "All Groups"
 
-    var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: FocusSpacing.sm) {
-                pill(name: "All", id: nil, color: FocusColor.accentBlue)
-
-                ForEach(groups) { group in
-                    pill(
-                        name: group.name,
-                        id: group.id,
-                        color: FocusColor.groupColor(from: group.color)
-                    )
-                }
-            }
-            .padding(.horizontal, FocusSpacing.lg)
-            .padding(.vertical, FocusSpacing.md)
-        }
+    private var selectedGroup: FocusGroup? {
+        groups.first { $0.id == selectedGroupId }
     }
 
-    private func pill(name: String, id: UUID?, color: Color) -> some View {
-        let isSelected = selectedGroupId == id
-        return Button {
-            selectedGroupId = id
-        } label: {
-            HStack(spacing: FocusSpacing.xs) {
-                if id != nil {
-                    Circle()
-                        .fill(color)
-                        .frame(width: 6, height: 6)
+    private var selectedColor: Color {
+        if let group = selectedGroup {
+            return FocusColor.groupColor(from: group.color)
+        }
+        return FocusColor.accentBlue
+    }
+
+    var body: some View {
+        Menu {
+            Button {
+                selectedGroupId = nil
+            } label: {
+                if selectedGroupId == nil {
+                    Label(allLabel, systemImage: "checkmark")
+                } else {
+                    Text(allLabel)
                 }
-                Text(name)
-                    .font(FocusFont.caption())
-                    .foregroundStyle(isSelected ? FocusColor.textOnAccent : color)
+            }
+
+            Divider()
+
+            ForEach(groups) { group in
+                Button {
+                    selectedGroupId = group.id
+                } label: {
+                    if selectedGroupId == group.id {
+                        Label(group.name, systemImage: "checkmark")
+                    } else {
+                        Text(group.name)
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: FocusSpacing.sm) {
+                Circle()
+                    .fill(selectedColor)
+                    .frame(width: 7, height: 7)
+
+                Text(selectedGroup?.name ?? allLabel)
+                    .font(FocusFont.caption(13))
+                    .foregroundStyle(FocusColor.textPrimary)
+
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(FocusColor.textMuted)
             }
             .padding(.horizontal, FocusSpacing.md)
             .padding(.vertical, FocusSpacing.sm)
-            .background(isSelected ? color : color.opacity(0.12))
+            .background(FocusColor.bgSecondary)
             .clipShape(RoundedRectangle(cornerRadius: FocusRadius.sm))
         }
-        .accessibilityLabel("Filter by group \(name)")
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityLabel("Filter by group")
     }
 }

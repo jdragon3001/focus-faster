@@ -84,53 +84,15 @@ struct ReportsView: View {
 
     @ViewBuilder
     private var groupFilterPicker: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: FocusSpacing.sm) {
-                groupFilterPill(name: "All Groups", id: nil, color: FocusColor.textSecondary)
-
-                ForEach(groups) { group in
-                    groupFilterPill(
-                        name: group.name,
-                        id: group.id,
-                        color: FocusColor.groupColor(from: group.color)
-                    )
-                }
-            }
-            .padding(.horizontal, FocusSpacing.lg)
-        }
-    }
-
-    private func groupFilterPill(name: String, id: UUID?, color: Color) -> some View {
-        let isSelected = viewModel.groupFilter == id
-        return Button {
-            viewModel.groupFilter = id
-        } label: {
-            HStack(spacing: FocusSpacing.xs) {
-                if id != nil {
-                    Circle()
-                        .fill(color)
-                        .frame(width: 6, height: 6)
-                }
-                Text(name)
-                    .font(FocusFont.caption(12))
-                    .foregroundStyle(
-                        isSelected ? FocusColor.textOnAccent : FocusColor.textSecondary
-                    )
-            }
-            .padding(.horizontal, FocusSpacing.md)
-            .padding(.vertical, FocusSpacing.sm)
-            .background(
-                isSelected
-                    ? FocusColor.bgTertiary
-                    : Color.clear
+        HStack {
+            GroupPicker(
+                groups: groups,
+                selectedGroupId: $viewModel.groupFilter,
+                allLabel: "All Groups"
             )
-            .clipShape(RoundedRectangle(cornerRadius: FocusRadius.sm))
-            .overlay(
-                RoundedRectangle(cornerRadius: FocusRadius.sm)
-                    .stroke(FocusColor.border.opacity(isSelected ? 0 : 0.5), lineWidth: 1)
-            )
+            Spacer()
         }
-        .accessibilityLabel("Filter by group \(name)")
+        .padding(.horizontal, FocusSpacing.lg)
     }
 
     // MARK: - Stats Header

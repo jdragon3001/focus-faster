@@ -205,31 +205,10 @@ struct NewTaskSheet: View {
 
     @ViewBuilder
     private var groupSelector: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: FocusSpacing.sm) {
-                ForEach(viewModel.groups) { group in
-                    let isSelected = viewModel.selectedGroupId == group.id
-                    let color = FocusColor.groupColor(from: group.color)
-
-                    Button {
-                        viewModel.selectedGroupId = group.id
-                    } label: {
-                        HStack(spacing: FocusSpacing.sm) {
-                            Circle()
-                                .fill(color)
-                                .frame(width: 8, height: 8)
-
-                            Text(group.name)
-                                .font(FocusFont.caption(13))
-                        }
-                        .foregroundStyle(isSelected ? FocusColor.textOnAccent : color)
-                        .padding(.horizontal, FocusSpacing.md)
-                        .padding(.vertical, FocusSpacing.sm)
-                        .background(isSelected ? color : color.opacity(0.12))
-                        .clipShape(RoundedRectangle(cornerRadius: FocusRadius.sm))
-                    }
-                }
-            }
-        }
+        GroupPicker(
+            groups: viewModel.groups,
+            selectedGroupId: $viewModel.selectedGroupId,
+            allLabel: "None"
+        )
     }
 }

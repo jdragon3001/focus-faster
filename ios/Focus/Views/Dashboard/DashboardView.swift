@@ -128,32 +128,20 @@ struct DashboardView: View {
     private var groupPicker: some View {
         Group {
             if !viewModel.groups.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        groupPill(name: "All", id: nil, color: FocusColor.accentBlue)
-                        ForEach(viewModel.groups) { group in
-                            groupPill(name: group.name, id: group.id, color: FocusColor.groupColor(from: group.color))
-                        }
-                    }
-                    .padding(.horizontal, 20)
+                HStack {
+                    GroupPicker(
+                        groups: viewModel.groups,
+                        selectedGroupId: Binding(
+                            get: { viewModel.activeGroupId },
+                            set: { viewModel.setGroupFilter($0) }
+                        ),
+                        allLabel: "All Groups"
+                    )
+                    Spacer()
                 }
+                .padding(.horizontal, 20)
                 .padding(.bottom, 8)
             }
-        }
-    }
-
-    private func groupPill(name: String, id: UUID?, color: Color) -> some View {
-        let isSelected = viewModel.activeGroupId == id
-        return Button {
-            viewModel.setGroupFilter(id)
-        } label: {
-            Text(name)
-                .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
-                .foregroundStyle(isSelected ? FocusColor.textOnAccent : color)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 7)
-                .background(isSelected ? color : color.opacity(0.15))
-                .clipShape(RoundedRectangle(cornerRadius: FocusRadius.sm))
         }
     }
 
