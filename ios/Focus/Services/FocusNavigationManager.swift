@@ -1,11 +1,13 @@
 import SwiftUI
 
+@MainActor
 @Observable
-final class FocusNavigationManager: @unchecked Sendable {
+final class FocusNavigationManager {
     static let shared = FocusNavigationManager()
 
     var showVoiceLog = false
     var showNewTask = false
+    var showGlobalVoice = false
     var selectedTaskId: UUID?
     var pendingDeepLink: URL?
     var pendingNewTaskTitle: String?
@@ -25,12 +27,18 @@ final class FocusNavigationManager: @unchecked Sendable {
         selectedTaskId = id
     }
 
+    func startGlobalVoice() {
+        showGlobalVoice = true
+    }
+
     func handleDeepLink(_ url: URL) {
         guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return }
 
         switch components.host {
         case "voice-log":
             openVoiceLog()
+        case "voice":
+            startGlobalVoice()
         case "new-task":
             let title = components.queryItems?.first(where: { $0.name == "title" })?.value
             openNewTask(title: title)

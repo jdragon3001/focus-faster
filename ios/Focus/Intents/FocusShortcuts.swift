@@ -3,40 +3,15 @@ import AppIntents
 struct FocusShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
-            intent: LogUpdateIntent(),
+            intent: GlobalVoiceIntent(),
             phrases: [
+                "Talk to \(.applicationName)",
+                "Voice command in \(.applicationName)",
                 "Log an update in \(.applicationName)",
-                "Record a voice log in \(.applicationName)"
+                "Start a new task in \(.applicationName)"
             ],
-            shortTitle: "Log Update",
+            shortTitle: "Voice Command",
             systemImageName: "mic.fill"
-        )
-        AppShortcut(
-            intent: StartSessionIntent(),
-            phrases: [
-                "Start working in \(.applicationName)",
-                "Begin a session in \(.applicationName)"
-            ],
-            shortTitle: "Start Working",
-            systemImageName: "play.fill"
-        )
-        AppShortcut(
-            intent: QuickStatusIntent(),
-            phrases: [
-                "What am I working on in \(.applicationName)",
-                "Current task in \(.applicationName)"
-            ],
-            shortTitle: "Current Task",
-            systemImageName: "checkmark.circle"
-        )
-        AppShortcut(
-            intent: NewTaskIntent(),
-            phrases: [
-                "Start a new task in \(.applicationName)",
-                "Create a task in \(.applicationName)"
-            ],
-            shortTitle: "New Task",
-            systemImageName: "plus.circle"
         )
     }
 }

@@ -8,6 +8,7 @@ struct NewTaskIntent: AppIntent {
     @Parameter(title: "Task Title")
     var title: String?
 
+    @MainActor
     func perform() async throws -> some IntentResult {
         FocusNavigationManager.shared.openNewTask(title: title)
         return .result()

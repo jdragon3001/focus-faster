@@ -8,6 +8,7 @@ struct StartSessionIntent: AppIntent {
     @Parameter(title: "Task Name")
     var taskName: String?
 
+    @MainActor
     func perform() async throws -> some IntentResult {
         if let taskName {
             let tasks = try await TaskRepository.shared.fetchTasks(status: "active")

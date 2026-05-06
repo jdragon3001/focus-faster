@@ -8,6 +8,7 @@ struct VoiceCommandButton: View {
     @State private var durationTimer: Timer?
     @State private var dismissTask: Task<Void, Never>?
 
+    @Binding var autoStart: Bool
     let onDataRefresh: () async -> Void
 
     var body: some View {
@@ -18,6 +19,12 @@ struct VoiceCommandButton: View {
         }
         .disabled(phase == .transcribing)
         .animation(.spring(duration: 0.3), value: phase)
+        .onChange(of: autoStart) { _, shouldStart in
+            if shouldStart, phase == .idle {
+                autoStart = false
+                startRecording()
+            }
+        }
     }
 
     // MARK: - Button Content

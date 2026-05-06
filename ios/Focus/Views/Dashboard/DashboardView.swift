@@ -13,6 +13,7 @@ struct DashboardView: View {
     @State private var pendingNewTaskTitle: String?
     @State private var showReports = false
     @State private var showSettings = false
+    @State private var autoStartVoice = false
 
     var body: some View {
         NavigationStack(path: $navigationPath) {
@@ -27,7 +28,7 @@ struct DashboardView: View {
                     taskList
                 }
 
-                VoiceCommandButton {
+                VoiceCommandButton(autoStart: $autoStartVoice) {
                     await viewModel.loadAll()
                 }
                 .padding(.bottom, FocusSpacing.lg)
@@ -85,6 +86,12 @@ struct DashboardView: View {
             if show {
                 navigationManager.showVoiceLog = false
                 Task { await prepareAndShowVoiceLog() }
+            }
+        }
+        .onChange(of: navigationManager.showGlobalVoice) { _, show in
+            if show {
+                navigationManager.showGlobalVoice = false
+                autoStartVoice = true
             }
         }
     }
@@ -229,6 +236,8 @@ struct DashboardView: View {
             voiceLogTaskId = taskId
             voiceLogSessionId = session.id
             showVoiceLog = true
-        } catch {}
+        } catch {
+            print("[DashboardView] Failed to prepare voice log: \(error)")
+        }
     }
 }
