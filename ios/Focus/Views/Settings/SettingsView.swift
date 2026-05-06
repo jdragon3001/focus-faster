@@ -2,23 +2,16 @@ import SwiftUI
 
 struct SettingsView: View {
     @State private var viewModel = SettingsViewModel()
+    @Environment(AppearanceManager.self) private var appearance
 
     var body: some View {
         NavigationStack {
             List {
-                // Account section
                 accountSection
-
-                // Task Completion Behavior
+                appearanceSection
                 taskCompletionSection
-
-                // Groups section
                 groupsSection
-
-                // About section
                 aboutSection
-
-                // Danger zone
                 dangerSection
             }
             .scrollContentBackground(.hidden)
@@ -26,7 +19,6 @@ struct SettingsView: View {
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(FocusColor.bgApp, for: .navigationBar)
-            .toolbarColorScheme(.dark, for: .navigationBar)
             .onAppear {
                 viewModel.loadSettings()
             }
@@ -95,6 +87,59 @@ struct SettingsView: View {
         }
     }
 
+    // MARK: - Appearance
+
+    @ViewBuilder
+    private var appearanceSection: some View {
+        Section {
+            ForEach(AppearanceMode.allCases) { mode in
+                appearanceOption(mode)
+            }
+        } header: {
+            Text("Appearance")
+                .font(FocusFont.caption(11))
+                .foregroundStyle(FocusColor.textMuted)
+        }
+    }
+
+    private func appearanceOption(_ mode: AppearanceMode) -> some View {
+        let isSelected = appearance.mode == mode
+        return Button {
+            appearance.mode = mode
+            viewModel.theme = mode.rawValue
+            Task { await viewModel.saveTheme() }
+        } label: {
+            HStack(spacing: FocusSpacing.md) {
+                Image(systemName: appearanceIcon(for: mode))
+                    .font(.system(size: 14))
+                    .foregroundStyle(
+                        isSelected ? FocusColor.accentBlue : FocusColor.textMuted
+                    )
+
+                Text(mode.label)
+                    .font(FocusFont.body(14))
+                    .foregroundStyle(FocusColor.textPrimary)
+
+                Spacer()
+
+                if isSelected {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(FocusColor.accentBlue)
+                }
+            }
+        }
+        .listRowBackground(FocusColor.bgPrimary)
+    }
+
+    private func appearanceIcon(for mode: AppearanceMode) -> String {
+        switch mode {
+        case .light: "sun.max"
+        case .dark: "moon"
+        case .system: "circle.lefthalf.filled"
+        }
+    }
+
     // MARK: - Task Completion Behavior
 
     @ViewBuilder
@@ -154,7 +199,6 @@ struct SettingsView: View {
                 groupRow(group)
             }
 
-            // Add group row
             HStack(spacing: FocusSpacing.sm) {
                 TextField("New group name", text: $viewModel.newGroupName)
                     .font(FocusFont.body(14))

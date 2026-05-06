@@ -102,7 +102,7 @@ struct RegisterView: View {
                         Group {
                             if authVM.isLoading {
                                 ProgressView()
-                                    .tint(FocusColor.bgApp)
+                                    .tint(FocusColor.textOnAccent)
                             } else {
                                 Text("Create Account")
                                     .font(FocusFont.heading(16))
@@ -111,8 +111,8 @@ struct RegisterView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, FocusSpacing.md)
                         .background(FocusColor.accentBlue)
-                        .foregroundStyle(FocusColor.bgApp)
-                        .clipShape(RoundedRectangle(cornerRadius: FocusRadius.sm))
+                        .foregroundStyle(FocusColor.textOnAccent)
+                        .clipShape(RoundedRectangle(cornerRadius: FocusRadius.md))
                     }
                     .disabled(authVM.isLoading)
 

@@ -79,7 +79,7 @@ struct NewTaskSheet: View {
                             Group {
                                 if viewModel.isCreating {
                                     ProgressView()
-                                        .tint(FocusColor.bgApp)
+                                        .tint(FocusColor.textOnAccent)
                                 } else {
                                     Text("Start Task")
                                         .font(FocusFont.heading(16))
@@ -94,7 +94,7 @@ struct NewTaskSheet: View {
                             )
                             .foregroundStyle(
                                 viewModel.isValid
-                                    ? FocusColor.bgApp
+                                    ? FocusColor.textOnAccent
                                     : FocusColor.textMuted
                             )
                             .clipShape(RoundedRectangle(cornerRadius: FocusRadius.lg))
@@ -108,7 +108,6 @@ struct NewTaskSheet: View {
             .navigationTitle("New Task")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(FocusColor.bgApp, for: .navigationBar)
-            .toolbarColorScheme(.dark, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") {
@@ -223,11 +222,11 @@ struct NewTaskSheet: View {
                             Text(group.name)
                                 .font(FocusFont.caption(13))
                         }
-                        .foregroundStyle(isSelected ? FocusColor.bgApp : color)
+                        .foregroundStyle(isSelected ? FocusColor.textOnAccent : color)
                         .padding(.horizontal, FocusSpacing.md)
                         .padding(.vertical, FocusSpacing.sm)
                         .background(isSelected ? color : color.opacity(0.12))
-                        .clipShape(Capsule())
+                        .clipShape(RoundedRectangle(cornerRadius: FocusRadius.sm))
                     }
                 }
             }

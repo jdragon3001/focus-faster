@@ -29,7 +29,7 @@ struct RecordButton: View {
 
                 Image(systemName: isRecording ? "stop.fill" : "mic.fill")
                     .font(.system(size: 24, weight: .medium))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(FocusColor.textOnAccent)
             }
         }
         .onChange(of: isRecording) { _, recording in

@@ -46,6 +46,12 @@ final class SettingsViewModel: @unchecked Sendable {
         isLoading = false
     }
 
+    // MARK: - Theme
+
+    func saveTheme() async {
+        await saveUserSettings()
+    }
+
     // MARK: - Task Completion Behavior
 
     func setTaskCompletionBehavior(_ behavior: String) {
@@ -133,6 +139,11 @@ final class SettingsViewModel: @unchecked Sendable {
             if let userSettings = settings.first {
                 theme = userSettings.theme
                 taskCompletionBehavior = userSettings.taskCompletionBehavior
+                await MainActor.run {
+                    if let mode = AppearanceMode(rawValue: userSettings.theme) {
+                        AppearanceManager.shared.mode = mode
+                    }
+                }
             }
         } catch {
             // Non-critical, use defaults

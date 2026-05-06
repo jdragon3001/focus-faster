@@ -215,9 +215,9 @@ struct LogTimelineView: View {
         .padding(.horizontal, FocusSpacing.md)
         .padding(.vertical, FocusSpacing.sm + 2)
         .background(FocusColor.bgSecondary)
-        .clipShape(RoundedRectangle(cornerRadius: FocusRadius.lg))
+        .clipShape(RoundedRectangle(cornerRadius: FocusRadius.md))
         .overlay(
-            RoundedRectangle(cornerRadius: FocusRadius.lg)
+            RoundedRectangle(cornerRadius: FocusRadius.md)
                 .stroke(FocusColor.border.opacity(0.5), lineWidth: 1)
         )
         .padding(.top, FocusSpacing.sm)

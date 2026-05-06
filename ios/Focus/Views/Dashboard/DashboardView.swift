@@ -47,7 +47,6 @@ struct DashboardView: View {
                 }
             )
             .presentationDetents([.large])
-            .presentationBackground(FocusColor.bgApp)
         }
         .sheet(isPresented: $showVoiceLog) {
             if let taskId = voiceLogTaskId, let sessionId = voiceLogSessionId {
@@ -57,12 +56,10 @@ struct DashboardView: View {
         .sheet(isPresented: $showReports) {
             ReportsView()
                 .presentationDetents([.large])
-                .presentationBackground(FocusColor.bgApp)
         }
         .sheet(isPresented: $showSettings) {
             SettingsView()
                 .presentationDetents([.large])
-                .presentationBackground(FocusColor.bgApp)
         }
         .alert("Session Restarted", isPresented: $showSessionRestartAlert) {
             Button("OK", role: .cancel) {}
@@ -152,11 +149,11 @@ struct DashboardView: View {
         } label: {
             Text(name)
                 .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
-                .foregroundStyle(isSelected ? .black : color)
+                .foregroundStyle(isSelected ? FocusColor.textOnAccent : color)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 7)
                 .background(isSelected ? color : color.opacity(0.15))
-                .clipShape(Capsule())
+                .clipShape(RoundedRectangle(cornerRadius: FocusRadius.sm))
         }
     }
 
@@ -170,7 +167,7 @@ struct DashboardView: View {
         }
         .padding(3)
         .background(FocusColor.bgSecondary)
-        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .clipShape(RoundedRectangle(cornerRadius: FocusRadius.md))
         .padding(.horizontal, 20)
         .padding(.bottom, 8)
     }
@@ -186,7 +183,7 @@ struct DashboardView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 8)
                 .background(isSelected ? FocusColor.bgTertiary : Color.clear)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .clipShape(RoundedRectangle(cornerRadius: FocusRadius.sm))
         }
     }
 
@@ -205,7 +202,7 @@ struct DashboardView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .background(FocusColor.bgSecondary)
-        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .clipShape(RoundedRectangle(cornerRadius: FocusRadius.md))
         .padding(.horizontal, 20)
         .padding(.bottom, 8)
     }

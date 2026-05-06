@@ -35,12 +35,12 @@ struct GroupPicker: View {
                 }
                 Text(name)
                     .font(FocusFont.caption())
-                    .foregroundStyle(isSelected ? FocusColor.bgApp : color)
+                    .foregroundStyle(isSelected ? FocusColor.textOnAccent : color)
             }
             .padding(.horizontal, FocusSpacing.md)
             .padding(.vertical, FocusSpacing.sm)
             .background(isSelected ? color : color.opacity(0.12))
-            .clipShape(RoundedRectangle(cornerRadius: FocusRadius.lg))
+            .clipShape(RoundedRectangle(cornerRadius: FocusRadius.sm))
         }
         .accessibilityLabel("Filter by group \(name)")
         .accessibilityAddTraits(isSelected ? .isSelected : [])

@@ -28,7 +28,6 @@ struct VoiceLogSheet: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
-        .presentationBackground(FocusColor.bgApp)
         .onDisappear {
             viewModel.reset()
         }
@@ -147,7 +146,7 @@ struct VoiceLogSheet: View {
             } label: {
                 Text("Try Again")
                     .font(FocusFont.heading(14))
-                    .foregroundStyle(FocusColor.bgApp)
+                    .foregroundStyle(FocusColor.textOnAccent)
                     .padding(.horizontal, FocusSpacing.xl)
                     .padding(.vertical, FocusSpacing.md)
                     .background(FocusColor.accentBlue)

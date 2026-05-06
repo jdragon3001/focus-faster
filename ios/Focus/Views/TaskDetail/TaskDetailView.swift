@@ -21,7 +21,6 @@ struct TaskDetailView: View {
         .background(FocusColor.bgApp.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(FocusColor.bgApp, for: .navigationBar)
-        .toolbarColorScheme(.dark, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .principal) {
                 Text(viewModel.task?.title ?? "")
@@ -59,10 +58,8 @@ struct TaskDetailView: View {
         ZStack(alignment: .bottom) {
             ScrollView {
                 VStack(alignment: .leading, spacing: FocusSpacing.lg) {
-                    // Title section
                     titleSection(task)
 
-                    // Timer
                     TimerDisplay(
                         sessionDuration: viewModel.hasActiveSession
                             ? Date().timeIntervalSince(viewModel.activeSession!.startedAt)
@@ -73,10 +70,8 @@ struct TaskDetailView: View {
                     .id(timerRefresh)
                     .padding(.horizontal, FocusSpacing.lg)
 
-                    // Session control
                     sessionButton(task)
 
-                    // Error
                     if let error = viewModel.errorMessage {
                         Text(error)
                             .font(FocusFont.caption())
@@ -84,11 +79,9 @@ struct TaskDetailView: View {
                             .padding(.horizontal, FocusSpacing.lg)
                     }
 
-                    // Sub-steps
                     SubStepListView(viewModel: viewModel)
                         .padding(.horizontal, FocusSpacing.lg)
 
-                    // Log timeline
                     LogTimelineView(
                         entriesBySession: viewModel.entriesBySession,
                         taskId: taskId,
@@ -108,7 +101,6 @@ struct TaskDetailView: View {
                     )
                     .padding(.horizontal, FocusSpacing.lg)
 
-                    // Complete / Reopen
                     taskActionButton(task)
 
                     Spacer()
@@ -117,7 +109,6 @@ struct TaskDetailView: View {
                 .padding(.top, FocusSpacing.md)
             }
 
-            // Floating voice log button
             if task.isActive {
                 floatingVoiceLogButton
             }
@@ -170,7 +161,6 @@ struct TaskDetailView: View {
                     }
             }
 
-            // Task metadata
             HStack(spacing: FocusSpacing.md) {
                 statusBadge(task)
 
@@ -195,7 +185,7 @@ struct TaskDetailView: View {
             .padding(.horizontal, FocusSpacing.sm + 2)
             .padding(.vertical, 3)
             .background(color.opacity(0.12))
-            .clipShape(Capsule())
+            .clipShape(RoundedRectangle(cornerRadius: FocusRadius.sm))
     }
 
     // MARK: - Session Button
@@ -230,7 +220,7 @@ struct TaskDetailView: View {
                         ? FocusColor.accentRose
                         : FocusColor.accentBlue
                 )
-                .foregroundStyle(FocusColor.bgApp)
+                .foregroundStyle(FocusColor.textOnAccent)
                 .clipShape(RoundedRectangle(cornerRadius: FocusRadius.lg))
             }
             .padding(.horizontal, FocusSpacing.lg)
@@ -258,12 +248,11 @@ struct TaskDetailView: View {
                 Text("Log Update")
                     .font(FocusFont.heading(14))
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(FocusColor.textOnAccent)
             .padding(.horizontal, FocusSpacing.xl)
             .padding(.vertical, FocusSpacing.md)
             .background(FocusColor.accentPurple)
-            .clipShape(Capsule())
-            .shadow(color: FocusColor.accentPurple.opacity(0.4), radius: 12, y: 6)
+            .clipShape(RoundedRectangle(cornerRadius: FocusRadius.md))
         }
         .padding(.bottom, FocusSpacing.xl)
     }

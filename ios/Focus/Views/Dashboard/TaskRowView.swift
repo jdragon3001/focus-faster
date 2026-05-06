@@ -46,7 +46,7 @@ struct TaskRowView: View {
                     .padding(.horizontal, FocusSpacing.sm)
                     .padding(.vertical, FocusSpacing.xs)
                     .background(FocusColor.accentBlue.opacity(0.1))
-                    .clipShape(Capsule())
+                    .clipShape(RoundedRectangle(cornerRadius: FocusRadius.sm))
             }
 
             Image(systemName: "chevron.right")

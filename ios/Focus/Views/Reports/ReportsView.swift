@@ -8,23 +8,18 @@ struct ReportsView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: FocusSpacing.xl) {
-                    // Date preset picker
                     datePresetPicker
 
-                    // Group filter
                     if !groups.isEmpty {
                         groupFilterPicker
                     }
 
-                    // Stats header
                     if !viewModel.completedTasks.isEmpty {
                         statsHeader
                     }
 
-                    // AI Summary
                     summaryCard
 
-                    // Completed tasks list
                     completedTasksList
 
                     Spacer()
@@ -36,7 +31,6 @@ struct ReportsView: View {
             .navigationTitle("Reports")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(FocusColor.bgApp, for: .navigationBar)
-            .toolbarColorScheme(.dark, for: .navigationBar)
             .refreshable {
                 await viewModel.loadReport()
             }
@@ -68,7 +62,7 @@ struct ReportsView: View {
                             .font(FocusFont.caption(13))
                             .fontWeight(isSelected ? .semibold : .regular)
                             .foregroundStyle(
-                                isSelected ? FocusColor.bgApp : FocusColor.accentBlue
+                                isSelected ? FocusColor.textOnAccent : FocusColor.accentBlue
                             )
                             .padding(.horizontal, FocusSpacing.md)
                             .padding(.vertical, FocusSpacing.sm)
@@ -77,7 +71,7 @@ struct ReportsView: View {
                                     ? FocusColor.accentBlue
                                     : FocusColor.accentBlue.opacity(0.1)
                             )
-                            .clipShape(Capsule())
+                            .clipShape(RoundedRectangle(cornerRadius: FocusRadius.sm))
                     }
                     .accessibilityLabel("Filter by \(preset.rawValue)")
                 }
@@ -120,7 +114,7 @@ struct ReportsView: View {
                 Text(name)
                     .font(FocusFont.caption(12))
                     .foregroundStyle(
-                        isSelected ? FocusColor.bgApp : FocusColor.textSecondary
+                        isSelected ? FocusColor.textOnAccent : FocusColor.textSecondary
                     )
             }
             .padding(.horizontal, FocusSpacing.md)
@@ -130,9 +124,9 @@ struct ReportsView: View {
                     ? FocusColor.bgTertiary
                     : Color.clear
             )
-            .clipShape(Capsule())
+            .clipShape(RoundedRectangle(cornerRadius: FocusRadius.sm))
             .overlay(
-                Capsule()
+                RoundedRectangle(cornerRadius: FocusRadius.sm)
                     .stroke(FocusColor.border.opacity(isSelected ? 0 : 0.5), lineWidth: 1)
             )
         }
@@ -308,8 +302,6 @@ struct ReportsView: View {
     private func loadGroups() async {
         do {
             groups = try await GroupRepository.shared.fetchGroups()
-        } catch {
-            // Non-critical
-        }
+        } catch {}
     }
 }

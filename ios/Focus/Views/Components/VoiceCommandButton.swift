@@ -42,11 +42,10 @@ struct VoiceCommandButton: View {
     private var idleContent: some View {
         Image(systemName: "mic.fill")
             .font(.system(size: 18, weight: .medium))
-            .foregroundStyle(.white)
+            .foregroundStyle(FocusColor.textOnAccent)
             .frame(width: 52, height: 52)
             .background(FocusColor.accentBlue)
             .clipShape(Circle())
-            .shadow(color: FocusColor.accentBlue.opacity(0.35), radius: 10, y: 5)
     }
 
     @ViewBuilder
@@ -54,23 +53,22 @@ struct VoiceCommandButton: View {
         HStack(spacing: FocusSpacing.sm) {
             Image(systemName: "stop.fill")
                 .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(.white)
+                .foregroundStyle(FocusColor.textOnAccent)
 
             Text(formatDuration(recordingDuration))
                 .font(FocusFont.mono(13))
-                .foregroundStyle(.white)
+                .foregroundStyle(FocusColor.textOnAccent)
         }
         .padding(.horizontal, FocusSpacing.lg)
         .frame(height: 52)
         .background(FocusColor.accentRose)
-        .clipShape(Capsule())
-        .shadow(color: FocusColor.accentRose.opacity(0.35), radius: 10, y: 5)
+        .clipShape(RoundedRectangle(cornerRadius: FocusRadius.lg))
     }
 
     @ViewBuilder
     private var transcribingContent: some View {
         ProgressView()
-            .tint(.white)
+            .tint(FocusColor.textOnAccent)
             .frame(width: 52, height: 52)
             .background(FocusColor.accentBlue.opacity(0.8))
             .clipShape(Circle())
@@ -81,19 +79,19 @@ struct VoiceCommandButton: View {
         HStack(spacing: FocusSpacing.sm) {
             Image(systemName: "checkmark")
                 .font(.system(size: 14, weight: .bold))
-                .foregroundStyle(.white)
+                .foregroundStyle(FocusColor.textOnAccent)
 
             if !summaryText.isEmpty {
                 Text(summaryText)
                     .font(FocusFont.caption(12))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(FocusColor.textOnAccent)
                     .lineLimit(1)
             }
         }
         .padding(.horizontal, FocusSpacing.lg)
         .frame(height: 44)
         .background(FocusColor.accentGreen)
-        .clipShape(Capsule())
+        .clipShape(RoundedRectangle(cornerRadius: FocusRadius.lg))
     }
 
     @ViewBuilder
@@ -101,17 +99,17 @@ struct VoiceCommandButton: View {
         HStack(spacing: FocusSpacing.sm) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.white)
+                .foregroundStyle(FocusColor.textOnAccent)
 
             Text(errorText)
                 .font(FocusFont.caption(12))
-                .foregroundStyle(.white)
+                .foregroundStyle(FocusColor.textOnAccent)
                 .lineLimit(1)
         }
         .padding(.horizontal, FocusSpacing.lg)
         .frame(height: 44)
         .background(FocusColor.accentRose)
-        .clipShape(Capsule())
+        .clipShape(RoundedRectangle(cornerRadius: FocusRadius.lg))
         .onTapGesture {
             phase = .idle
         }

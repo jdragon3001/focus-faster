@@ -6,14 +6,15 @@ struct FocusApp: App {
 
     private let navigationManager = FocusNavigationManager.shared
     private let realtimeManager = RealtimeManager.shared
+    private let appearance = AppearanceManager.shared
 
     var body: some Scene {
         WindowGroup {
             ContentView()
                 .environment(navigationManager)
                 .environment(realtimeManager)
-                .environment(\.theme, FocusTheme.dark)
-                .preferredColorScheme(.dark)
+                .environment(appearance)
+                .onAppear { appearance.applyToWindows() }
                 .onOpenURL { url in
                     navigationManager.handleDeepLink(url)
                 }

@@ -36,7 +36,7 @@ struct LoginView: View {
                             .foregroundStyle(FocusColor.textPrimary)
                             .padding(14)
                             .background(FocusColor.bgSecondary)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                            .clipShape(RoundedRectangle(cornerRadius: FocusRadius.sm))
                             .textContentType(.emailAddress)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
@@ -57,7 +57,7 @@ struct LoginView: View {
                             .foregroundStyle(FocusColor.textPrimary)
                             .padding(14)
                             .background(FocusColor.bgSecondary)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                            .clipShape(RoundedRectangle(cornerRadius: FocusRadius.sm))
                             .textContentType(.password)
                             .focused($focusedField, equals: .password)
                             .submitLabel(.go)
@@ -80,7 +80,7 @@ struct LoginView: View {
                     Group {
                         if authVM.isLoading {
                             ProgressView()
-                                .tint(.black)
+                                .tint(FocusColor.textOnAccent)
                         } else {
                             Text("Sign In")
                                 .font(.system(size: 16, weight: .semibold))
@@ -89,8 +89,8 @@ struct LoginView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 14)
                     .background(FocusColor.accentBlue)
-                    .foregroundStyle(.black)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .foregroundStyle(FocusColor.textOnAccent)
+                    .clipShape(RoundedRectangle(cornerRadius: FocusRadius.md))
                 }
                 .disabled(authVM.isLoading)
 
@@ -117,7 +117,6 @@ struct LoginView: View {
         .sheet(isPresented: $showRegister) {
             RegisterView(authVM: authVM)
                 .presentationDetents([.large])
-                .presentationBackground(FocusColor.bgApp)
         }
     }
 }

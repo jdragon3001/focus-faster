@@ -26,7 +26,7 @@ struct SubStepListView: View {
                         .padding(.horizontal, FocusSpacing.sm)
                         .padding(.vertical, 2)
                         .background(FocusColor.bgTertiary.opacity(0.5))
-                        .clipShape(Capsule())
+                        .clipShape(RoundedRectangle(cornerRadius: FocusRadius.sm))
                 }
             }
 
