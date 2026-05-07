@@ -17,7 +17,7 @@ struct ContentView: View {
                 LoginView(authVM: authVM)
             }
         }
-        .task { await authVM.initialize() }
+        .onAppear { authVM.initialize() }
         .onChange(of: authVM.isAuthenticated) { _, isAuth in
             if !isAuth { realtimeManager.unsubscribe() }
         }

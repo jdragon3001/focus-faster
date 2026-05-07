@@ -2,7 +2,8 @@ import Foundation
 import Supabase
 
 @Observable
-final class AuthViewModel: @unchecked Sendable {
+@MainActor
+final class AuthViewModel {
     var isAuthenticated = false
     var isLoading = true
     var errorMessage: String?
@@ -11,30 +12,23 @@ final class AuthViewModel: @unchecked Sendable {
 
     private let auth = SupabaseService.shared
 
-    func initialize() async {
+    func initialize() {
         isLoading = true
-        // Determine definitive initial state before showing any UI
         let hasSession = auth.currentSession != nil
-        await MainActor.run {
-            self.isAuthenticated = hasSession
-            self.isLoading = false
-        }
+        isAuthenticated = hasSession
+        isLoading = false
 
-        // Listen for future auth changes after initial state is set
-        Task { [weak self] in
+        Task.detached { [weak self] in
             guard let self else { return }
             for await (event, _) in self.auth.client.auth.authStateChanges {
-                await MainActor.run {
+                await MainActor.run { [weak self] in
+                    guard let self else { return }
                     switch event {
                     case .signedIn:
                         self.isAuthenticated = true
                     case .signedOut:
                         self.isAuthenticated = false
                     case .initialSession:
-                        // Suppress: the initial session state is resolved synchronously
-                        // in initialize() via currentSession. Handling it here again
-                        // would double-emit and trigger the 'emitLocalSessionAsInitialSession'
-                        // deprecation warning from the Supabase SDK.
                         break
                     default:
                         break

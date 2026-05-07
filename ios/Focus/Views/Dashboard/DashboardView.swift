@@ -9,7 +9,6 @@ struct DashboardView: View {
     @State private var voiceLogTaskId: UUID?
     @State private var voiceLogSessionId: UUID?
     @State private var navigationPath = NavigationPath()
-    @State private var showSessionRestartAlert = false
     @State private var pendingNewTaskTitle: String?
     @State private var showReports = false
     @State private var showSettings = false
@@ -62,15 +61,10 @@ struct DashboardView: View {
             SettingsView()
                 .presentationDetents([.large])
         }
-        .alert("Session Restarted", isPresented: $showSessionRestartAlert) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("Your previous session expired while the app was in the background. A new session has been started automatically.")
+        .task {
+            viewModel.setup()
+            await viewModel.loadAll()
         }
-        .onReceive(NotificationCenter.default.publisher(for: .sessionRestarted)) { _ in
-            showSessionRestartAlert = true
-        }
-        .task { await viewModel.loadAll() }
         .onChange(of: navigationManager.selectedTaskId) { _, id in
             if let id { navigationPath.append(id); navigationManager.selectedTaskId = nil }
         }

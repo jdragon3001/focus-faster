@@ -25,14 +25,14 @@ enum AppearanceMode: String, CaseIterable, Identifiable {
     }
 }
 
-@MainActor @Observable
-final class AppearanceManager {
+@Observable
+final class AppearanceManager: @unchecked Sendable {
     static let shared = AppearanceManager()
 
     var mode: AppearanceMode = .dark {
         didSet {
             UserDefaults.standard.set(mode.rawValue, forKey: "appearance_mode")
-            applyToWindows()
+            Task { @MainActor in self.applyToWindows() }
         }
     }
 
@@ -44,6 +44,7 @@ final class AppearanceManager {
         }
     }
 
+    @MainActor
     func applyToWindows() {
         let style = mode.uiStyle
         for scene in UIApplication.shared.connectedScenes {

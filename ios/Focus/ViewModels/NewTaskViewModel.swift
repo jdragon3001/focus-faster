@@ -25,20 +25,17 @@ final class NewTaskViewModel: @unchecked Sendable {
     private let taskRepo: TaskRepository
     private let groupRepo: GroupRepository
     private let subStepRepo: SubStepRepository
-    private let sessionRepo: SessionRepository
     private let audioService = AudioService.shared
     private let transcriptionService = TranscriptionService.shared
 
     init(
         taskRepo: TaskRepository = .shared,
         groupRepo: GroupRepository = .shared,
-        subStepRepo: SubStepRepository = .shared,
-        sessionRepo: SessionRepository = .shared
+        subStepRepo: SubStepRepository = .shared
     ) {
         self.taskRepo = taskRepo
         self.groupRepo = groupRepo
         self.subStepRepo = subStepRepo
-        self.sessionRepo = sessionRepo
     }
 
     // MARK: - Validation
@@ -106,9 +103,6 @@ final class NewTaskViewModel: @unchecked Sendable {
                     sortOrder: (index + 1) * 1000
                 )
             }
-
-            // Start a session automatically
-            _ = try await sessionRepo.startSession(taskId: task.id)
 
             // Set as current task
             SharedDefaults.shared.currentTaskId = task.id.uuidString

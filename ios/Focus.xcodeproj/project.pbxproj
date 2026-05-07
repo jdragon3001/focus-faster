@@ -45,7 +45,6 @@
 		71C5C1B0944A4DECF2BFF843 /* LogTimelineView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AEE762E828FA241E3149AFA /* LogTimelineView.swift */; };
 		72274E8BCF3FF8E20677C099 /* TranscriptionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB740E04AE5CAB0F6976FDED /* TranscriptionService.swift */; };
 		74CEF131F27E179DE21B4924 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2F225E527B7B15379362CDC /* SettingsView.swift */; };
-		7560187677861FC44ED47074 /* TimerDisplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D7588907E14F984861888B6 /* TimerDisplay.swift */; };
 		758E3DA1EBD75BEA54594154 /* AudioService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A3807E6102C2ABD2713F10B /* AudioService.swift */; };
 		779580336515795CB5282150 /* LiveActivityManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = F14A2B23F9EBB04832B70DA1 /* LiveActivityManager.swift */; };
 		787BFFFF06892862D27C9A9E /* ActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1CB4425060F871FCB64DB16 /* ActivityAttributes.swift */; };
@@ -153,7 +152,6 @@
 		63AF42736B1217F09C8C9AC7 /* Debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Debug.xcconfig; sourceTree = "<group>"; };
 		6495AF46AC3F4610C60D1A85 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		6D73582F502467280651D247 /* NewTaskSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewTaskSheet.swift; sourceTree = "<group>"; };
-		6D7588907E14F984861888B6 /* TimerDisplay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimerDisplay.swift; sourceTree = "<group>"; };
 		6EEDFD4F42EF775E614E0F8F /* FocusNavigationManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusNavigationManager.swift; sourceTree = "<group>"; };
 		72526666B3E458A3203F7290 /* TaskDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskDetailView.swift; sourceTree = "<group>"; };
 		73F9D2B57488F06B6DE32461 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
@@ -454,7 +452,6 @@
 				C9AA036E013AEB94251A85F9 /* EmptyStateView.swift */,
 				F386C8246129E50EBDFD678D /* GroupPicker.swift */,
 				3AC3CF4FE5345698B01F8ADC /* RecordButton.swift */,
-				6D7588907E14F984861888B6 /* TimerDisplay.swift */,
 				562408E462A6CD09F79CFA17 /* ToastView.swift */,
 				3DC4A08298D18DF06281D228 /* VoiceCommandButton.swift */,
 			);
@@ -678,7 +675,6 @@
 				FAF4CC09635B161D99349A6D /* TaskRepository.swift in Sources */,
 				BF3C23D899C9CFCDD53FF4B6 /* TaskRowView.swift in Sources */,
 				5A11135B4A6E423269599139 /* Theme.swift in Sources */,
-				7560187677861FC44ED47074 /* TimerDisplay.swift in Sources */,
 				8FC0038A6E2795037E020331 /* ToastView.swift in Sources */,
 				617D7D9742EEE5F6E02536A3 /* Tokens.swift in Sources */,
 				72274E8BCF3FF8E20677C099 /* TranscriptionService.swift in Sources */,
@@ -751,7 +747,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = FocusWidget/FocusWidget.entitlements;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 5;
 				DEVELOPMENT_TEAM = YOUR_TEAM_ID;
 				INFOPLIST_FILE = FocusWidget/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -775,7 +771,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Focus/Focus.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 5;
 				DEVELOPMENT_TEAM = YOUR_TEAM_ID;
 				INFOPLIST_FILE = Focus/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -798,7 +794,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Focus/Focus.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 5;
 				DEVELOPMENT_TEAM = YOUR_TEAM_ID;
 				INFOPLIST_FILE = Focus/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -818,7 +814,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = FocusWidget/FocusWidget.entitlements;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 5;
 				DEVELOPMENT_TEAM = YOUR_TEAM_ID;
 				INFOPLIST_FILE = FocusWidget/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (

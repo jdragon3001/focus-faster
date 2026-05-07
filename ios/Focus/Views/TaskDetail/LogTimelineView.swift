@@ -1,13 +1,11 @@
 import SwiftUI
 
 struct LogTimelineView: View {
-    let entriesBySession: [(session: FocusSession, entries: [LogEntry])]
-    let taskId: UUID
-    let activeSession: FocusSession?
+    let logEntries: [LogEntry]
+    let sessions: [FocusSession]
     let onDeleteEntry: (UUID) async -> Void
     let onCreateEntry: (String) async -> Void
     let onUpdateEntry: (UUID, String) async -> Void
-    let onStartSession: () async -> Void
 
     @State private var newEntryText: String = ""
     @State private var editingEntryId: UUID?
@@ -17,25 +15,21 @@ struct LogTimelineView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: FocusSpacing.sm) {
-            // Header
             Text("Activity Log")
                 .font(FocusFont.heading(16))
                 .foregroundStyle(FocusColor.textPrimary)
                 .padding(.bottom, FocusSpacing.xs)
 
-            if entriesBySession.allSatisfy({ $0.entries.isEmpty && $0.session.summary == nil }) {
+            if logEntries.isEmpty && !sessionsHaveSummaries {
                 emptyState
             } else {
-                ForEach(Array(entriesBySession.enumerated()), id: \.element.session.id) { index, group in
-                    sessionBlock(
-                        session: group.session,
-                        entries: group.entries,
-                        sessionNumber: index + 1
-                    )
+                sessionSummaries
+
+                ForEach(logEntries) { entry in
+                    logEntryRow(entry)
                 }
             }
 
-            // Text input for new log entry
             textInputBar
         }
         .padding(FocusSpacing.lg)
@@ -43,59 +37,22 @@ struct LogTimelineView: View {
         .clipShape(RoundedRectangle(cornerRadius: FocusRadius.md))
     }
 
-    @ViewBuilder
-    private func sessionBlock(
-        session: FocusSession,
-        entries: [LogEntry],
-        sessionNumber: Int
-    ) -> some View {
-        VStack(alignment: .leading, spacing: FocusSpacing.sm) {
-            sessionDivider(session: session, number: sessionNumber)
-
-            if let summary = session.summary, !summary.isEmpty {
-                SessionSummaryView(summary: summary)
-            }
-
-            ForEach(entries) { entry in
-                logEntryRow(entry)
-            }
-        }
+    private var sessionsHaveSummaries: Bool {
+        sessions.contains { $0.summary != nil && !($0.summary?.isEmpty ?? true) }
     }
 
     @ViewBuilder
-    private func sessionDivider(session: FocusSession, number: Int) -> some View {
-        HStack(spacing: FocusSpacing.sm) {
-            Rectangle()
-                .fill(FocusColor.border.opacity(0.5))
-                .frame(height: 1)
-
-            let dateLabel = session.startedAt.formatted(
-                .dateTime.month(.abbreviated).day()
-            )
-            HStack(spacing: FocusSpacing.xs) {
-                Text("Session \(number) \u{00B7} \(dateLabel)")
-                    .font(FocusFont.caption(11))
-                    .foregroundStyle(FocusColor.textMuted)
-
-                if session.isOpen {
-                    Circle()
-                        .fill(FocusColor.accentGreen)
-                        .frame(width: 5, height: 5)
-                }
+    private var sessionSummaries: some View {
+        ForEach(sessions.filter { $0.summary != nil && !($0.summary?.isEmpty ?? true) }) { session in
+            if let summary = session.summary {
+                SessionSummaryView(summary: summary)
             }
-            .layoutPriority(1)
-
-            Rectangle()
-                .fill(FocusColor.border.opacity(0.5))
-                .frame(height: 1)
         }
-        .padding(.vertical, FocusSpacing.xs)
     }
 
     @ViewBuilder
     private func logEntryRow(_ entry: LogEntry) -> some View {
         HStack(alignment: .top, spacing: FocusSpacing.md) {
-            // Timeline dot
             VStack(spacing: 0) {
                 Circle()
                     .fill(FocusColor.accentBlue.opacity(0.6))
@@ -104,12 +61,10 @@ struct LogTimelineView: View {
             }
 
             VStack(alignment: .leading, spacing: FocusSpacing.xs) {
-                // Timestamp
                 Text(entry.createdAt.formatted(.dateTime.hour().minute()))
                     .font(FocusFont.caption(10))
                     .foregroundStyle(FocusColor.textMuted.opacity(0.6))
 
-                // Entry text
                 if editingEntryId == entry.id {
                     editableEntryField(entry)
                 } else {
@@ -235,9 +190,6 @@ struct LogTimelineView: View {
         isInputFocused = false
 
         Task {
-            if activeSession == nil {
-                await onStartSession()
-            }
             await onCreateEntry(capturedText)
             isSending = false
         }

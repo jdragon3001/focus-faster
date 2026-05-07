@@ -3,10 +3,8 @@ import SwiftUI
 struct TaskDetailView: View {
     let taskId: UUID
     @State private var viewModel = TaskDetailViewModel()
-    @State private var timerRefresh = Date()
     @State private var showVoiceLog = false
     @State private var voiceLogVM = VoiceLogViewModel()
-    private let timerTick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var body: some View {
         Group {
@@ -35,11 +33,6 @@ struct TaskDetailView: View {
         .onChange(of: taskId) { _, newId in
             Task { await viewModel.loadTaskDetail(id: newId) }
         }
-        .onReceive(timerTick) { _ in
-            if viewModel.hasActiveSession {
-                timerRefresh = Date()
-            }
-        }
         .sheet(isPresented: $showVoiceLog) {
             if let session = viewModel.activeSession {
                 VoiceLogSheet(
@@ -60,18 +53,6 @@ struct TaskDetailView: View {
                 VStack(alignment: .leading, spacing: FocusSpacing.lg) {
                     titleSection(task)
 
-                    TimerDisplay(
-                        sessionDuration: viewModel.hasActiveSession
-                            ? Date().timeIntervalSince(viewModel.activeSession!.startedAt)
-                            : 0,
-                        totalDuration: computeTotalDuration(),
-                        isActive: viewModel.hasActiveSession
-                    )
-                    .id(timerRefresh)
-                    .padding(.horizontal, FocusSpacing.lg)
-
-                    sessionButton(task)
-
                     if let error = viewModel.errorMessage {
                         Text(error)
                             .font(FocusFont.caption())
@@ -83,9 +64,8 @@ struct TaskDetailView: View {
                         .padding(.horizontal, FocusSpacing.lg)
 
                     LogTimelineView(
-                        entriesBySession: viewModel.entriesBySession,
-                        taskId: taskId,
-                        activeSession: viewModel.activeSession,
+                        logEntries: viewModel.logEntries.sorted { $0.createdAt < $1.createdAt },
+                        sessions: viewModel.sessions,
                         onDeleteEntry: { id in
                             await viewModel.deleteLogEntry(id: id)
                         },
@@ -94,9 +74,6 @@ struct TaskDetailView: View {
                         },
                         onUpdateEntry: { id, cleanedText in
                             await viewModel.updateLogEntry(id: id, cleanedText: cleanedText)
-                        },
-                        onStartSession: {
-                            await viewModel.startSession()
                         }
                     )
                     .padding(.horizontal, FocusSpacing.lg)
@@ -162,6 +139,10 @@ struct TaskDetailView: View {
             }
 
             HStack(spacing: FocusSpacing.md) {
+                if let group = viewModel.group {
+                    groupTag(group)
+                }
+
                 statusBadge(task)
 
                 Text("Created \(task.createdAt.formatted(.relative(presentation: .named)))")
@@ -169,6 +150,41 @@ struct TaskDetailView: View {
                     .foregroundStyle(FocusColor.textMuted)
             }
             .padding(.horizontal, FocusSpacing.lg)
+        }
+    }
+
+    @ViewBuilder
+    private func groupTag(_ group: FocusGroup) -> some View {
+        Menu {
+            ForEach(viewModel.allGroups) { g in
+                Button {
+                    Task { await viewModel.changeGroup(to: g.id) }
+                } label: {
+                    HStack {
+                        Text(g.name)
+                        if g.id == group.id {
+                            Image(systemName: "checkmark")
+                        }
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: FocusSpacing.xs) {
+                Circle()
+                    .fill(FocusColor.groupColor(from: group.color))
+                    .frame(width: 6, height: 6)
+                Text(group.name)
+                    .font(FocusFont.caption(11))
+                    .fontWeight(.medium)
+                    .foregroundStyle(FocusColor.groupColor(from: group.color))
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(FocusColor.groupColor(from: group.color).opacity(0.6))
+            }
+            .padding(.horizontal, FocusSpacing.sm + 2)
+            .padding(.vertical, 3)
+            .background(FocusColor.groupColor(from: group.color).opacity(0.12))
+            .clipShape(RoundedRectangle(cornerRadius: FocusRadius.sm))
         }
     }
 
@@ -186,45 +202,6 @@ struct TaskDetailView: View {
             .padding(.vertical, 3)
             .background(color.opacity(0.12))
             .clipShape(RoundedRectangle(cornerRadius: FocusRadius.sm))
-    }
-
-    // MARK: - Session Button
-
-    @ViewBuilder
-    private func sessionButton(_ task: FocusTask) -> some View {
-        if task.isActive {
-            Button {
-                Task {
-                    if viewModel.hasActiveSession {
-                        await viewModel.endSession()
-                    } else {
-                        await viewModel.startSession()
-                    }
-                }
-            } label: {
-                HStack(spacing: FocusSpacing.sm) {
-                    Image(
-                        systemName: viewModel.hasActiveSession
-                            ? "stop.fill"
-                            : "play.fill"
-                    )
-                    .font(.system(size: 12))
-
-                    Text(viewModel.hasActiveSession ? "End Session" : "Start Session")
-                        .font(FocusFont.heading(14))
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, FocusSpacing.md)
-                .background(
-                    viewModel.hasActiveSession
-                        ? FocusColor.accentRose
-                        : FocusColor.accentBlue
-                )
-                .foregroundStyle(FocusColor.textOnAccent)
-                .clipShape(RoundedRectangle(cornerRadius: FocusRadius.lg))
-            }
-            .padding(.horizontal, FocusSpacing.lg)
-        }
     }
 
     // MARK: - Floating Voice Log Button
@@ -323,14 +300,5 @@ struct TaskDetailView: View {
                 .foregroundStyle(FocusColor.textSecondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    // MARK: - Helpers
-
-    private func computeTotalDuration() -> TimeInterval {
-        viewModel.sessions.reduce(0) { total, session in
-            let end = session.endedAt ?? Date()
-            return total + end.timeIntervalSince(session.startedAt)
-        }
     }
 }

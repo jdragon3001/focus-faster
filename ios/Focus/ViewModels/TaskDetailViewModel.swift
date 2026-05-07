@@ -5,6 +5,8 @@ import Supabase
 @MainActor
 final class TaskDetailViewModel {
     var task: FocusTask?
+    var group: FocusGroup?
+    var allGroups: [FocusGroup] = []
     var subSteps: [SubStep] = []
     var sessions: [FocusSession] = []
     var logEntries: [LogEntry] = []
@@ -18,6 +20,7 @@ final class TaskDetailViewModel {
     private let sessionRepo: SessionRepository
     private let subStepRepo: SubStepRepository
     private let logEntryRepo: LogEntryRepository
+    private let groupRepo: GroupRepository
     private let realtimeManager: RealtimeManager
     private var subStepHandlerId: UUID?
     private var sessionHandlerId: UUID?
@@ -28,15 +31,15 @@ final class TaskDetailViewModel {
         sessionRepo: SessionRepository = .shared,
         subStepRepo: SubStepRepository = .shared,
         logEntryRepo: LogEntryRepository = .shared,
+        groupRepo: GroupRepository = .shared,
         realtimeManager: RealtimeManager = .shared
     ) {
         self.taskRepo = taskRepo
         self.sessionRepo = sessionRepo
         self.subStepRepo = subStepRepo
         self.logEntryRepo = logEntryRepo
+        self.groupRepo = groupRepo
         self.realtimeManager = realtimeManager
-
-        wireRealtimeCallbacks()
     }
 
     // MARK: - Computed
@@ -75,7 +78,13 @@ final class TaskDetailViewModel {
 
     // MARK: - Loading
 
+    private var didWireRealtime = false
+
     func loadTaskDetail(id: UUID) async {
+        if !didWireRealtime {
+            didWireRealtime = true
+            wireRealtimeCallbacks()
+        }
         isLoading = true
         errorMessage = nil
 
@@ -95,14 +104,9 @@ final class TaskDetailViewModel {
             activeSession = fetchedSessions.first { $0.isOpen }
             editingTitle = fetchedTask?.title ?? ""
 
-            // Auto-start session if task is active and no active session exists
-            if fetchedTask?.isActive == true, activeSession == nil {
-                await startSession()
-            }
-
-            // Start heartbeat if there is an active session
-            if let active = activeSession {
-                SessionHeartbeat.shared.start(sessionId: active.id, taskId: id)
+            allGroups = (try? await groupRepo.fetchGroups()) ?? []
+            if let groupId = fetchedTask?.groupId {
+                group = allGroups.first { $0.id == groupId }
             }
 
             updateSharedTaskState()
@@ -122,6 +126,18 @@ final class TaskDetailViewModel {
             task = updated
             editingTitle = updated.title
             isEditingTitle = false
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func changeGroup(to newGroupId: UUID) async {
+        guard let taskId = task?.id else { return }
+        do {
+            let updated = try await taskRepo.updateTask(id: taskId, groupId: newGroupId)
+            task = updated
+            group = allGroups.first { $0.id == newGroupId }
+            updateSharedTaskState()
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -339,7 +355,7 @@ final class TaskDetailViewModel {
         SharedDefaults.shared.sharedTaskState = SharedTaskState(
             taskTitle: task.title,
             taskId: task.id.uuidString,
-            groupColor: nil, // Group info not directly available here
+            groupColor: group?.color,
             sessionStartedAt: sessionStart,
             substepsCompleted: completed,
             substepsTotal: total

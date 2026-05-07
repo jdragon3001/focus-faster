@@ -25,6 +25,8 @@ final class DashboardViewModel {
     private var taskHandlerId: UUID?
     private var groupHandlerId: UUID?
 
+    private var didSetup = false
+
     init(
         taskRepo: TaskRepository = .shared,
         groupRepo: GroupRepository = .shared,
@@ -33,10 +35,14 @@ final class DashboardViewModel {
         self.taskRepo = taskRepo
         self.groupRepo = groupRepo
         self.realtimeManager = realtimeManager
+    }
 
-        // Restore persisted currentTaskId
+    func setup() {
+        guard !didSetup else { return }
+        didSetup = true
+
         if let stored = SharedDefaults.shared.currentTaskId {
-            self.currentTaskId = UUID(uuidString: stored)
+            currentTaskId = UUID(uuidString: stored)
         }
 
         wireRealtimeCallbacks()
