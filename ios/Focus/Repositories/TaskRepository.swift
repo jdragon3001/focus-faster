@@ -117,14 +117,14 @@ final class TaskRepository: TaskRepositoryProtocol, @unchecked Sendable {
         // Run two typed queries instead of interpolating into .or() filter string
         async let titleMatches: [FocusTask] = client.from("tasks")
             .select()
-            .ilike("title", value: pattern)
+            .ilike("title", pattern: pattern)
             .order("created_at", ascending: false)
             .execute()
             .value
 
         async let descMatches: [FocusTask] = client.from("tasks")
             .select()
-            .ilike("description", value: pattern)
+            .ilike("description", pattern: pattern)
             .order("created_at", ascending: false)
             .execute()
             .value

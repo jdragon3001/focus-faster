@@ -31,6 +31,17 @@ struct VoiceLogSheet: View {
         .onDisappear {
             viewModel.reset()
         }
+        // Auto-dismiss is handled here on the stable root view so the task is created
+        // exactly once when the phase becomes .done, rather than being re-created each
+        // time SwiftUI re-renders the doneContent @ViewBuilder subtree.
+        .onChange(of: viewModel.phase) { _, newPhase in
+            if newPhase == .done {
+                Task {
+                    try? await Task.sleep(for: .seconds(1.5))
+                    dismiss()
+                }
+            }
+        }
     }
 
     // MARK: - Phase Content
@@ -120,10 +131,6 @@ struct VoiceLogSheet: View {
                 .foregroundStyle(FocusColor.textPrimary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, FocusSpacing.lg)
-        }
-        .task {
-            try? await Task.sleep(for: .seconds(1.5))
-            dismiss()
         }
     }
 

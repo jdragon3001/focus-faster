@@ -143,17 +143,19 @@ final class NewTaskViewModel: @unchecked Sendable {
             voiceRecordingDuration = 0
 
             voiceDurationTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-                guard let self, let start = self.voiceRecordingStart else { return }
-                self.voiceRecordingDuration = Date().timeIntervalSince(start)
+                guard let self else { return }
+                Task { @MainActor [weak self] in
+                    guard let self, let start = self.voiceRecordingStart else { return }
+                    self.voiceRecordingDuration = Date().timeIntervalSince(start)
+                }
             }
 
-            voiceLevelTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
+            voiceLevelTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
                 guard let self else { return }
-                Task {
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
                     let level = await AudioService.shared.currentAudioLevel()
-                    await MainActor.run {
-                        self.voiceAudioLevel = level
-                    }
+                    self.voiceAudioLevel = level
                 }
             }
         } catch {

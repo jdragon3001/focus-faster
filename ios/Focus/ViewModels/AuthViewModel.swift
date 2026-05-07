@@ -30,6 +30,12 @@ final class AuthViewModel: @unchecked Sendable {
                         self.isAuthenticated = true
                     case .signedOut:
                         self.isAuthenticated = false
+                    case .initialSession:
+                        // Suppress: the initial session state is resolved synchronously
+                        // in initialize() via currentSession. Handling it here again
+                        // would double-emit and trigger the 'emitLocalSessionAsInitialSession'
+                        // deprecation warning from the Supabase SDK.
+                        break
                     default:
                         break
                     }

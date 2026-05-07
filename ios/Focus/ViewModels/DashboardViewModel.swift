@@ -21,9 +21,9 @@ final class DashboardViewModel {
 
     private let taskRepo: TaskRepository
     private let groupRepo: GroupRepository
-    nonisolated(unsafe) private let realtimeManager: RealtimeManager
-    nonisolated(unsafe) private var taskHandlerId: UUID?
-    nonisolated(unsafe) private var groupHandlerId: UUID?
+    private let realtimeManager: RealtimeManager
+    private var taskHandlerId: UUID?
+    private var groupHandlerId: UUID?
 
     init(
         taskRepo: TaskRepository = .shared,
@@ -173,14 +173,6 @@ final class DashboardViewModel {
             realtimeManager.removeGroupChangeHandler(id)
             groupHandlerId = nil
         }
-    }
-
-    nonisolated deinit {
-        let mgr = realtimeManager
-        let tId = taskHandlerId
-        let gId = groupHandlerId
-        if let id = tId { mgr.removeTaskChangeHandler(id) }
-        if let id = gId { mgr.removeGroupChangeHandler(id) }
     }
 
     // MARK: - Shared State

@@ -138,20 +138,23 @@ struct VoiceCommandButton: View {
     }
 
     private func startRecording() {
-        phase = .recording
-        recordingDuration = 0
-
-        let timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
-            recordingDuration += 1
-        }
-        durationTimer = timer
-
-        Task {
+        Task { @MainActor in
             do {
                 _ = try await AudioService.shared.startRecording()
+
+                // Only transition to .recording AFTER permission is confirmed and
+                // the audio session is active. This prevents showing a "Recording"
+                // state while the system permission dialog is still on screen.
+                phase = .recording
+                recordingDuration = 0
+
+                let timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
+                    Task { @MainActor in
+                        self.recordingDuration += 1
+                    }
+                }
+                durationTimer = timer
             } catch {
-                durationTimer?.invalidate()
-                durationTimer = nil
                 errorText = error.localizedDescription
                 phase = .error
                 scheduleDismiss()

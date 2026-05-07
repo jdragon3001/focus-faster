@@ -1,8 +1,7 @@
 import SwiftUI
 
-@MainActor
 @Observable
-final class FocusNavigationManager {
+final class FocusNavigationManager: @unchecked Sendable {
     static let shared = FocusNavigationManager()
 
     var showVoiceLog = false
@@ -14,23 +13,28 @@ final class FocusNavigationManager {
 
     private init() {}
 
+    @MainActor
     func openVoiceLog() {
         showVoiceLog = true
     }
 
+    @MainActor
     func openNewTask(title: String? = nil) {
         pendingNewTaskTitle = title
         showNewTask = true
     }
 
+    @MainActor
     func selectTask(_ id: UUID) {
         selectedTaskId = id
     }
 
+    @MainActor
     func startGlobalVoice() {
         showGlobalVoice = true
     }
 
+    @MainActor
     func handleDeepLink(_ url: URL) {
         guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return }
 

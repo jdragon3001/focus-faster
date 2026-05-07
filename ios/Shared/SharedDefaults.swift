@@ -7,7 +7,17 @@ final class SharedDefaults: @unchecked Sendable {
     private let defaults: UserDefaults?
 
     private init() {
-        defaults = UserDefaults(suiteName: AppGroupConstants.suiteName)
+        let suite = UserDefaults(suiteName: AppGroupConstants.suiteName)
+        if suite == nil {
+            // App Group entitlement is not configured in the provisioning profile.
+            // Widget and extension data sharing will not work. Data is still stored
+            // in the standard UserDefaults so the main app continues to function.
+            // Fix: enable the App Groups capability in Xcode → Signing & Capabilities
+            // for both the Focus target and the FocusWidget target, using the same
+            // group identifier: group.com.focusfaster.app
+            assertionFailure("[SharedDefaults] App Group container '\(AppGroupConstants.suiteName)' is null — enable App Groups in Signing & Capabilities")
+        }
+        defaults = suite ?? UserDefaults.standard
     }
 
     var currentTaskId: String? {

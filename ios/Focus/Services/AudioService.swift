@@ -6,6 +6,7 @@ enum AudioServiceError: Error, LocalizedError {
     case alreadyRecording
     case notRecording
     case noRecordingURL
+    case permissionDenied
 
     var errorDescription: String? {
         switch self {
@@ -19,6 +20,8 @@ enum AudioServiceError: Error, LocalizedError {
             return "No recording in progress."
         case .noRecordingURL:
             return "Recording file URL is unavailable."
+        case .permissionDenied:
+            return "Microphone access is required to record. Please enable it in Settings."
         }
     }
 }
@@ -47,6 +50,13 @@ actor AudioService {
     func startRecording() async throws -> URL {
         guard !isCurrentlyRecording else {
             throw AudioServiceError.alreadyRecording
+        }
+
+        // Request microphone permission BEFORE configuring the audio session.
+        // AVAudioApplication is the current API on iOS 17+, which is the min deployment target.
+        let permitted = await AVAudioApplication.requestRecordPermission()
+        guard permitted else {
+            throw AudioServiceError.permissionDenied
         }
 
         let session = AVAudioSession.sharedInstance()

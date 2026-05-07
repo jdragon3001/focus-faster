@@ -18,10 +18,10 @@ final class TaskDetailViewModel {
     private let sessionRepo: SessionRepository
     private let subStepRepo: SubStepRepository
     private let logEntryRepo: LogEntryRepository
-    nonisolated(unsafe) private let realtimeManager: RealtimeManager
-    nonisolated(unsafe) private var subStepHandlerId: UUID?
-    nonisolated(unsafe) private var sessionHandlerId: UUID?
-    nonisolated(unsafe) private var logEntryHandlerId: UUID?
+    private let realtimeManager: RealtimeManager
+    private var subStepHandlerId: UUID?
+    private var sessionHandlerId: UUID?
+    private var logEntryHandlerId: UUID?
 
     init(
         taskRepo: TaskRepository = .shared,
@@ -400,15 +400,4 @@ final class TaskDetailViewModel {
         }
     }
 
-    nonisolated deinit {
-        // Capture IDs nonisolated before the instance is torn down.
-        // These are plain value types so reading them here is safe.
-        let mgr = realtimeManager
-        let ssId = subStepHandlerId
-        let sId = sessionHandlerId
-        let leId = logEntryHandlerId
-        if let id = ssId { mgr.removeSubStepChangeHandler(id) }
-        if let id = sId { mgr.removeSessionChangeHandler(id) }
-        if let id = leId { mgr.removeLogEntryChangeHandler(id) }
-    }
 }

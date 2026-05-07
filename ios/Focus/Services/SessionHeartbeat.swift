@@ -24,8 +24,9 @@ final class SessionHeartbeat {
         // Start heartbeat timer — fires every 15s
         heartbeatTimer?.invalidate()
         heartbeatTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
-            guard let self, let sessionId = self.activeSessionId else { return }
-            Task {
+            guard let self else { return }
+            Task { @MainActor [weak self] in
+                guard let self, let sessionId = self.activeSessionId else { return }
                 try? await self.sessionRepo.updateHeartbeat(id: sessionId)
             }
         }

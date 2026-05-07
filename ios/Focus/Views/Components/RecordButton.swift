@@ -46,5 +46,19 @@ struct RecordButton: View {
                 }
             }
         }
+        // Also drive the animation from onAppear so the pulse starts correctly when
+        // the view is freshly inserted into the hierarchy (e.g., when VoiceLogSheet
+        // switches from idleContent to recordingContent, SwiftUI creates a new
+        // RecordButton instance and onChange never fires on first appear).
+        .onAppear {
+            if isRecording {
+                withAnimation(
+                    .easeInOut(duration: 1.0)
+                    .repeatForever(autoreverses: true)
+                ) {
+                    pulseScale = 1.3
+                }
+            }
+        }
     }
 }

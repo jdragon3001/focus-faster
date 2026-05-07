@@ -100,14 +100,12 @@ final class VoiceLogViewModel {
     private func startDurationTimer() {
         recordingDuration = 0
         durationTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-            guard let self, let start = self.recordingStartDate else { return }
-            let elapsed = Date().timeIntervalSince(start)
-            self.recordingDuration = elapsed
+            Task { @MainActor [weak self] in
+                guard let self, let start = self.recordingStartDate else { return }
+                let elapsed = Date().timeIntervalSince(start)
+                self.recordingDuration = elapsed
 
-            // Auto-stop at max duration
-            if elapsed >= self.maxDuration {
-                Task { @MainActor [weak self] in
-                    guard let self, self.phase == .recording else { return }
+                if elapsed >= self.maxDuration, self.phase == .recording {
                     await self.stopRecording()
                 }
             }
@@ -115,13 +113,15 @@ final class VoiceLogViewModel {
     }
 
     private func startLevelTimer() {
-        levelTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
+        // Use a 100ms interval to avoid spawning tasks faster than they resolve.
+        // AudioService is an actor so each currentAudioLevel() call hops to its
+        // executor; firing at 50ms risks a backlog of pending actor tasks.
+        levelTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
             guard let self else { return }
-            Task {
+            Task { @MainActor [weak self] in
+                guard let self else { return }
                 let level = await AudioService.shared.currentAudioLevel()
-                await MainActor.run {
-                    self.audioLevel = level
-                }
+                self.audioLevel = level
             }
         }
     }

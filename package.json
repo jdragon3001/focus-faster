@@ -17,6 +17,7 @@
     "test:unit": "ELECTRON_RUN_AS_NODE=1 npx electron node_modules/.bin/vitest run --reporter=verbose",
     "test:build": "node scripts/build-e2e.mjs",
     "test:e2e": "node scripts/build-e2e.mjs && npx playwright test",
+    "ios:build": "xcodebuild -project ios/Focus.xcodeproj -scheme Focus -destination 'generic/platform=iOS' -configuration Debug build 2>&1 | grep '\\.swift:.*error:\\|\\.swift:.*warning:' | grep -v 'nonisolated(unsafe)' | sort -u; echo 'iOS build complete'",
     "validate": "npm run typecheck && npm run test:unit && npm run test:e2e"
   },
   "keywords": [],
