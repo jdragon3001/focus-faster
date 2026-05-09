@@ -5,12 +5,12 @@ struct FocusShortcuts: AppShortcutsProvider {
         AppShortcut(
             intent: GlobalVoiceIntent(),
             phrases: [
+                "Record in \(.applicationName)",
+                "Start recording in \(.applicationName)",
                 "Talk to \(.applicationName)",
-                "Voice command in \(.applicationName)",
-                "Log an update in \(.applicationName)",
-                "Start a new task in \(.applicationName)"
+                "Voice log in \(.applicationName)"
             ],
-            shortTitle: "Voice Command",
+            shortTitle: "Toggle Recording",
             systemImageName: "mic.fill"
         )
     }

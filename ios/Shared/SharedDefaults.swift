@@ -37,6 +37,29 @@ final class SharedDefaults: @unchecked Sendable {
         }
     }
 
+    // MARK: - Recording State
+
+    var isRecording: Bool {
+        get { defaults?.bool(forKey: AppGroupConstants.isRecordingKey) ?? false }
+        set { defaults?.set(newValue, forKey: AppGroupConstants.isRecordingKey) }
+    }
+
+    var recordingURL: String? {
+        get { defaults?.string(forKey: AppGroupConstants.recordingURLKey) }
+        set { defaults?.set(newValue, forKey: AppGroupConstants.recordingURLKey) }
+    }
+
+    var recordingStartTime: Date? {
+        get { defaults?.object(forKey: AppGroupConstants.recordingStartTimeKey) as? Date }
+        set { defaults?.set(newValue, forKey: AppGroupConstants.recordingStartTimeKey) }
+    }
+
+    func clearRecordingState() {
+        isRecording = false
+        recordingURL = nil
+        recordingStartTime = nil
+    }
+
     private func reloadWidgets() {
         WidgetCenter.shared.reloadAllTimelines()
     }

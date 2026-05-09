@@ -7,6 +7,7 @@ final class FocusNavigationManager: @unchecked Sendable {
     var showVoiceLog = false
     var showNewTask = false
     var showGlobalVoice = false
+    var isIntentRecording = false
     var selectedTaskId: UUID?
     var pendingDeepLink: URL?
     var pendingNewTaskTitle: String?

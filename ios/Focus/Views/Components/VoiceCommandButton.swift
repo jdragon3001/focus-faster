@@ -140,11 +140,16 @@ struct VoiceCommandButton: View {
     private func startRecording() {
         Task { @MainActor in
             do {
+                let alreadyRecording = await AudioService.shared.isRecording
+                if alreadyRecording {
+                    errorText = "Recording in progress via Action Button. Stop it first."
+                    phase = .error
+                    scheduleDismiss()
+                    return
+                }
+
                 _ = try await AudioService.shared.startRecording()
 
-                // Only transition to .recording AFTER permission is confirmed and
-                // the audio session is active. This prevents showing a "Recording"
-                // state while the system permission dialog is still on screen.
                 phase = .recording
                 recordingDuration = 0
 

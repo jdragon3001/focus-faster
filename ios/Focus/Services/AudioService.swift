@@ -34,16 +34,23 @@ actor AudioService {
     private var recordingURL: URL?
     private var maxDurationTask: Task<Void, Never>?
     private var interruptionObserver: (any NSObjectProtocol)?
+    private var autoStopHandler: (@Sendable (URL) async -> Void)?
 
     private let maxDuration: TimeInterval = 300 // 5 minutes hard stop
 
-    private let recorderSettings: [String: Any] = [
-        AVFormatIDKey: Int(kAudioFormatMPEG4AAC),
-        AVSampleRateKey: 44100,
-        AVNumberOfChannelsKey: 1,
-        AVEncoderAudioQualityKey: AVAudioQuality.medium.rawValue,
-        AVEncoderBitRateKey: 64000
-    ]
+    var isRecording: Bool { isCurrentlyRecording }
+
+    private var activeSampleRate: Double = 48000
+
+    private func recorderSettings() -> [String: Any] {
+        [
+            AVFormatIDKey: Int(kAudioFormatLinearPCM),
+            AVSampleRateKey: activeSampleRate,
+            AVNumberOfChannelsKey: 1,
+            AVLinearPCMBitDepthKey: 16,
+            AVLinearPCMIsFloatKey: false
+        ]
+    }
 
     private init() {}
 
@@ -52,40 +59,52 @@ actor AudioService {
             throw AudioServiceError.alreadyRecording
         }
 
-        // Request microphone permission BEFORE configuring the audio session.
-        // AVAudioApplication is the current API on iOS 17+, which is the min deployment target.
-        let permitted = await AVAudioApplication.requestRecordPermission()
-        guard permitted else {
+        let currentPermission = AVAudioApplication.shared.recordPermission
+        NSLog("[AudioService] mic permission: %d", currentPermission.rawValue)
+        if currentPermission == .denied {
             throw AudioServiceError.permissionDenied
+        } else if currentPermission == .undetermined {
+            let permitted = await AVAudioApplication.requestRecordPermission()
+            guard permitted else {
+                throw AudioServiceError.permissionDenied
+            }
         }
 
         let session = AVAudioSession.sharedInstance()
         do {
-            try session.setCategory(.record, mode: .default)
+            try session.setCategory(.playAndRecord, mode: .default, options: [.mixWithOthers, .allowBluetooth])
+            NSLog("[AudioService] category set")
             try session.setActive(true)
+            activeSampleRate = session.sampleRate
+            NSLog("[AudioService] session active — input: %@, route: %@, sampleRate: %.0f",
+                  session.isInputAvailable ? "yes" : "no",
+                  session.currentRoute.inputs.map(\.portType.rawValue).joined(separator: ","),
+                  session.sampleRate)
         } catch {
+            NSLog("[AudioService] session error: %@", "\(error)")
             throw AudioServiceError.sessionConfigurationFailed(error)
         }
 
         let fileURL = makeRecordingURL()
         self.recordingURL = fileURL
+        NSLog("[AudioService] file: %@", fileURL.path)
 
         let audioRecorder: AVAudioRecorder
         do {
-            audioRecorder = try AVAudioRecorder(url: fileURL, settings: recorderSettings)
+            audioRecorder = try AVAudioRecorder(url: fileURL, settings: recorderSettings())
+            NSLog("[AudioService] recorder created, format: %@", "\(audioRecorder.format)")
         } catch {
+            NSLog("[AudioService] recorder init error: %@", "\(error)")
+            deactivateSession()
             throw AudioServiceError.recorderCreationFailed(error)
         }
 
-        audioRecorder.isMeteringEnabled = true
-
-        // Set file protection
-        try? FileManager.default.setAttributes(
-            [.protectionKey: FileProtectionType.complete],
-            ofItemAtPath: fileURL.path
-        )
+        let prepared = audioRecorder.prepareToRecord()
+        NSLog("[AudioService] prepareToRecord: %@", prepared ? "yes" : "no")
 
         guard audioRecorder.record() else {
+            NSLog("[AudioService] record() returned false — isRecording: %@", audioRecorder.isRecording ? "yes" : "no")
+            deactivateSession()
             throw AudioServiceError.recorderCreationFailed(
                 NSError(domain: "AudioService", code: -1,
                         userInfo: [NSLocalizedDescriptionKey: "Failed to start recording"])
@@ -114,10 +133,10 @@ actor AudioService {
 
         let url = recordingURL
 
-        deactivateSession()
-
         self.recorder = nil
         self.recordingURL = nil
+
+        deactivateSession()
 
         return url
     }
@@ -136,6 +155,10 @@ actor AudioService {
         try? FileManager.default.removeItem(at: url)
     }
 
+    func setOnAutoStop(_ handler: (@Sendable (URL) async -> Void)?) {
+        autoStopHandler = handler
+    }
+
     // MARK: - Private
 
     private func makeRecordingURL() -> URL {
@@ -143,7 +166,7 @@ actor AudioService {
             .appendingPathComponent("focus_recordings", isDirectory: true)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
 
-        let filename = "recording_\(UUID().uuidString).m4a"
+        let filename = "recording_\(UUID().uuidString).wav"
         return directory.appendingPathComponent(filename)
     }
 
@@ -153,7 +176,9 @@ actor AudioService {
         maxDurationTask = Task {
             try? await Task.sleep(for: .seconds(service.maxDuration))
             guard !Task.isCancelled else { return }
-            _ = await service.stopRecording()
+            if let url = await service.stopRecording() {
+                await service.autoStopHandler?(url)
+            }
         }
     }
 
@@ -173,7 +198,9 @@ actor AudioService {
 
             if type == .began {
                 Task {
-                    _ = await service.stopRecording()
+                    if let url = await service.stopRecording() {
+                        await service.autoStopHandler?(url)
+                    }
                 }
             }
         }
