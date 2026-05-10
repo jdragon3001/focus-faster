@@ -36,21 +36,17 @@ actor AudioService {
     private var interruptionObserver: (any NSObjectProtocol)?
     private var autoStopHandler: (@Sendable (URL) async -> Void)?
 
-    private let maxDuration: TimeInterval = 300 // 5 minutes hard stop
+    private let maxDuration: TimeInterval = 300
 
     var isRecording: Bool { isCurrentlyRecording }
 
-    private var activeSampleRate: Double = 48000
-
-    private func recorderSettings() -> [String: Any] {
-        [
-            AVFormatIDKey: Int(kAudioFormatLinearPCM),
-            AVSampleRateKey: activeSampleRate,
-            AVNumberOfChannelsKey: 1,
-            AVLinearPCMBitDepthKey: 16,
-            AVLinearPCMIsFloatKey: false
-        ]
-    }
+    private let recorderSettings: [String: Any] = [
+        AVFormatIDKey: Int(kAudioFormatMPEG4AAC),
+        AVSampleRateKey: 44100,
+        AVNumberOfChannelsKey: 1,
+        AVEncoderAudioQualityKey: AVAudioQuality.medium.rawValue,
+        AVEncoderBitRateKey: 64000
+    ]
 
     private init() {}
 
@@ -60,7 +56,6 @@ actor AudioService {
         }
 
         let currentPermission = AVAudioApplication.shared.recordPermission
-        NSLog("[AudioService] mic permission: %d", currentPermission.rawValue)
         if currentPermission == .denied {
             throw AudioServiceError.permissionDenied
         } else if currentPermission == .undetermined {
@@ -72,38 +67,27 @@ actor AudioService {
 
         let session = AVAudioSession.sharedInstance()
         do {
-            try session.setCategory(.playAndRecord, mode: .default, options: [.mixWithOthers, .allowBluetooth])
-            NSLog("[AudioService] category set")
+            try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth])
             try session.setActive(true)
-            activeSampleRate = session.sampleRate
-            NSLog("[AudioService] session active — input: %@, route: %@, sampleRate: %.0f",
-                  session.isInputAvailable ? "yes" : "no",
-                  session.currentRoute.inputs.map(\.portType.rawValue).joined(separator: ","),
-                  session.sampleRate)
         } catch {
-            NSLog("[AudioService] session error: %@", "\(error)")
             throw AudioServiceError.sessionConfigurationFailed(error)
         }
 
         let fileURL = makeRecordingURL()
         self.recordingURL = fileURL
-        NSLog("[AudioService] file: %@", fileURL.path)
 
         let audioRecorder: AVAudioRecorder
         do {
-            audioRecorder = try AVAudioRecorder(url: fileURL, settings: recorderSettings())
-            NSLog("[AudioService] recorder created, format: %@", "\(audioRecorder.format)")
+            audioRecorder = try AVAudioRecorder(url: fileURL, settings: recorderSettings)
         } catch {
-            NSLog("[AudioService] recorder init error: %@", "\(error)")
             deactivateSession()
             throw AudioServiceError.recorderCreationFailed(error)
         }
 
-        let prepared = audioRecorder.prepareToRecord()
-        NSLog("[AudioService] prepareToRecord: %@", prepared ? "yes" : "no")
+        audioRecorder.isMeteringEnabled = true
+        audioRecorder.prepareToRecord()
 
         guard audioRecorder.record() else {
-            NSLog("[AudioService] record() returned false — isRecording: %@", audioRecorder.isRecording ? "yes" : "no")
             deactivateSession()
             throw AudioServiceError.recorderCreationFailed(
                 NSError(domain: "AudioService", code: -1,
@@ -144,7 +128,6 @@ actor AudioService {
     func currentAudioLevel() -> Float {
         guard let recorder, isCurrentlyRecording else { return 0 }
         recorder.updateMeters()
-        // averagePower returns dB from -160 to 0; normalize to 0...1
         let dB = recorder.averagePower(forChannel: 0)
         let minDB: Float = -60
         let normalized = max(0, (dB - minDB) / abs(minDB))
@@ -166,7 +149,7 @@ actor AudioService {
             .appendingPathComponent("focus_recordings", isDirectory: true)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
 
-        let filename = "recording_\(UUID().uuidString).wav"
+        let filename = "recording_\(UUID().uuidString).m4a"
         return directory.appendingPathComponent(filename)
     }
 

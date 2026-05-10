@@ -12,3 +12,4 @@ struct FocusActivityAttributes: ActivityAttributes {
         var substepsTotal: Int
     }
 }
+
