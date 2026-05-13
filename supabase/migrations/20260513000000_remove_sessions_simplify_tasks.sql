@@ -1,6 +1,6 @@
 -- Remove sessions table and simplify task model.
 -- Tasks no longer have a status column; completion is determined by ended_at IS NOT NULL.
--- Log entries no longer reference sessions.
+-- Log entries no longer reference sessions. 
 
 -- =============================================================================
 -- 1. REMOVE SESSION REFERENCES FROM LOG ENTRIES
