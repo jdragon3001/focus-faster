@@ -184,7 +184,7 @@ export function TaskList({ selectedTaskId, onSelectTask }: TaskListProps) {
   const activeGroup = groups.find((g) => g.id === activeGroupId);
 
   return (
-    <div className="w-full md:w-60 flex-shrink-0 flex flex-col bg-slate-50 dark:bg-slate-950 border-r border-slate-200 dark:border-white/5 h-full select-none">
+    <div className="w-full flex flex-col bg-slate-50 dark:bg-slate-950 border-r border-slate-200 dark:border-white/5 h-full select-none">
       {/* Header */}
       <div className="px-4 pt-4 pb-2">
         {/* Group dropdown + Active/Done toggle */}
@@ -510,6 +510,16 @@ export function TaskList({ selectedTaskId, onSelectTask }: TaskListProps) {
                     ) : task.ended_at ? '\u2713' : selectedTaskId === task.id ? '\u25CF' : '\u25CB'}
                   </button>
                   <span className="truncate flex-1">{task.title}</span>
+                  {!activeGroupId && (() => {
+                    const group = groups.find(g => g.id === task.group_id);
+                    if (!group) return null;
+                    const label = group.name.split(' ')[0];
+                    return (
+                      <span className="flex-shrink-0 text-[9px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/5 text-slate-400 dark:text-slate-500 uppercase tracking-wide">
+                        {label}
+                      </span>
+                    );
+                  })()}
                   {/* Three-dot menu */}
                   <button
                     onClick={(e) => { e.stopPropagation(); setContextMenu({ taskId: task.id, x: e.clientX, y: e.clientY }); }}

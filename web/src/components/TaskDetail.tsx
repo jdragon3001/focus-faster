@@ -135,9 +135,6 @@ export function TaskDetail({ selectedTaskId, onSelectTask }: TaskDetailProps) {
 
       {/* Substeps */}
       <div className="px-6 pb-4 flex-shrink-0">
-        <h3 className="text-[10px] uppercase tracking-wider text-slate-500 font-medium mb-2">
-          Sub-steps
-        </h3>
         <SubstepList taskId={task.id} />
       </div>
 

@@ -671,6 +671,16 @@ export function TaskRail({ selectedTaskId, onSelectTask, onShowSettings, onShowR
                   >
                     {task.title}
                   </span>
+                  {!activeGroupId && (() => {
+                    const g = storeGroups.find((gr) => gr.id === task.group_id);
+                    if (!g) return null;
+                    const label = g.name.split(' ')[0].toUpperCase();
+                    return (
+                      <span className="flex-shrink-0 text-[9px] px-1.5 py-0.5 rounded bg-white/5 text-slate-500 tracking-wide">
+                        {label}
+                      </span>
+                    );
+                  })()}
                   <span
                     className="flex-shrink-0 opacity-0 group-hover/task:opacity-100 transition-opacity text-slate-500 hover:text-slate-300 px-0.5"
                     onClick={(e) => {

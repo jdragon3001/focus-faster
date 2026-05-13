@@ -23,9 +23,9 @@ final class TaskRepository: TaskRepositoryProtocol, @unchecked Sendable {
 
         if let activeOnly {
             if activeOnly {
-                query = query.is("ended_at", value: .null)
+                query = query.is("ended_at", value: nil)
             } else {
-                query = query.not("ended_at", operator: .is, value: .null)
+                query = query.not("ended_at", operator: .is, value: AnyJSON.null)
             }
         }
 

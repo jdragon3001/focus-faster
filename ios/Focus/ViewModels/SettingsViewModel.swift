@@ -103,7 +103,7 @@ final class SettingsViewModel: @unchecked Sendable {
 
         // Count tasks in this group
         do {
-            let tasks = try await taskRepo.fetchTasks(groupId: id, status: nil)
+            let tasks = try await taskRepo.fetchTasks(groupId: id, activeOnly: nil)
             pendingDeleteGroupTaskCount = tasks.count
         } catch {
             pendingDeleteGroupTaskCount = 0

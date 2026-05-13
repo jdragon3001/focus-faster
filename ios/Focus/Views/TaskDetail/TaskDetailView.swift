@@ -139,8 +139,6 @@ struct TaskDetailView: View {
                     groupTag(group)
                 }
 
-                statusBadge(task)
-
                 Text("Created \(task.createdAt.formatted(.relative(presentation: .named)))")
                     .font(FocusFont.caption(12))
                     .foregroundStyle(FocusColor.textMuted)
@@ -182,22 +180,6 @@ struct TaskDetailView: View {
             .background(FocusColor.groupColor(from: group.color).opacity(0.12))
             .clipShape(RoundedRectangle(cornerRadius: FocusRadius.sm))
         }
-    }
-
-    @ViewBuilder
-    private func statusBadge(_ task: FocusTask) -> some View {
-        let (label, color) = task.isCompleted
-            ? ("Completed", FocusColor.accentGreen)
-            : ("Active", FocusColor.accentBlue)
-
-        Text(label)
-            .font(FocusFont.caption(11))
-            .fontWeight(.medium)
-            .foregroundStyle(color)
-            .padding(.horizontal, FocusSpacing.sm + 2)
-            .padding(.vertical, 3)
-            .background(color.opacity(0.12))
-            .clipShape(RoundedRectangle(cornerRadius: FocusRadius.sm))
     }
 
     // MARK: - Floating Voice Log Button
