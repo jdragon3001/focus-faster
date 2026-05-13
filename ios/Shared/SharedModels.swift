@@ -4,7 +4,6 @@ struct SharedTaskState: Codable {
     let taskTitle: String
     let taskId: String
     let groupColor: String?
-    let sessionStartedAt: Date?
     let substepsCompleted: Int
     let substepsTotal: Int
 
@@ -12,7 +11,6 @@ struct SharedTaskState: Codable {
         taskTitle: "",
         taskId: "",
         groupColor: nil,
-        sessionStartedAt: nil,
         substepsCompleted: 0,
         substepsTotal: 0
     )

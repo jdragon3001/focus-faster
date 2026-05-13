@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import type { LogEntry, Session } from '../shared/types';
+import type { LogEntry } from '../shared/types';
 import { ipc } from '../lib/ipc';
 import { startRecording, stopRecording } from '../lib/audio';
 
@@ -276,7 +276,7 @@ export function LogTimeline({ taskId }: LogTimelineProps) {
   useEffect(() => {
     const unsub = ipc.onDataChanged((data) => {
       if (data.taskId !== taskId && data.taskId !== '') return;
-      if (data.type === 'log-entries' || data.type === 'sessions') fetchData();
+      if (data.type === 'log-entries') fetchData();
     });
     return unsub;
   }, [taskId, fetchData]);

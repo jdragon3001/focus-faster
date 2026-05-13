@@ -6,10 +6,9 @@ import { useToastStore } from '../stores/toast';
 
 interface RecordButtonProps {
   taskId: string;
-  sessionId: string;
 }
 
-export function RecordButton({ taskId, sessionId }: RecordButtonProps) {
+export function RecordButton({ taskId }: RecordButtonProps) {
   const { isRecording, duration, error, startRecording, stopRecording } = useAudioRecorder();
   const [isTranscribing, setIsTranscribing] = useState(false);
   const addToast = useToastStore((s) => s.addToast);
@@ -29,7 +28,7 @@ export function RecordButton({ taskId, sessionId }: RecordButtonProps) {
     const base64 = arrayBufferToBase64(arrayBuffer);
 
     const { data, error: fnError } = await supabase.functions.invoke('transcribe', {
-      body: { audio: base64, mimeType: blob.type, taskId, sessionId },
+      body: { audio: base64, mimeType: blob.type, taskId },
     });
     setIsTranscribing(false);
 

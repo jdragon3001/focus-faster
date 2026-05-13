@@ -14,7 +14,6 @@ final class RealtimeManager: @unchecked Sendable {
     private var taskChangeHandlers: [UUID: @Sendable (AnyAction) -> Void] = [:]
     private var groupChangeHandlers: [UUID: @Sendable (AnyAction) -> Void] = [:]
     private var subStepChangeHandlers: [UUID: @Sendable (AnyAction) -> Void] = [:]
-    private var sessionChangeHandlers: [UUID: @Sendable (AnyAction) -> Void] = [:]
     private var logEntryChangeHandlers: [UUID: @Sendable (AnyAction) -> Void] = [:]
 
     private init() {}
@@ -39,15 +38,11 @@ final class RealtimeManager: @unchecked Sendable {
             self?.subStepChangeHandlers.values.forEach { $0(action) }
         }
 
-        let sessionSub = ch.onPostgresChange(AnyAction.self, table: "sessions") { [weak self] action in
-            self?.sessionChangeHandlers.values.forEach { $0(action) }
-        }
-
         let logEntrySub = ch.onPostgresChange(AnyAction.self, table: "log_entries") { [weak self] action in
             self?.logEntryChangeHandlers.values.forEach { $0(action) }
         }
 
-        subscriptions = [taskSub, groupSub, subStepSub, sessionSub, logEntrySub]
+        subscriptions = [taskSub, groupSub, subStepSub, logEntrySub]
         channel = ch
 
         // Subscribe in a background task
@@ -120,17 +115,6 @@ final class RealtimeManager: @unchecked Sendable {
 
     func removeSubStepChangeHandler(_ id: UUID) {
         subStepChangeHandlers[id] = nil
-    }
-
-    @discardableResult
-    func addSessionChangeHandler(_ handler: @escaping @Sendable (AnyAction) -> Void) -> UUID {
-        let id = UUID()
-        sessionChangeHandlers[id] = handler
-        return id
-    }
-
-    func removeSessionChangeHandler(_ id: UUID) {
-        sessionChangeHandlers[id] = nil
     }
 
     @discardableResult

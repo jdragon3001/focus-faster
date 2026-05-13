@@ -11,7 +11,7 @@ vi.mock('@anthropic-ai/sdk', () => ({
   },
 }));
 
-import { analyzeTranscript, parseNewTaskTranscript, generateSessionSummary, generatePeriodSummary } from '../../electron/claude';
+import { analyzeTranscript, parseNewTaskTranscript, generatePeriodSummary } from '../../electron/claude';
 
 const baseAnalyze = {
   taskId: 'task-1',
@@ -245,70 +245,6 @@ describe('parseNewTaskTranscript', () => {
 
     const result = await parseNewTaskTranscript('Build a thing');
     expect(result?.title).toBe('Build a thing');
-  });
-});
-
-describe('generateSessionSummary', () => {
-  beforeEach(() => {
-    process.env.ANTHROPIC_API_KEY = 'test-key';
-    mockCreate.mockReset();
-  });
-
-  afterEach(() => {
-    delete process.env.ANTHROPIC_API_KEY;
-  });
-
-  it('returns null when API key is missing', async () => {
-    delete process.env.ANTHROPIC_API_KEY;
-    const result = await generateSessionSummary({
-      taskTitle: 'Test',
-      substeps: [],
-      sessionLogs: [],
-    });
-    expect(result).toBeNull();
-  });
-
-  it('returns summary text', async () => {
-    mockCreate.mockResolvedValue({
-      content: [{
-        type: 'text',
-        text: 'Completed the login form and started on validation. Error handling is still pending.',
-      }],
-    });
-
-    const result = await generateSessionSummary({
-      taskTitle: 'Build login',
-      substeps: [{ text: 'Create form', completed: true }],
-      sessionLogs: [{ text: 'Built the form', created_at: '2026-01-01T00:00:00Z' }],
-    });
-
-    expect(result).toBe('Completed the login form and started on validation. Error handling is still pending.');
-  });
-
-  it('returns null on empty response', async () => {
-    mockCreate.mockResolvedValue({
-      content: [{ type: 'text', text: '   ' }],
-    });
-
-    const result = await generateSessionSummary({
-      taskTitle: 'Test',
-      substeps: [],
-      sessionLogs: [],
-    });
-
-    expect(result).toBeNull();
-  });
-
-  it('returns null on API error', async () => {
-    mockCreate.mockRejectedValue(new Error('Rate limited'));
-
-    const result = await generateSessionSummary({
-      taskTitle: 'Test',
-      substeps: [],
-      sessionLogs: [],
-    });
-
-    expect(result).toBeNull();
   });
 });
 

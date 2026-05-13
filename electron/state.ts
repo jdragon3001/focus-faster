@@ -1,8 +1,7 @@
 import { app, BrowserWindow } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AppState, Settings } from '../src/shared/types';
-import type { Task } from '../src/shared/types';
+import type { AppState, Settings, Task } from '../src/shared/types';
 
 // Injected by ipc-handlers after DB is ready. Receives the raw module state
 // as an argument — NOT the result of getState() — so the fetcher can read
@@ -35,7 +34,6 @@ export const DEFAULT_SETTINGS: Settings = {
 
 interface PersistedSettings {
   overlayPosition: { x: number; y: number };
-  currentTaskId: string | null;
   activeGroupId?: string | null;
   userSettings?: Partial<Settings>;
 }
@@ -43,8 +41,6 @@ interface PersistedSettings {
 let userSettings: Settings = { ...DEFAULT_SETTINGS };
 
 const DEFAULT_STATE: AppState = {
-  currentTaskId: null,
-  activeSession: null,
   tasks: [],
   groups: [],
   activeGroupId: null,
@@ -82,7 +78,6 @@ function persistSettings(): void {
     }
     const settings: PersistedSettings = {
       overlayPosition: state.overlayPosition,
-      currentTaskId: state.currentTaskId,
       activeGroupId: state.activeGroupId,
       userSettings,
     };
@@ -97,7 +92,6 @@ export function initState(): void {
   state = {
     ...DEFAULT_STATE,
     ...(persisted.overlayPosition != null ? { overlayPosition: persisted.overlayPosition } : {}),
-    ...(persisted.currentTaskId !== undefined ? { currentTaskId: persisted.currentTaskId } : {}),
     ...(persisted.activeGroupId !== undefined ? { activeGroupId: persisted.activeGroupId } : {}),
   };
   // Merge persisted user settings with defaults
@@ -149,23 +143,19 @@ export function getState(): AppState {
 
 export function updateState(partial: Partial<AppState>): void {
   const prevOverlayPosition = state.overlayPosition;
-  const prevCurrentTaskId = state.currentTaskId;
 
   state = { ...state, ...partial };
 
   broadcastState();
 
-  // Persist if overlayPosition or currentTaskId changed
   const positionChanged =
     partial.overlayPosition !== undefined &&
     (partial.overlayPosition.x !== prevOverlayPosition.x ||
       partial.overlayPosition.y !== prevOverlayPosition.y);
-  const taskIdChanged =
-    partial.currentTaskId !== undefined && partial.currentTaskId !== prevCurrentTaskId;
 
   const groupIdChanged = partial.activeGroupId !== undefined;
 
-  if (positionChanged || taskIdChanged || groupIdChanged) {
+  if (positionChanged || groupIdChanged) {
     persistSettings();
   }
 }

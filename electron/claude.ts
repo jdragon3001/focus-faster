@@ -56,12 +56,6 @@ function clamp01(n: number): number {
   return n;
 }
 
-interface SummaryContext {
-  taskTitle: string;
-  substeps: Array<{ text: string; completed: boolean }>;
-  sessionLogs: Array<{ text: string; created_at: string }>;
-}
-
 export interface PeriodSummaryContext {
   startDate: string;
   endDate: string;
@@ -267,46 +261,6 @@ export function parseNewTaskResult(jsonText: string, fallbackTranscript: string)
       substeps: [],
       possible_duplicate_of: null,
     };
-  }
-}
-
-// ─── Session Summary ────────────────────────────────────────────────
-
-export async function generateSessionSummary(context: SummaryContext): Promise<string | null> {
-  if (!currentAnthropicKey && !process.env.ANTHROPIC_API_KEY) return null;
-
-  try {
-    const anthropic = getClient();
-
-    const substepsList = context.substeps
-      .map(s => `- [${s.completed ? 'x' : ' '}] ${s.text}`)
-      .join('\n');
-
-    const logsList = context.sessionLogs
-      .map(l => `- ${l.text}`)
-      .join('\n');
-
-    const response = await anthropic.messages.create({
-      model: 'claude-sonnet-4-20250514',
-      max_tokens: 512,
-      system: 'Summarize this work session concisely: what was accomplished, what\'s still pending, and what the likely next step is. 2-4 sentences max. Return only the summary text, no formatting or labels.',
-      messages: [{
-        role: 'user',
-        content: `Task: ${context.taskTitle}
-
-Sub-steps:
-${substepsList || '(none)'}
-
-Session log:
-${logsList || '(no entries)'}`,
-      }],
-    });
-
-    const text = response.content[0].type === 'text' ? response.content[0].text : '';
-    return text.trim() || null;
-  } catch (error) {
-    console.error('[claude] generateSessionSummary failed:', error);
-    return null;
   }
 }
 

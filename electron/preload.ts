@@ -14,9 +14,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     };
   },
 
-  setCurrentTask: (taskId: string | null): Promise<void> =>
-    ipcRenderer.invoke('set-current-task', taskId),
-
   setOverlayMode: (mode: OverlayMode): Promise<void> =>
     ipcRenderer.invoke('set-overlay-mode', mode),
 
@@ -46,7 +43,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   updateTask: (
     taskId: string,
-    updates: { title?: string; status?: 'active' | 'completed'; ended_at?: string | null }
+    updates: { title?: string; ended_at?: string | null }
   ): Promise<unknown> => ipcRenderer.invoke('update-task', taskId, updates),
 
   getTasks: (): Promise<unknown> => ipcRenderer.invoke('get-tasks'),
@@ -76,26 +73,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getSubsteps: (taskId: string): Promise<unknown> =>
     ipcRenderer.invoke('get-substeps', taskId),
 
-  // ─── Sessions ─────────────────────────────────────────────────────
-
-  startSession: (taskId: string): Promise<unknown> =>
-    ipcRenderer.invoke('start-session', taskId),
-
-  endSession: (sessionId: string): Promise<unknown> =>
-    ipcRenderer.invoke('end-session', sessionId),
-
-  getSessions: (taskId: string): Promise<unknown> =>
-    ipcRenderer.invoke('get-sessions', taskId),
-
-  sessionHeartbeat: (sessionId: string): Promise<unknown> =>
-    ipcRenderer.invoke('session-heartbeat', sessionId),
-
-  onSessionsSwept: (callback: (payload: { taskId: string; session: unknown }[]) => void): (() => void) => {
-    const listener = (_e: Electron.IpcRendererEvent, data: { taskId: string; session: unknown }[]) => callback(data);
-    ipcRenderer.on('sessions-swept', listener);
-    return () => { ipcRenderer.removeListener('sessions-swept', listener); };
-  },
-
   onTaskMismatch: (
     callback: (d: { entryId: string; currentTaskId: string; suggestedTaskId: string; suggestedTaskTitle: string; confidence: number }) => void,
   ): (() => void) => {
@@ -114,8 +91,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   // ─── Audio ────────────────────────────────────────────────────────
 
-  submitAudio: (audioBuffer: ArrayBuffer): Promise<{ transcript: string; logEntry: unknown }> =>
-    ipcRenderer.invoke('submit-audio', audioBuffer),
+  submitAudio: (taskId: string, audioBuffer: ArrayBuffer): Promise<{ transcript: string; logEntry: unknown }> =>
+    ipcRenderer.invoke('submit-audio', taskId, audioBuffer),
 
   submitNewTaskAudio: (audioBuffer: ArrayBuffer): Promise<{ task?: unknown; substeps?: string[]; transcript?: string; error?: string }> =>
     ipcRenderer.invoke('submit-new-task-audio', audioBuffer),
@@ -136,8 +113,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   // ─── Log Entries ──────────────────────────────────────────────────
 
-  saveLogEntry: (taskId: string, sessionId: string, transcript: string): Promise<unknown> =>
-    ipcRenderer.invoke('save-log-entry', taskId, sessionId, transcript),
+  saveLogEntry: (taskId: string, transcript: string): Promise<unknown> =>
+    ipcRenderer.invoke('save-log-entry', taskId, transcript),
 
   updateLogEntry: (
     entryId: string,

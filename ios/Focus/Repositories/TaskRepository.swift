@@ -2,10 +2,10 @@ import Foundation
 import Supabase
 
 protocol TaskRepositoryProtocol: Sendable {
-    func fetchTasks(groupId: UUID?, status: String?) async throws -> [FocusTask]
+    func fetchTasks(groupId: UUID?, activeOnly: Bool?) async throws -> [FocusTask]
     func fetchTask(id: UUID) async throws -> FocusTask?
     func createTask(title: String, groupId: UUID, description: String?) async throws -> FocusTask
-    func updateTask(id: UUID, title: String?, status: String?, endedAt: Date?, groupId: UUID?) async throws -> FocusTask
+    func updateTask(id: UUID, title: String?, endedAt: Date?, groupId: UUID?) async throws -> FocusTask
     func deleteTask(id: UUID) async throws
     func searchTasks(query: String) async throws -> [FocusTask]
 }
@@ -17,12 +17,16 @@ final class TaskRepository: TaskRepositoryProtocol, @unchecked Sendable {
 
     private var client: SupabaseClient { supabase.client }
 
-    func fetchTasks(groupId: UUID? = nil, status: String? = nil) async throws -> [FocusTask] {
+    func fetchTasks(groupId: UUID? = nil, activeOnly: Bool? = nil) async throws -> [FocusTask] {
         var query = client.from("tasks")
             .select()
 
-        if let status {
-            query = query.eq("status", value: status)
+        if let activeOnly {
+            if activeOnly {
+                query = query.is("ended_at", value: .null)
+            } else {
+                query = query.not("ended_at", operator: .is, value: .null)
+            }
         }
 
         if let groupId {
@@ -74,7 +78,6 @@ final class TaskRepository: TaskRepositoryProtocol, @unchecked Sendable {
     func updateTask(
         id: UUID,
         title: String? = nil,
-        status: String? = nil,
         endedAt: Date? = nil,
         groupId: UUID? = nil
     ) async throws -> FocusTask {
@@ -82,9 +85,6 @@ final class TaskRepository: TaskRepositoryProtocol, @unchecked Sendable {
 
         if let title {
             updates["title"] = .string(title)
-        }
-        if let status {
-            updates["status"] = .string(status)
         }
         if let endedAt {
             updates["ended_at"] = .string(formatISO8601(endedAt))

@@ -34,13 +34,10 @@ struct TaskDetailView: View {
             Task { await viewModel.loadTaskDetail(id: newId) }
         }
         .sheet(isPresented: $showVoiceLog) {
-            if let session = viewModel.activeSession {
-                VoiceLogSheet(
-                    viewModel: voiceLogVM,
-                    taskId: taskId,
-                    sessionId: session.id
-                )
-            }
+            VoiceLogSheet(
+                viewModel: voiceLogVM,
+                taskId: taskId
+            )
         }
     }
 
@@ -65,7 +62,6 @@ struct TaskDetailView: View {
 
                     LogTimelineView(
                         logEntries: viewModel.logEntries.sorted { $0.createdAt < $1.createdAt },
-                        sessions: viewModel.sessions,
                         onDeleteEntry: { id in
                             await viewModel.deleteLogEntry(id: id)
                         },
@@ -209,14 +205,8 @@ struct TaskDetailView: View {
     @ViewBuilder
     private var floatingVoiceLogButton: some View {
         Button {
-            Task {
-                if !viewModel.hasActiveSession {
-                    await viewModel.startSession()
-                }
-                guard viewModel.activeSession != nil else { return }
-                voiceLogVM.taskTitle = viewModel.task?.title ?? ""
-                showVoiceLog = true
-            }
+            voiceLogVM.taskTitle = viewModel.task?.title ?? ""
+            showVoiceLog = true
         } label: {
             HStack(spacing: FocusSpacing.sm) {
                 Image(systemName: "mic.fill")

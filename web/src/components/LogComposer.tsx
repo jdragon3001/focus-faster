@@ -25,7 +25,6 @@ function formatDuration(secs: number): string {
  */
 export function LogComposer({ taskId }: LogComposerProps) {
   const addLogEntry = useTaskDetailStore((s) => s.addLogEntry);
-  const ensureSession = useTaskDetailStore((s) => s.ensureSession);
   const addToast = useToastStore((s) => s.addToast);
 
   const [text, setText] = useState('');
@@ -56,17 +55,12 @@ export function LogComposer({ taskId }: LogComposerProps) {
         addToast('No audio captured', 'error');
         return;
       }
-      const session = await ensureSession(taskId);
-      if (!session) {
-        addToast('Could not start session', 'error');
-        return;
-      }
       setTranscribing(true);
       const arrayBuffer = await blob.arrayBuffer();
       const base64 = arrayBufferToBase64(arrayBuffer);
 
       const { error: fnError } = await supabase.functions.invoke('transcribe', {
-        body: { audio: base64, mimeType: blob.type, taskId, sessionId: session.id },
+        body: { audio: base64, mimeType: blob.type, taskId },
       });
       setTranscribing(false);
       if (fnError) {

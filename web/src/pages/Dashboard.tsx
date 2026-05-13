@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useTasksStore } from '../stores/tasks';
 import { useTaskDetailStore } from '../stores/task-detail';
 import { useSettingsStore } from '../stores/settings';
@@ -8,8 +8,8 @@ import { VoiceCommandButton } from '../components/VoiceCommandButton';
 
 export function Dashboard() {
   const { fetchTasks, fetchGroups, subscribeRealtime } = useTasksStore();
-  const currentTaskId = useTasksStore((s) => s.currentTaskId);
   const fetchSettings = useSettingsStore((s) => s.fetchSettings);
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
 
   useEffect(() => {
     fetchTasks();
@@ -23,18 +23,18 @@ export function Dashboard() {
   }, [subscribeRealtime]);
 
   useEffect(() => {
-    if (!currentTaskId) return;
-    const unsubscribe = useTaskDetailStore.getState().subscribeRealtime(currentTaskId);
+    if (!selectedTaskId) return;
+    const unsubscribe = useTaskDetailStore.getState().subscribeRealtime(selectedTaskId);
     return unsubscribe;
-  }, [currentTaskId]);
+  }, [selectedTaskId]);
 
   return (
     <div className="h-dvh flex overflow-hidden overscroll-none">
-      <div className={`${currentTaskId ? 'hidden md:flex' : 'flex'} w-full md:w-auto`}>
-        <TaskList />
+      <div className={`${selectedTaskId ? 'hidden md:flex' : 'flex'} w-full md:w-auto`}>
+        <TaskList selectedTaskId={selectedTaskId} onSelectTask={setSelectedTaskId} />
       </div>
-      <div className={`${currentTaskId ? 'flex' : 'hidden md:flex'} flex-1 min-w-0`}>
-        <TaskDetail />
+      <div className={`${selectedTaskId ? 'flex' : 'hidden md:flex'} flex-1 min-w-0`}>
+        <TaskDetail selectedTaskId={selectedTaskId} onSelectTask={setSelectedTaskId} />
       </div>
       <VoiceCommandButton />
     </div>

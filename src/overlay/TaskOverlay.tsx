@@ -15,10 +15,9 @@ interface QuickProposedOp {
 }
 
 export function TaskOverlay() {
-  const currentTaskId = useStore((s) => s.currentTaskId);
   const tasks = useStore((s) => s.tasks);
-  const activeSession = useStore((s) => s.activeSession);
 
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [task, setTask] = useState<Task | null>(null);
   const [substeps, setSubsteps] = useState<SubStep[]>([]);
   const [logEntries, setLogEntries] = useState<LogEntry[]>([]);
@@ -28,7 +27,6 @@ export function TaskOverlay() {
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [elapsed, setElapsed] = useState('');
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [editTitle, setEditTitle] = useState('');
   const [quickResult, setQuickResult] = useState<{ summary: string; operations: Array<{ op: string; detail: string }> } | null>(null);
@@ -36,68 +34,36 @@ export function TaskOverlay() {
   const [quickPendingCommandId, setQuickPendingCommandId] = useState<string | null>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
 
-
-  // Find current task from store
+  // Auto-select the first incomplete task if none selected
   useEffect(() => {
-    if (!currentTaskId) {
+    if (selectedTaskId) {
+      const found = tasks.find((t) => t.id === selectedTaskId) ?? null;
+      setTask(found);
+    } else {
       setTask(null);
       setSubsteps([]);
       setLogEntries([]);
-      return;
     }
-    const found = tasks.find((t) => t.id === currentTaskId) ?? null;
-    setTask(found);
-  }, [currentTaskId, tasks]);
+  }, [selectedTaskId, tasks]);
 
   // Fetch substeps and log entries when task changes
   useEffect(() => {
-    if (!currentTaskId) return;
-    ipc.getSubsteps(currentTaskId).then(setSubsteps);
-    ipc.getLogEntries(currentTaskId).then(setLogEntries);
-  }, [currentTaskId]);
-
-  // Session elapsed time
-  useEffect(() => {
-    if (!activeSession?.started_at) {
-      setElapsed('');
-      return;
-    }
-
-    const update = () => {
-      const start = new Date(activeSession.started_at).getTime();
-      const now = Date.now();
-      const diffMin = Math.floor((now - start) / 60000);
-
-      if (diffMin < 1) {
-        setElapsed('just now');
-      } else if (diffMin < 60) {
-        setElapsed(`${diffMin} min`);
-      } else {
-        const h = Math.floor(diffMin / 60);
-        const m = diffMin % 60;
-        setElapsed(`${h}h ${m}m`);
-      }
-    };
-
-    update();
-    const interval = setInterval(update, 1000);
-    return () => clearInterval(interval);
-  }, [activeSession?.started_at]);
+    if (!selectedTaskId) return;
+    ipc.getSubsteps(selectedTaskId).then(setSubsteps);
+    ipc.getLogEntries(selectedTaskId).then(setLogEntries);
+  }, [selectedTaskId]);
 
   const handleStartRecording = useCallback(async () => {
-    if (!currentTaskId) return;
+    if (!selectedTaskId) return;
     setError(null);
     try {
-      if (!activeSession) {
-        await ipc.startSession(currentTaskId);
-      }
       await startRecording();
       setViewState('recording');
       await ipc.setRecording(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to start recording');
     }
-  }, [currentTaskId, activeSession]);
+  }, [selectedTaskId]);
 
   const handleCancelRecording = useCallback(async () => {
     await ipc.setRecording(false);
@@ -113,7 +79,6 @@ export function TaskOverlay() {
     try {
       const recording = await stopRecording();
 
-      // Validate recording quality before sending to Whisper
       const validationError = validateRecording(recording);
       if (validationError) {
         setViewState('idle');
@@ -123,7 +88,7 @@ export function TaskOverlay() {
 
       setViewState('transcribing');
 
-      const result = await ipc.submitAudio(recording.buffer);
+      const result = await ipc.submitAudio(selectedTaskId!, recording.buffer);
 
       if (result.error) {
         setViewState('idle');
@@ -135,16 +100,16 @@ export function TaskOverlay() {
 
       setDoneText(displayText);
       setViewState('done');
-      setIsAnalyzing(true); // Claude is processing in the background
+      setIsAnalyzing(true);
 
-      if (currentTaskId) {
-        ipc.getLogEntries(currentTaskId).then(setLogEntries);
+      if (selectedTaskId) {
+        ipc.getLogEntries(selectedTaskId).then(setLogEntries);
       }
     } catch (err) {
       setViewState('idle');
       setError(err instanceof Error ? err.message : 'Recording failed');
     }
-  }, [currentTaskId]);
+  }, [selectedTaskId]);
 
   const handleStartQuickRecording = useCallback(async () => {
     setError(null);
@@ -216,7 +181,7 @@ export function TaskOverlay() {
   useEffect(() => {
     const unsub = ipc.onAutoRecord(() => {
       if (viewState === 'idle') {
-        if (currentTaskId) {
+        if (selectedTaskId) {
           setViewState('recording');
           handleStartRecording();
         } else {
@@ -225,7 +190,7 @@ export function TaskOverlay() {
       }
     });
     return unsub;
-  }, [currentTaskId, viewState, handleStartRecording, handleStartQuickRecording]);
+  }, [selectedTaskId, viewState, handleStartRecording, handleStartQuickRecording]);
 
   const handleDismiss = useCallback(() => {
     setViewState('idle');
@@ -260,7 +225,6 @@ export function TaskOverlay() {
   }, [quickPendingCommandId, quickProposedOps, handleDismiss]);
 
   // Auto-dismiss the done state after analysis finishes + configured duration.
-  // If analysis never finishes (Claude fails), fallback after 15s.
   const dismissTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const fallbackTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
 
@@ -290,13 +254,11 @@ export function TaskOverlay() {
     });
   }, [clearDismissTimers]);
 
-  // When entering done state, set a fallback timer in case analysis never completes
   useEffect(() => {
     if (viewState !== 'done') {
       clearDismissTimers();
       return;
     }
-    // Fallback: if analysis hasn't finished in 15s, start dismiss timer anyway
     fallbackTimerRef.current = setTimeout(() => {
       fallbackTimerRef.current = undefined;
       setIsAnalyzing(false);
@@ -305,7 +267,6 @@ export function TaskOverlay() {
     return () => clearDismissTimers();
   }, [viewState, clearDismissTimers, startDismissTimer]);
 
-  // When analysis finishes, start the dismiss timer
   useEffect(() => {
     if (viewState === 'done' && !isAnalyzing) {
       startDismissTimer();
@@ -324,10 +285,10 @@ export function TaskOverlay() {
   }, [viewState]);
 
   const handleAcceptSuggestion = useCallback(async (text: string) => {
-    if (!currentTaskId) return;
-    await ipc.createSubstep(currentTaskId, text);
+    if (!selectedTaskId) return;
+    await ipc.createSubstep(selectedTaskId, text);
     setSuggestions((prev) => prev.filter((s) => s !== text));
-  }, [currentTaskId]);
+  }, [selectedTaskId]);
 
   const handleTitleClick = useCallback(() => {
     if (!task) return;
@@ -348,18 +309,17 @@ export function TaskOverlay() {
     setIsEditingTitle(false);
   }, [task, editTitle]);
 
-  // Listen for data-changed events — update done text when Claude cleans it
+  // Listen for data-changed events
   useEffect(() => {
-    if (!currentTaskId) return;
+    if (!selectedTaskId) return;
     const unsub = ipc.onDataChanged((data) => {
-      if (data.taskId !== currentTaskId) return;
+      if (data.taskId !== selectedTaskId) return;
       if (data.type === 'substeps') {
-        ipc.getSubsteps(currentTaskId).then(setSubsteps);
+        ipc.getSubsteps(selectedTaskId).then(setSubsteps);
       }
       if (data.type === 'log-entries') {
-        ipc.getLogEntries(currentTaskId).then((entries) => {
+        ipc.getLogEntries(selectedTaskId).then((entries) => {
           setLogEntries(entries);
-          // If we're in the done state and Claude just cleaned the text, update it
           if (isAnalyzing && entries.length > 0) {
             const latest = entries[entries.length - 1];
             if (latest.cleaned_text) {
@@ -371,21 +331,24 @@ export function TaskOverlay() {
       }
     });
     return unsub;
-  }, [currentTaskId, isAnalyzing]);
+  }, [selectedTaskId, isAnalyzing]);
 
-  // Listen for substep suggestions in the overlay
+  // Listen for substep suggestions
   useEffect(() => {
-    if (!currentTaskId) return;
+    if (!selectedTaskId) return;
     const unsub = ipc.onSubstepSuggestions((data) => {
-      if (data.taskId && data.taskId !== currentTaskId) return;
+      if (data.taskId && data.taskId !== selectedTaskId) return;
       setSuggestions(data.suggestions);
       setIsAnalyzing(false);
     });
     return unsub;
-  }, [currentTaskId]);
+  }, [selectedTaskId]);
 
-  // ─── No task: empty state ──────────────────────────────────────────
-  if (!currentTaskId || !task) {
+  // ─── No task: quick-log or task picker ─────────────────────────────
+  if (!selectedTaskId || !task) {
+    // Get incomplete tasks for the picker
+    const incompleteTasks = tasks.filter(t => !t.ended_at);
+
     return (
       <div className="flex flex-col">
         {viewState === 'quick-recording' && (
@@ -494,27 +457,48 @@ export function TaskOverlay() {
         )}
 
         {viewState === 'idle' && (
-          <div className="flex flex-col items-center justify-center py-4 px-4 text-center gap-3">
+          <div className="flex flex-col py-2 px-1 gap-2">
             {error && (
-              <p className="text-[11px] text-red-400">{error}</p>
+              <p className="text-[11px] text-red-400 px-3">{error}</p>
             )}
-            <p className="text-[13px] font-medium text-slate-700 dark:text-[#ddd]">
-              Quick log
-            </p>
-            <button
-              onClick={handleStartQuickRecording}
-              className="px-4 py-1.5 rounded-lg text-[12px] transition-opacity hover:opacity-80 cursor-pointer text-slate-400 dark:text-[#666] bg-black/[0.04] dark:bg-white/[0.04]"
-              style={{ border: 'none' }}
-            >
-              Click to record
-            </button>
-            <button
-              onClick={() => ipc.setOverlayMode('new-task')}
-              className="text-[10px] text-slate-400 dark:text-[#555] hover:opacity-80 transition-opacity cursor-pointer"
-              style={{ background: 'none', border: 'none' }}
-            >
-              or create a new task
-            </button>
+
+            {/* Task picker: show incomplete tasks */}
+            {incompleteTasks.length > 0 && (
+              <div className="flex flex-col gap-0.5 max-h-32 overflow-y-auto">
+                {incompleteTasks.slice(0, 6).map((t) => (
+                  <button
+                    key={t.id}
+                    onClick={() => setSelectedTaskId(t.id)}
+                    className="text-left px-3 py-1.5 rounded text-[11px] transition-colors hover:bg-black/[0.04] dark:hover:bg-white/[0.04] cursor-pointer text-slate-600 dark:text-[#aaa]"
+                    style={{ background: 'none', border: 'none' }}
+                  >
+                    {t.title}
+                  </button>
+                ))}
+                {incompleteTasks.length > 6 && (
+                  <span className="text-[10px] px-3 text-slate-400 dark:text-[#555]">
+                    +{incompleteTasks.length - 6} more
+                  </span>
+                )}
+              </div>
+            )}
+
+            <div className="flex flex-col items-center gap-2 pt-1">
+              <button
+                onClick={handleStartQuickRecording}
+                className="px-4 py-1.5 rounded-lg text-[12px] transition-opacity hover:opacity-80 cursor-pointer text-slate-400 dark:text-[#666] bg-black/[0.04] dark:bg-white/[0.04]"
+                style={{ border: 'none' }}
+              >
+                Quick voice log
+              </button>
+              <button
+                onClick={() => ipc.setOverlayMode('new-task')}
+                className="text-[10px] text-slate-400 dark:text-[#555] hover:opacity-80 transition-opacity cursor-pointer"
+                style={{ background: 'none', border: 'none' }}
+              >
+                or create a new task
+              </button>
+            </div>
           </div>
         )}
       </div>
@@ -522,14 +506,6 @@ export function TaskOverlay() {
   }
 
   // ─── Single card ───────────────────────────────────────────────────
-
-  const startTime = activeSession?.started_at
-    ? new Date(activeSession.started_at).toLocaleTimeString('en-US', {
-        hour: 'numeric',
-        minute: '2-digit',
-        hour12: true,
-      }).toLowerCase()
-    : '';
 
   const completedSteps = substeps.filter((s) => s.completed);
   const incompleteSteps = substeps.filter((s) => !s.completed);
@@ -567,6 +543,14 @@ export function TaskOverlay() {
             </span>
           )}
           <button
+            onClick={() => { setSelectedTaskId(null); }}
+            className="flex-shrink-0 text-[10px] opacity-40 hover:opacity-80 transition-opacity cursor-pointer text-slate-500 dark:text-[#999]"
+            style={{ background: 'none', border: 'none' }}
+            title="Back to task list"
+          >
+            Back
+          </button>
+          <button
             onClick={() => { ipc.showMainWindow(); ipc.setOverlayMode('hidden'); }}
             className="flex-shrink-0 text-[10px] opacity-40 hover:opacity-80 transition-opacity cursor-pointer text-slate-500 dark:text-[#999]"
             style={{ background: 'none', border: 'none' }}
@@ -575,18 +559,12 @@ export function TaskOverlay() {
             Open Log
           </button>
         </div>
-        {viewState === 'idle' && (startTime || elapsed) && (
-          <p className="text-[11px] mt-0.5 ml-3.5 text-slate-400 dark:text-[#666]">
-            {startTime}{startTime && elapsed ? ' \u00B7 ' : ''}{elapsed}
-          </p>
-        )}
       </div>
 
       {/* ─── Body: swaps based on state ─── */}
 
       {viewState === 'recording' && (
         <div className="pb-1">
-          {/* Show substeps while recording */}
           {substeps.length > 0 && (
             <div className="pb-2">
               <div className="mb-1.5 border-t border-black/[0.04] dark:border-white/[0.04]" />
@@ -644,12 +622,10 @@ export function TaskOverlay() {
 
       {viewState === 'done' && (
         <div className="py-1">
-          {/* Logged text */}
           <p className="text-[12px] leading-relaxed text-emerald-500 dark:text-[#6ee7b7]">
             {doneText}
           </p>
 
-          {/* Analyzing indicator */}
           {isAnalyzing && (
             <div className="flex items-center gap-1.5 mt-2">
               <div className="w-3 h-3 rounded-full border border-t-transparent animate-spin border-slate-400 dark:border-[#666]" />
@@ -657,7 +633,6 @@ export function TaskOverlay() {
             </div>
           )}
 
-          {/* Substep suggestions */}
           {suggestions.length > 0 && (
             <div className="mt-2 pt-2 border-t border-black/[0.04] dark:border-white/[0.04]">
               <p className="text-[10px] mb-1.5 text-slate-400 dark:text-[#666]">Suggested next steps</p>
@@ -679,7 +654,6 @@ export function TaskOverlay() {
             </div>
           )}
 
-          {/* Dismiss */}
           <div className="flex justify-center mt-3">
             <button
               onClick={handleDismiss}
@@ -694,14 +668,13 @@ export function TaskOverlay() {
 
       {viewState === 'idle' && (
         <>
-          {/* Substeps */}
           {substeps.length > 0 && (
             <div className="pb-1.5">
               <div className="mb-1.5 border-t border-black/[0.04] dark:border-white/[0.04]" />
               <div className="flex flex-col gap-0.5">
                 {expanded && completedSteps.map((step) => (
                   <div key={step.id} className="flex items-center gap-2 py-0.5">
-                    <span className="text-[10px] text-slate-400 dark:text-[#555]">{'\u2713'}</span>
+                    <span className="text-[10px] text-slate-400 dark:text-[#555]">{'✓'}</span>
                     <span className="text-[11px] line-through text-slate-400 dark:text-[#444]">
                       {step.text}
                     </span>
@@ -731,7 +704,6 @@ export function TaskOverlay() {
             </div>
           )}
 
-          {/* Last log entry */}
           {lastLogText && (
             <div className="pb-1.5">
               <div className="mb-1.5 border-t border-black/[0.04] dark:border-white/[0.04]" />
@@ -741,14 +713,12 @@ export function TaskOverlay() {
             </div>
           )}
 
-          {/* Error */}
           {error && (
             <div className="pb-2">
               <p className="text-[11px] text-red-400">{error}</p>
             </div>
           )}
 
-          {/* Record button */}
           <div className="pt-1">
             <div className="flex justify-center">
               <button

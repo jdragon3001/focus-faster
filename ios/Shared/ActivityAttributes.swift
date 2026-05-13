@@ -7,7 +7,6 @@ struct FocusActivityAttributes: ActivityAttributes {
     let groupColor: String?
 
     struct ContentState: Codable, Hashable {
-        var sessionStartedAt: Date
         var substepsCompleted: Int
         var substepsTotal: Int
     }

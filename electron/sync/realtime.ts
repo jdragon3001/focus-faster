@@ -5,10 +5,10 @@ import { upsertFromRemote, deleteRowById } from '../db';
 import { broadcastState } from '../state';
 import { BrowserWindow } from 'electron';
 
-type TableName = 'groups' | 'tasks' | 'substeps' | 'sessions' | 'log_entries';
+type TableName = 'groups' | 'tasks' | 'substeps' | 'log_entries';
 
 let channel: RealtimeChannel | null = null;
-const TABLES: TableName[] = ['groups', 'tasks', 'substeps', 'sessions', 'log_entries'];
+const TABLES: TableName[] = ['groups', 'tasks', 'substeps', 'log_entries'];
 
 function broadcastDataChanged(type: string, taskId?: string): void {
   const payload = { type, taskId };

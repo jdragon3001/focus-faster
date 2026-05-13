@@ -10,10 +10,10 @@ Deno.serve(async (req) => {
 
   try {
     const { user, client } = await getUser(req);
-    const { audio, mimeType, taskId, sessionId } = await req.json();
+    const { audio, mimeType, taskId } = await req.json();
 
-    if (!audio || !taskId || !sessionId) {
-      return new Response(JSON.stringify({ error: 'audio, taskId, and sessionId required' }), {
+    if (!audio || !taskId) {
+      return new Response(JSON.stringify({ error: 'audio and taskId required' }), {
         status: 400,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
@@ -53,7 +53,7 @@ Deno.serve(async (req) => {
     // Save raw log entry
     const { data: logEntry } = await client
       .from('log_entries')
-      .insert({ user_id: user.id, task_id: taskId, session_id: sessionId, transcript })
+      .insert({ user_id: user.id, task_id: taskId, transcript })
       .select()
       .single();
 
@@ -76,7 +76,7 @@ Deno.serve(async (req) => {
         const { data: candidateTasks } = await client
           .from('tasks')
           .select('id, title')
-          .eq('status', 'active')
+          .is('ended_at', null)
           .neq('id', taskId)
           .order('created_at', { ascending: false })
           .limit(20);

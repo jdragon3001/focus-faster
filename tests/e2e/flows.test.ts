@@ -96,7 +96,6 @@ test('task CRUD: create, read, update, delete via IPC', async () => {
   const created = (await invokeIpc(app, 'create-task', 'Write release notes')) as {
     id: string;
     title: string;
-    status: string;
     created_at: string;
     ended_at: string | null;
   };
@@ -104,18 +103,15 @@ test('task CRUD: create, read, update, delete via IPC', async () => {
   expect(created).toBeTruthy();
   expect(created.id).toBeTruthy();
   expect(created.title).toBe('Write release notes');
-  expect(created.status).toBe('active');
   expect(created.ended_at).toBeNull();
 
   // --- State reflects new task ---
   const stateAfterCreate = (await invokeIpc(app, 'get-state')) as {
     tasks: { id: string; title: string }[];
-    currentTaskId: string | null;
   };
 
   const foundInState = stateAfterCreate.tasks.find((t) => t.id === created.id);
   expect(foundInState).toBeTruthy();
-  expect(stateAfterCreate.currentTaskId).toBe(created.id);
 
   // --- get-tasks returns the task ---
   const allTasks = (await invokeIpc(app, 'get-tasks')) as { id: string }[];
@@ -124,18 +120,15 @@ test('task CRUD: create, read, update, delete via IPC', async () => {
   // --- Update title ---
   const updated = (await invokeIpc(app, 'update-task', created.id, {
     title: 'Write release notes v2',
-  })) as { id: string; title: string; status: string };
+  })) as { id: string; title: string };
 
   expect(updated.title).toBe('Write release notes v2');
-  expect(updated.status).toBe('active');
 
-  // --- Complete the task ---
+  // --- Complete the task (set ended_at) ---
   const completed = (await invokeIpc(app, 'update-task', created.id, {
-    status: 'completed',
     ended_at: new Date().toISOString(),
-  })) as { status: string; ended_at: string | null };
+  })) as { ended_at: string | null };
 
-  expect(completed.status).toBe('completed');
   expect(completed.ended_at).not.toBeNull();
 
   // --- Delete ---
@@ -143,12 +136,6 @@ test('task CRUD: create, read, update, delete via IPC', async () => {
 
   const tasksAfterDelete = (await invokeIpc(app, 'get-tasks')) as { id: string }[];
   expect(tasksAfterDelete.some((t) => t.id === created.id)).toBe(false);
-
-  // State should no longer reference the deleted task
-  const stateAfterDelete = (await invokeIpc(app, 'get-state')) as {
-    currentTaskId: string | null;
-  };
-  expect(stateAfterDelete.currentTaskId).toBeNull();
 });
 
 test('task CRUD: creating a task with blank title returns null', async () => {
@@ -171,87 +158,6 @@ test('task CRUD: search-tasks finds by title', async () => {
   expect(noResults.length).toBe(0);
 
   await invokeIpc(app, 'delete-task', task.id);
-});
-
-// ===========================================================================
-// Session lifecycle
-// ===========================================================================
-
-test('session lifecycle: start, verify active session in state, end session', async () => {
-  app = await launchApp();
-
-  // Create a task first
-  const task = (await invokeIpc(app, 'create-task', 'Debug login flow')) as { id: string };
-
-  // Start session
-  const session = (await invokeIpc(app, 'start-session', task.id)) as {
-    id: string;
-    task_id: string;
-    started_at: string;
-    ended_at: string | null;
-  };
-
-  expect(session).toBeTruthy();
-  expect(session.task_id).toBe(task.id);
-  expect(session.started_at).toBeTruthy();
-  expect(session.ended_at).toBeNull();
-
-  // State should reflect the active session
-  const stateWithSession = (await invokeIpc(app, 'get-state')) as {
-    activeSession: { id: string } | null;
-  };
-  expect(stateWithSession.activeSession).toBeTruthy();
-  expect(stateWithSession.activeSession!.id).toBe(session.id);
-
-  // End session
-  const ended = (await invokeIpc(app, 'end-session', session.id)) as {
-    id: string;
-    ended_at: string | null;
-  };
-
-  expect(ended.ended_at).not.toBeNull();
-
-  // State should have cleared the active session
-  const stateAfterEnd = (await invokeIpc(app, 'get-state')) as {
-    activeSession: null;
-  };
-  expect(stateAfterEnd.activeSession).toBeNull();
-
-  // Session persists in DB under the task
-  const sessions = (await invokeIpc(app, 'get-sessions', task.id)) as {
-    id: string;
-    ended_at: string | null;
-  }[];
-  const persisted = sessions.find((s) => s.id === session.id);
-  expect(persisted).toBeTruthy();
-  expect(persisted!.ended_at).not.toBeNull();
-
-  await invokeIpc(app, 'delete-task', task.id);
-});
-
-test('session lifecycle: deleting a task with active session clears state', async () => {
-  app = await launchApp();
-
-  const task = (await invokeIpc(app, 'create-task', 'Cleanup old branches')) as { id: string };
-  const session = (await invokeIpc(app, 'start-session', task.id)) as { id: string };
-
-  // Confirm the session is active
-  const stateBefore = (await invokeIpc(app, 'get-state')) as {
-    activeSession: { id: string } | null;
-    currentTaskId: string | null;
-  };
-  expect(stateBefore.activeSession?.id).toBe(session.id);
-  expect(stateBefore.currentTaskId).toBe(task.id);
-
-  // Delete the task — handler should end the session and clear state
-  await invokeIpc(app, 'delete-task', task.id);
-
-  const stateAfter = (await invokeIpc(app, 'get-state')) as {
-    activeSession: null;
-    currentTaskId: string | null;
-  };
-  expect(stateAfter.activeSession).toBeNull();
-  expect(stateAfter.currentTaskId).toBeNull();
 });
 
 // ===========================================================================
@@ -331,18 +237,16 @@ test('substep management: create, update, reorder, complete, delete', async () =
 // Log entries
 // ===========================================================================
 
-test('log entries: save and retrieve entries for a task session', async () => {
+test('log entries: save and retrieve entries for a task', async () => {
   app = await launchApp();
 
   const task = (await invokeIpc(app, 'create-task', 'Investigate API latency')) as { id: string };
-  const session = (await invokeIpc(app, 'start-session', task.id)) as { id: string };
 
   // Save two log entries
   const entryA = (await invokeIpc(
     app,
     'save-log-entry',
     task.id,
-    session.id,
     'Checked Datadog traces — p99 is 850 ms'
   )) as { id: string; transcript: string; cleaned_text: string | null };
 
@@ -350,7 +254,6 @@ test('log entries: save and retrieve entries for a task session', async () => {
     app,
     'save-log-entry',
     task.id,
-    session.id,
     'Found slow query in user lookup'
   )) as { id: string };
 
@@ -370,7 +273,6 @@ test('log entries: save and retrieve entries for a task session', async () => {
   })) as { cleaned_text: string | null };
   expect(updatedEntry.cleaned_text).toBe('Checked Datadog traces. p99 latency is 850 ms.');
 
-  await invokeIpc(app, 'end-session', session.id);
   await invokeIpc(app, 'delete-task', task.id);
 });
 
@@ -494,27 +396,15 @@ test('overlay position: save-overlay-position persists coordinates', async () =>
   expect(state.overlayPosition.y).toBe(80);
 });
 
-test('set-current-task: switches the active task in state', async () => {
+test('task creation: multiple tasks can coexist', async () => {
   app = await launchApp();
 
   const taskA = (await invokeIpc(app, 'create-task', 'Task Alpha')) as { id: string };
   const taskB = (await invokeIpc(app, 'create-task', 'Task Beta')) as { id: string };
 
-  // create-task sets currentTaskId to the most recently created task
-  const stateAfterCreate = (await invokeIpc(app, 'get-state')) as {
-    currentTaskId: string | null;
-  };
-  expect(stateAfterCreate.currentTaskId).toBe(taskB.id);
-
-  // Explicitly switch to taskA
-  await invokeIpc(app, 'set-current-task', taskA.id);
-  const stateA = (await invokeIpc(app, 'get-state')) as { currentTaskId: string | null };
-  expect(stateA.currentTaskId).toBe(taskA.id);
-
-  // Clear current task
-  await invokeIpc(app, 'set-current-task', null);
-  const stateNull = (await invokeIpc(app, 'get-state')) as { currentTaskId: string | null };
-  expect(stateNull.currentTaskId).toBeNull();
+  const allTasks = (await invokeIpc(app, 'get-tasks')) as { id: string }[];
+  expect(allTasks.some((t) => t.id === taskA.id)).toBe(true);
+  expect(allTasks.some((t) => t.id === taskB.id)).toBe(true);
 
   await invokeIpc(app, 'delete-task', taskA.id);
   await invokeIpc(app, 'delete-task', taskB.id);
@@ -547,19 +437,10 @@ test('submit-audio: returns structured error when OPENAI_API_KEY is empty', asyn
   app = await launchApp();
 
   const task = (await invokeIpc(app, 'create-task', 'Test audio submission')) as { id: string };
-  const session = (await invokeIpc(app, 'start-session', task.id)) as { id: string };
 
-  // State needs currentTaskId + activeSession for the handler to reach the key check
-  const state = (await invokeIpc(app, 'get-state')) as {
-    currentTaskId: string | null;
-    activeSession: { id: string } | null;
-  };
-  expect(state.currentTaskId).toBe(task.id);
-  expect(state.activeSession?.id).toBe(session.id);
-
-  // Submit a minimal ArrayBuffer — the handler will bail early because
+  // Submit with the task ID — the handler will bail early because
   // OPENAI_API_KEY is empty (set by launchApp)
-  const result = (await invokeIpc(app, 'submit-audio', new ArrayBuffer(0))) as {
+  const result = (await invokeIpc(app, 'submit-audio', task.id, new ArrayBuffer(0))) as {
     transcript: null;
     logEntry: null;
     error: string;
@@ -569,19 +450,18 @@ test('submit-audio: returns structured error when OPENAI_API_KEY is empty', asyn
   expect(result.logEntry).toBeNull();
   expect(result.error).toMatch(/openai api key/i);
 
-  await invokeIpc(app, 'end-session', session.id);
   await invokeIpc(app, 'delete-task', task.id);
 });
 
-test('submit-audio: returns error when no active task or session', async () => {
+test('submit-audio: returns error when no task provided', async () => {
   app = await launchApp();
 
-  // No task created — currentTaskId is null
-  const result = (await invokeIpc(app, 'submit-audio', new ArrayBuffer(0))) as {
+  // No task ID provided
+  const result = (await invokeIpc(app, 'submit-audio', '', new ArrayBuffer(0))) as {
     error: string;
   };
 
-  expect(result.error).toMatch(/no active task/i);
+  expect(result.error).toBeTruthy();
 });
 
 // ===========================================================================

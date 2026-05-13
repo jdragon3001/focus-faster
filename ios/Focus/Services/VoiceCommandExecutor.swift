@@ -8,7 +8,6 @@ final class VoiceCommandExecutor: @unchecked Sendable {
     private let groupRepo = GroupRepository.shared
     private let logEntryRepo = LogEntryRepository.shared
     private let subStepRepo = SubStepRepository.shared
-    private let sessionRepo = SessionRepository.shared
 
     private init() {}
 
@@ -89,7 +88,6 @@ final class VoiceCommandExecutor: @unchecked Sendable {
 
         let task = try await taskRepo.updateTask(
             id: taskId,
-            status: "completed",
             endedAt: Date()
         )
 
@@ -132,10 +130,7 @@ final class VoiceCommandExecutor: @unchecked Sendable {
     }
 
     private func handleSwitchTask(_ action: VoiceCommandAction) -> String {
-        let taskId = action.taskId.flatMap { UUID(uuidString: $0) }
-
-        SharedDefaults.shared.currentTaskId = taskId?.uuidString
-
+        // currentTaskId is no longer a global concept; switch_task is a no-op
         return "Switched to task"
     }
 
@@ -148,24 +143,8 @@ final class VoiceCommandExecutor: @unchecked Sendable {
             throw VoiceCommandError.missingField("text", action: "log_update")
         }
 
-        // Find the active session for this task, or create one
-        let sessions = try await sessionRepo.fetchSessions(taskId: taskId)
-        let activeSession = sessions.first(where: { $0.endedAt == nil })
-
-        let sessionId: UUID
-        if let existing = activeSession {
-            sessionId = existing.id
-        } else {
-            let newSession = try await sessionRepo.startSession(taskId: taskId)
-            sessionId = newSession.id
-            await MainActor.run {
-                SessionHeartbeat.shared.start(sessionId: newSession.id, taskId: taskId)
-            }
-        }
-
         _ = try await logEntryRepo.createLogEntry(
             taskId: taskId,
-            sessionId: sessionId,
             transcript: text
         )
 
@@ -188,7 +167,6 @@ final class VoiceCommandExecutor: @unchecked Sendable {
         // Immediately complete it
         _ = try await taskRepo.updateTask(
             id: task.id,
-            status: "completed",
             endedAt: Date()
         )
 

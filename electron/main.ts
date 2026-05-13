@@ -1,9 +1,9 @@
-import { app, BrowserWindow, globalShortcut, ipcMain, Tray, Menu, nativeImage, screen, systemPreferences, session, powerMonitor } from 'electron';
+import { app, BrowserWindow, globalShortcut, ipcMain, Tray, Menu, nativeImage, screen, systemPreferences, session } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs';
 import started from 'electron-squirrel-startup';
 import { config } from 'dotenv';
-import { initDatabase, closeDatabase, endSession, updateTask, getAllTasks, deleteTask, sweepIdleSessions, heartbeatSession, getAllGroups } from './db';
+import { initDatabase, closeDatabase, updateTask, getAllTasks, deleteTask, getAllGroups } from './db';
 import { initState, getState, updateState, getSettings } from './state';
 import { registerIpcHandlers, setShortcutRegistrar, setDismissTimerClearer, setBlurSuppressionSetter, setOverlayHider } from './ipc-handlers';
 import { initSyncMode, getSyncMode, setTokenStore, initSupabaseClient, refreshSession, handleAuthCallback, tokenStore, pullAll, subscribeToChanges } from './sync';
@@ -21,36 +21,7 @@ let overlayWindow: BrowserWindow | null = null;
 let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let trayRebuildInterval: ReturnType<typeof setInterval> | null = null;
-let sessionSweepInterval: ReturnType<typeof setInterval> | null = null;
 let isQuitting = false;
-
-// Broadcast swept session closures to renderers so they clear their local state.
-function broadcastSweptSessions(): void {
-  const closed = sweepIdleSessions();
-  if (closed.length === 0) return;
-  const state = getState();
-  for (const session of closed) {
-    if (state.activeSession?.id === session.id) {
-      updateState({ activeSession: null });
-    }
-  }
-  // Also notify renderers explicitly in case they track sessions separately.
-  const payload = closed.map((s) => ({ taskId: s.task_id, session: s }));
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send('sessions-swept', payload);
-  }
-  if (overlayWindow && !overlayWindow.isDestroyed()) {
-    overlayWindow.webContents.send('sessions-swept', payload);
-  }
-}
-
-function endActiveSessionIfAny(): void {
-  const state = getState();
-  if (state.activeSession) {
-    endSession(state.activeSession.id);
-    updateState({ activeSession: null });
-  }
-}
 
 const preloadPath = path.join(__dirname, 'preload.js');
 
@@ -198,19 +169,8 @@ function createTrayIcon(): Electron.NativeImage {
 function rebuildTrayMenu(): void {
   if (!tray) return;
 
-  const state = getState();
-  const currentTask = state.currentTaskId
-    ? state.tasks.find(t => t.id === state.currentTaskId)
-    : null;
-  const hasActiveSession = state.activeSession !== null;
-
   const shortcuts = getSettings().shortcuts;
   const contextMenu = Menu.buildFromTemplate([
-    {
-      label: currentTask ? currentTask.title : 'No active task',
-      enabled: false,
-    },
-    { type: 'separator' },
     { label: 'Open Log', accelerator: shortcuts.mainWindow, click: () => showMainWindow() },
     { label: 'Voice Command', accelerator: shortcuts.voiceCommand, click: () => {
       showMainWindow();
@@ -220,46 +180,11 @@ function rebuildTrayMenu(): void {
     }},
     { label: 'View Task', accelerator: shortcuts.viewTask, click: () => showOverlay('task') },
     { type: 'separator' },
-    {
-      label: 'End Session',
-      enabled: hasActiveSession,
-      click: () => {
-        if (state.activeSession) {
-          endSession(state.activeSession.id);
-          updateState({ activeSession: null });
-        }
-      },
-    },
-    {
-      label: 'Mark Task Complete',
-      enabled: currentTask !== null,
-      click: () => {
-        if (currentTask) {
-          if (state.activeSession) {
-            endSession(state.activeSession.id);
-          }
-          const settings = getSettings();
-          if (settings.taskCompletionBehavior === 'delete') {
-            deleteTask(currentTask.id);
-          } else {
-            updateTask(currentTask.id, { status: 'completed', ended_at: new Date().toISOString() });
-          }
-          updateState({
-            activeSession: null,
-            currentTaskId: null,
-            tasks: getAllTasks(),
-          });
-        }
-      },
-    },
-    { type: 'separator' },
     { label: 'Quit Focus', click: () => app.quit() },
   ]);
 
   tray.setContextMenu(contextMenu);
-
-  // Update tooltip
-  tray.setToolTip(currentTask ? `Focus — ${currentTask.title}` : 'Focus — No active task');
+  tray.setToolTip('Focus');
 }
 
 function createTray(): Tray {
@@ -535,26 +460,6 @@ app.on('ready', () => {
   rebuildTrayMenu();
   trayRebuildInterval = setInterval(rebuildTrayMenu, 2000);
 
-  // Presence-based session tracking: sweep any idle sessions every 30s.
-  // Renderers tick heartbeatSession via IPC while their windows are focused.
-  sessionSweepInterval = setInterval(broadcastSweptSessions, 30_000);
-
-  // Window focus drives the heartbeat — when a window loses focus, stop;
-  // regain focus, resume. Actual heartbeats come from renderer IPC pings.
-  // If the laptop sleeps, close the active session cleanly.
-  powerMonitor.on('suspend', () => {
-    endActiveSessionIfAny();
-  });
-  powerMonitor.on('lock-screen', () => {
-    endActiveSessionIfAny();
-  });
-
-  // Heartbeat from either renderer.
-  ipcMain.handle('session-heartbeat', (_e, sessionId: string) => {
-    if (!sessionId) return null;
-    return heartbeatSession(sessionId);
-  });
-
   // Show overlay from renderer (e.g., EmptyState "Create a Task" button)
   ipcMain.handle('show-overlay', (_event: Electron.IpcMainInvokeEvent, mode: string) => {
     showOverlay(mode as 'task' | 'new-task');
@@ -596,19 +501,12 @@ app.on('activate', () => {
 
 app.on('before-quit', () => {
   isQuitting = true;
-  // End any active session cleanly — otherwise the sweeper would close it
-  // on next launch, inflating duration by the downtime.
-  endActiveSessionIfAny();
 });
 
 app.on('will-quit', () => {
   if (trayRebuildInterval) {
     clearInterval(trayRebuildInterval);
     trayRebuildInterval = null;
-  }
-  if (sessionSweepInterval) {
-    clearInterval(sessionSweepInterval);
-    sessionSweepInterval = null;
   }
   globalShortcut.unregisterAll();
   closeDatabase();

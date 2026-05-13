@@ -21,13 +21,13 @@ final class VoiceLogViewModel {
 
     private let audioService = AudioService.shared
 
-    func toggleRecording(taskId: UUID, sessionId: UUID) async {
+    func toggleRecording(taskId: UUID) async {
         switch phase {
         case .idle:
             await startRecording()
         case .recording:
             await stopRecording()
-            await transcribe(taskId: taskId, sessionId: sessionId)
+            await transcribe(taskId: taskId)
         case .transcribing, .done, .error:
             break
         }
@@ -58,7 +58,7 @@ final class VoiceLogViewModel {
         recordingURL = url
     }
 
-    func transcribe(taskId: UUID, sessionId: UUID) async {
+    func transcribe(taskId: UUID) async {
         guard let url = recordingURL else {
             errorMessage = "No recording available."
             phase = .error
@@ -70,8 +70,7 @@ final class VoiceLogViewModel {
         do {
             let response = try await TranscriptionService.shared.transcribe(
                 audioURL: url,
-                taskId: taskId,
-                sessionId: sessionId
+                taskId: taskId
             )
             transcript = response.transcript
             phase = .done

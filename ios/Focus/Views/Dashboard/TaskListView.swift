@@ -17,7 +17,6 @@ struct TaskListView: View {
                         ForEach(group.tasks) { task in
                             TaskRowView(
                                 task: task,
-                                isCurrent: viewModel.isCurrentTask(task),
                                 groupColor: FocusColor.groupColor(
                                     from: viewModel.groupForTask(task)?.color
                                 )
@@ -46,16 +45,6 @@ struct TaskListView: View {
                                         Label("Complete", systemImage: "checkmark.circle")
                                     }
                                     .tint(FocusColor.accentGreen)
-                                }
-                            }
-                            .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                                if task.isActive {
-                                    Button {
-                                        viewModel.setCurrentTask(id: task.id)
-                                    } label: {
-                                        Label("Set Current", systemImage: "star")
-                                    }
-                                    .tint(FocusColor.accentBlue)
                                 }
                             }
                         }

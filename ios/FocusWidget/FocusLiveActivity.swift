@@ -20,10 +20,11 @@ struct FocusLiveActivity: Widget {
                 }
 
                 DynamicIslandExpandedRegion(.trailing) {
-                    Text(context.state.sessionStartedAt, style: .timer)
-                        .font(.system(size: 15, weight: .medium, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 56, alignment: .trailing)
+                    if context.state.substepsTotal > 0 {
+                        Text("\(context.state.substepsCompleted)/\(context.state.substepsTotal)")
+                            .font(.system(size: 13, weight: .medium, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                    }
                 }
 
                 DynamicIslandExpandedRegion(.bottom) {
@@ -57,8 +58,10 @@ struct FocusLiveActivity: Widget {
                         .font(.caption2)
                 }
             } compactTrailing: {
-                Text(context.state.sessionStartedAt, style: .timer)
-                    .font(.caption2.monospacedDigit())
+                if context.state.substepsTotal > 0 {
+                    Text("\(context.state.substepsCompleted)/\(context.state.substepsTotal)")
+                        .font(.caption2.monospacedDigit())
+                }
             } minimal: {
                 Image(systemName: "checkmark.circle.fill")
                     .foregroundStyle(groupAccentColor(context.attributes.groupColor))
@@ -80,24 +83,15 @@ struct FocusLiveActivity: Widget {
                 .padding(.vertical, 4)
 
             VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(context.attributes.taskTitle)
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .lineLimit(2)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(context.attributes.taskTitle)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(2)
 
-                        Text("Focus Session")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.4))
-                    }
-
-                    Spacer()
-
-                    Text(context.state.sessionStartedAt, style: .timer)
-                        .font(.system(size: 20, weight: .medium, design: .monospaced))
-                        .foregroundStyle(.white.opacity(0.7))
-                        .contentTransition(.numericText())
+                    Text("Focus")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.4))
                 }
 
                 if context.state.substepsTotal > 0 {

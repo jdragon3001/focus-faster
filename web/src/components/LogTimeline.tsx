@@ -1,6 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useTaskDetailStore } from '../stores/task-detail';
-import { useTasksStore } from '../stores/tasks';
 import { useVoiceCommand } from '../hooks/useVoiceCommand';
 import { supabase } from '../lib/supabase';
 import type { LogEntry } from '../types';
@@ -205,8 +204,7 @@ function InlineVoiceMic({ isEmpty }: { isEmpty: boolean }) {
 // ─── Main LogTimeline ─────────────────────────────────────────────
 
 export function LogTimeline() {
-  const { logEntries, fetchTaskDetail, deleteLogEntry } = useTaskDetailStore();
-  const currentTaskId = useTasksStore((s) => s.currentTaskId);
+  const { logEntries, fetchTaskDetail, deleteLogEntry, currentDetailTaskId } = useTaskDetailStore();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editText, setEditText] = useState('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -236,8 +234,8 @@ export function LogTimeline() {
         .eq('id', id);
     }
     setEditingId(null);
-    if (currentTaskId) fetchTaskDetail(currentTaskId);
-  }, [editText, currentTaskId, fetchTaskDetail]);
+    if (currentDetailTaskId) fetchTaskDetail(currentDetailTaskId);
+  }, [editText, currentDetailTaskId, fetchTaskDetail]);
 
   if (logEntries.length === 0) {
     return <InlineVoiceMic isEmpty />;

@@ -5,7 +5,7 @@ import { authMiddleware } from '../middleware/auth.js';
 import { transcribeAudio } from '../services/whisper.js';
 import { executeVoiceCommand, getPendingOps } from '../services/voice-command.js';
 import { getDb } from '../db/connection.js';
-import type { Task, Group, Session, LogEntry } from '../types.js';
+import type { Task, Group, LogEntry } from '../types.js';
 import { emitEvent } from '../lib/events.js';
 import { logger } from '../lib/logger.js';
 import type { AppEnv } from '../types.js';
@@ -126,8 +126,7 @@ voiceCommand.post('/command/:commandId/confirm', async (c) => {
           }
           const taskId = randomUUID();
           const now = new Date().toISOString();
-          db.prepare('INSERT INTO tasks (id, user_id, group_id, title, description, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(taskId, userId, groupId, operation.title, null, 'active', now);
-          db.prepare('INSERT INTO sessions (id, task_id, started_at, last_heartbeat_at) VALUES (?, ?, ?, ?)').run(randomUUID(), taskId, now, now);
+          db.prepare('INSERT INTO tasks (id, user_id, group_id, title, description, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(taskId, userId, groupId, operation.title, null, now);
           const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId) as Task;
           emitEvent(userId, 'task-created', { task });
           const groupName = groups.find(g => g.id === groupId)?.name ?? 'default';
@@ -142,13 +141,11 @@ voiceCommand.post('/command/:commandId/confirm', async (c) => {
             break;
           }
           const taskId = randomUUID();
-          const sessionId = randomUUID();
           const now = new Date().toISOString();
           const logText = operation.description || operation.title;
           const txn = db.transaction(() => {
-            db.prepare('INSERT INTO tasks (id, user_id, group_id, title, description, status, created_at, ended_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(taskId, userId, match.id, operation.title, operation.description, 'completed', now, now);
-            db.prepare('INSERT INTO sessions (id, task_id, started_at, ended_at, last_heartbeat_at) VALUES (?, ?, ?, ?, ?)').run(sessionId, taskId, now, now, now);
-            db.prepare('INSERT INTO log_entries (id, task_id, session_id, transcript, cleaned_text, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(randomUUID(), taskId, sessionId, logText, logText, now);
+            db.prepare('INSERT INTO tasks (id, user_id, group_id, title, description, created_at, ended_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(taskId, userId, match.id, operation.title, operation.description, now, now);
+            db.prepare('INSERT INTO log_entries (id, task_id, transcript, cleaned_text, created_at) VALUES (?, ?, ?, ?, ?)').run(randomUUID(), taskId, logText, logText, now);
           });
           txn();
           const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId) as Task;
@@ -159,15 +156,8 @@ voiceCommand.post('/command/:commandId/confirm', async (c) => {
         case 'log_update': {
           const task = db.prepare('SELECT * FROM tasks WHERE id = ? AND user_id = ?').get(operation.task_id, userId) as Task | undefined;
           if (!task) { executedOps.push({ op: 'log_update', detail: 'Task not found' }); break; }
-          let session = db.prepare('SELECT * FROM sessions WHERE task_id = ? AND ended_at IS NULL ORDER BY started_at DESC LIMIT 1').get(task.id) as Session | undefined;
-          if (!session) {
-            const sid = randomUUID();
-            const now = new Date().toISOString();
-            db.prepare('INSERT INTO sessions (id, task_id, started_at, last_heartbeat_at) VALUES (?, ?, ?, ?)').run(sid, task.id, now, now);
-            session = db.prepare('SELECT * FROM sessions WHERE id = ?').get(sid) as Session;
-          }
           const eid = randomUUID();
-          db.prepare('INSERT INTO log_entries (id, task_id, session_id, transcript, cleaned_text, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(eid, task.id, session.id, operation.text, operation.text, new Date().toISOString());
+          db.prepare('INSERT INTO log_entries (id, task_id, transcript, cleaned_text, created_at) VALUES (?, ?, ?, ?, ?)').run(eid, task.id, operation.text, operation.text, new Date().toISOString());
           const entry = db.prepare('SELECT * FROM log_entries WHERE id = ?').get(eid) as LogEntry;
           emitEvent(userId, 'log-entry-created', { taskId: task.id, entry });
           executedOps.push({ op: 'log_update', detail: `Logged to "${task.title}"` });
@@ -176,7 +166,7 @@ voiceCommand.post('/command/:commandId/confirm', async (c) => {
         case 'complete_task': {
           const task = db.prepare('SELECT * FROM tasks WHERE id = ? AND user_id = ?').get(operation.task_id, userId) as Task | undefined;
           if (!task) { executedOps.push({ op: 'complete_task', detail: 'Task not found' }); break; }
-          db.prepare('UPDATE tasks SET status = ?, ended_at = ? WHERE id = ?').run('completed', new Date().toISOString(), task.id);
+          db.prepare('UPDATE tasks SET ended_at = ? WHERE id = ?').run(new Date().toISOString(), task.id);
           const updated = db.prepare('SELECT * FROM tasks WHERE id = ?').get(task.id) as Task;
           emitEvent(userId, 'task-updated', { task: updated });
           executedOps.push({ op: 'complete_task', detail: `Completed "${task.title}"` });

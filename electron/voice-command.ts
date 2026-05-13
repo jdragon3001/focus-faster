@@ -1,7 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { randomUUID } from 'crypto';
 import * as db from './db';
-import type { Task, Group, Session, LogEntry } from '../src/shared/types';
+import type { Task, Group, LogEntry } from '../src/shared/types';
 import { pushChange } from './sync/push';
 import { getSyncMode } from './sync/mode';
 
@@ -83,7 +83,7 @@ interface GroupSnapshot {
 }
 
 function buildContextSnapshot(): { tasks: TaskSnapshot[]; groups: GroupSnapshot[] } {
-  const allTasks = db.getAllTasks(null).filter((t) => t.status === 'active').slice(0, 30);
+  const allTasks = db.getAllTasks(null).filter((t) => !t.ended_at).slice(0, 30);
   const allGroups = db.getAllGroups();
 
   const tasks: TaskSnapshot[] = allTasks.map((t) => {
@@ -363,7 +363,7 @@ function opDetail(operation: VoiceOp, snapshot: { groups: GroupSnapshot[] }, foc
   }
 }
 
-function syncPush(table: 'groups' | 'tasks' | 'substeps' | 'sessions' | 'log_entries', id: string, op: 'upsert' | 'delete', row?: Record<string, unknown>): void {
+function syncPush(table: 'groups' | 'tasks' | 'substeps' | 'log_entries', id: string, op: 'upsert' | 'delete', row?: Record<string, unknown>): void {
   if (getSyncMode() !== 'synced') return;
   pushChange(table, id, op, row).catch((err) => {
     console.error('[sync] pushChange failed:', table, id, err);
@@ -394,10 +394,6 @@ export function executeOperations(
           const task = db.createTask(operation.title, groupId);
           syncPush('tasks', task.id, 'upsert', db.getTask(task.id) as unknown as Record<string, unknown>);
 
-          const session = db.createSession(task.id);
-          const sessionRow = db.getSessionsByTask(task.id).find(s => s.id === session.id);
-          if (sessionRow) syncPush('sessions', session.id, 'upsert', sessionRow as unknown as Record<string, unknown>);
-
           if (operation.substeps) {
             for (const stepText of operation.substeps) {
               const substep = db.createSubstep(task.id, stepText);
@@ -418,15 +414,7 @@ export function executeOperations(
             break;
           }
 
-          const sessions = db.getSessionsByTask(task.id);
-          let session = sessions.find((s) => !s.ended_at);
-          if (!session) {
-            session = db.createSession(task.id);
-            const sessionRow = db.getSessionsByTask(task.id).find(s => s.id === session!.id);
-            if (sessionRow) syncPush('sessions', session.id, 'upsert', sessionRow as unknown as Record<string, unknown>);
-          }
-
-          const entry = db.createLogEntry(task.id, session.id, operation.text);
+          const entry = db.createLogEntry(task.id, operation.text);
           syncPush('log_entries', entry.id, 'upsert', entry as unknown as Record<string, unknown>);
 
           const updated = db.updateLogEntry(entry.id, { cleaned_text: operation.text });
@@ -443,7 +431,7 @@ export function executeOperations(
             break;
           }
 
-          db.updateTask(task.id, { status: 'completed', ended_at: new Date().toISOString() });
+          db.updateTask(task.id, { ended_at: new Date().toISOString() });
           syncPush('tasks', task.id, 'upsert', db.getTask(task.id) as unknown as Record<string, unknown>);
           executedOps.push({ op: 'complete_task', detail: `Completed "${task.title}"` });
           break;
@@ -460,22 +448,14 @@ export function executeOperations(
           const task = db.createTask(operation.title, groupId, operation.description);
           syncPush('tasks', task.id, 'upsert', db.getTask(task.id) as unknown as Record<string, unknown>);
 
-          const session = db.createSession(task.id);
-          const sessionRow = db.getSessionsByTask(task.id).find(s => s.id === session.id);
-          if (sessionRow) syncPush('sessions', session.id, 'upsert', sessionRow as unknown as Record<string, unknown>);
-
-          db.endSession(session.id);
-          const endedSession = db.getSessionsByTask(task.id).find(s => s.id === session.id);
-          if (endedSession) syncPush('sessions', session.id, 'upsert', endedSession as unknown as Record<string, unknown>);
-
           const logText = operation.description || operation.title;
-          const entry = db.createLogEntry(task.id, session.id, logText);
+          const entry = db.createLogEntry(task.id, logText);
           syncPush('log_entries', entry.id, 'upsert', entry as unknown as Record<string, unknown>);
 
           const updated = db.updateLogEntry(entry.id, { cleaned_text: logText });
           if (updated) syncPush('log_entries', entry.id, 'upsert', updated as unknown as Record<string, unknown>);
 
-          db.updateTask(task.id, { status: 'completed', ended_at: now });
+          db.updateTask(task.id, { ended_at: now });
           syncPush('tasks', task.id, 'upsert', db.getTask(task.id) as unknown as Record<string, unknown>);
 
           const groupName = snapshot.groups.find((g) => g.id === groupId)?.name ?? operation.group_name;
@@ -547,10 +527,6 @@ export function executeOperations(
             for (const taskTitle of operation.tasks) {
               const task = db.createTask(taskTitle, group.id);
               syncPush('tasks', task.id, 'upsert', db.getTask(task.id) as unknown as Record<string, unknown>);
-
-              const session = db.createSession(task.id);
-              const sessionRow = db.getSessionsByTask(task.id).find(s => s.id === session.id);
-              if (sessionRow) syncPush('sessions', session.id, 'upsert', sessionRow as unknown as Record<string, unknown>);
             }
           }
 
@@ -581,7 +557,7 @@ import { getToolsByName } from '../supabase/functions/_shared/voice-tools';
 const TOOLS = getToolsByName([
   'create_task', 'complete_task', 'move_task', 'rename_task',
   'log_update', 'create_group', 'rename_group', 'delete_group',
-  'quick_complete', 'switch_task',
+  'quick_complete',
 ]);
 
 function toolUseToVoiceOps(response: Anthropic.Messages.Message): VoiceOp[] {

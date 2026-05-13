@@ -14,14 +14,6 @@ final class SharedDefaults: @unchecked Sendable {
         defaults = suite ?? UserDefaults.standard
     }
 
-    var currentTaskId: String? {
-        get { defaults?.string(forKey: AppGroupConstants.currentTaskIdKey) }
-        set {
-            defaults?.set(newValue, forKey: AppGroupConstants.currentTaskIdKey)
-            reloadWidgets()
-        }
-    }
-
     var sharedTaskState: SharedTaskState {
         get {
             guard let data = defaults?.data(forKey: AppGroupConstants.sharedTaskStateKey),

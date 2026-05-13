@@ -52,7 +52,6 @@ export type Database = {
           cleaned_text: string | null
           created_at: string
           id: string
-          session_id: string
           task_id: string
           transcript: string
           updated_at: string
@@ -62,7 +61,6 @@ export type Database = {
           cleaned_text?: string | null
           created_at?: string
           id?: string
-          session_id: string
           task_id: string
           transcript: string
           updated_at?: string
@@ -72,7 +70,6 @@ export type Database = {
           cleaned_text?: string | null
           created_at?: string
           id?: string
-          session_id?: string
           task_id?: string
           transcript?: string
           updated_at?: string
@@ -80,55 +77,7 @@ export type Database = {
         }
         Relationships: [
           {
-            foreignKeyName: "log_entries_session_id_fkey"
-            columns: ["session_id"]
-            isOneToOne: false
-            referencedRelation: "sessions"
-            referencedColumns: ["id"]
-          },
-          {
             foreignKeyName: "log_entries_task_id_fkey"
-            columns: ["task_id"]
-            isOneToOne: false
-            referencedRelation: "tasks"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      sessions: {
-        Row: {
-          ended_at: string | null
-          id: string
-          last_heartbeat_at: string | null
-          started_at: string
-          summary: string | null
-          task_id: string
-          updated_at: string
-          user_id: string
-        }
-        Insert: {
-          ended_at?: string | null
-          id?: string
-          last_heartbeat_at?: string | null
-          started_at?: string
-          summary?: string | null
-          task_id: string
-          updated_at?: string
-          user_id: string
-        }
-        Update: {
-          ended_at?: string | null
-          id?: string
-          last_heartbeat_at?: string | null
-          started_at?: string
-          summary?: string | null
-          task_id?: string
-          updated_at?: string
-          user_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "sessions_task_id_fkey"
             columns: ["task_id"]
             isOneToOne: false
             referencedRelation: "tasks"
@@ -187,7 +136,6 @@ export type Database = {
           ended_at: string | null
           group_id: string
           id: string
-          status: string
           title: string
           updated_at: string
           user_id: string
@@ -198,7 +146,6 @@ export type Database = {
           ended_at?: string | null
           group_id: string
           id?: string
-          status?: string
           title: string
           updated_at?: string
           user_id: string
@@ -209,7 +156,6 @@ export type Database = {
           ended_at?: string | null
           group_id?: string
           id?: string
-          status?: string
           title?: string
           updated_at?: string
           user_id?: string

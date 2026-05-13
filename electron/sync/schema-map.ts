@@ -1,4 +1,4 @@
-type TableName = 'groups' | 'tasks' | 'substeps' | 'sessions' | 'log_entries';
+type TableName = 'groups' | 'tasks' | 'substeps' | 'log_entries';
 
 interface SqliteRow {
   [key: string]: unknown;
@@ -64,6 +64,5 @@ export const SYNC_TABLE_ORDER: TableName[] = [
   'groups',
   'tasks',
   'substeps',
-  'sessions',
   'log_entries',
 ];

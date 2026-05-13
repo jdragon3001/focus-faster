@@ -70,15 +70,12 @@ export function ToastContainer() {
 
   const handleSwitchView = useCallback(async (toast: ToastItem) => {
     if (toast.payload.kind !== 'mismatch' && toast.payload.kind !== 'duplicate') return;
-    const targetId = toast.payload.kind === 'mismatch' ? toast.payload.suggestedTaskId : toast.payload.existingTaskId;
-    await ipc.setCurrentTask(targetId);
     dismiss(toast.id);
   }, [dismiss]);
 
   const handleUseExisting = useCallback(async (toast: ToastItem) => {
     if (toast.payload.kind !== 'duplicate') return;
     await ipc.deleteTask(toast.payload.newTaskId);
-    await ipc.setCurrentTask(toast.payload.existingTaskId);
     dismiss(toast.id);
   }, [dismiss]);
 

@@ -41,7 +41,6 @@ export interface Task {
   group_id: string;
   title: string;
   description: string | null;
-  status: 'active' | 'completed';
   created_at: string;
   ended_at: string | null;
 }
@@ -50,7 +49,6 @@ export interface ReportTaskEntry {
   task: Task;
   group_name: string;
   log_entries: Array<{ text: string; created_at: string }>;
-  session_minutes: number;
 }
 
 export interface ReportData {
@@ -59,7 +57,6 @@ export interface ReportData {
   group_filter: string | null;
   tasks: ReportTaskEntry[];
   total_tasks: number;
-  total_session_minutes: number;
 }
 
 export interface SubStep {
@@ -72,19 +69,9 @@ export interface SubStep {
   created_at: string;
 }
 
-export interface Session {
-  id: string;
-  task_id: string;
-  started_at: string;
-  ended_at: string | null;
-  last_heartbeat_at: string | null;
-  summary: string | null;
-}
-
 export interface LogEntry {
   id: string;
   task_id: string;
-  session_id: string;
   transcript: string;
   cleaned_text: string | null;
   created_at: string;

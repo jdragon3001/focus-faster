@@ -7,7 +7,6 @@ struct DashboardView: View {
     @State private var showVoiceLog = false
     @State private var voiceLogVM = VoiceLogViewModel()
     @State private var voiceLogTaskId: UUID?
-    @State private var voiceLogSessionId: UUID?
     @State private var navigationPath = NavigationPath()
     @State private var pendingNewTaskTitle: String?
     @State private var showReports = false
@@ -41,7 +40,6 @@ struct DashboardView: View {
             NewTaskSheet(
                 initialTitle: pendingNewTaskTitle,
                 onTaskCreated: { task in
-                    viewModel.setCurrentTask(id: task.id)
                     navigationPath.append(task.id)
                     Task { await viewModel.loadTasks() }
                 }
@@ -49,8 +47,8 @@ struct DashboardView: View {
             .presentationDetents([.large])
         }
         .sheet(isPresented: $showVoiceLog) {
-            if let taskId = voiceLogTaskId, let sessionId = voiceLogSessionId {
-                VoiceLogSheet(viewModel: voiceLogVM, taskId: taskId, sessionId: sessionId)
+            if let taskId = voiceLogTaskId {
+                VoiceLogSheet(viewModel: voiceLogVM, taskId: taskId)
             }
         }
         .sheet(isPresented: $showReports) {
@@ -200,7 +198,6 @@ struct DashboardView: View {
 
     private var taskList: some View {
         TaskListView(viewModel: viewModel) { taskId in
-            viewModel.setCurrentTask(id: taskId)
             navigationPath.append(taskId)
         }
     }
@@ -208,27 +205,17 @@ struct DashboardView: View {
     // MARK: - Voice Log
 
     private func prepareAndShowVoiceLog() async {
-        let taskId: UUID? = navigationManager.selectedTaskId
-            ?? (SharedDefaults.shared.currentTaskId.flatMap { UUID(uuidString: $0) })
-            ?? viewModel.activeTasks.first?.id
+        // Use first active task as default
+        let taskId: UUID? = viewModel.activeTasks.first?.id
 
         guard let taskId else { return }
 
         do {
-            let sessions = try await SessionRepository.shared.fetchSessions(taskId: taskId)
-            let activeSession = sessions.first(where: { $0.endedAt == nil })
-            let session: FocusSession
-            if let activeSession {
-                session = activeSession
-            } else {
-                session = try await SessionRepository.shared.startSession(taskId: taskId)
-            }
             let task = try await TaskRepository.shared.fetchTask(id: taskId)
 
             voiceLogVM.reset()
             voiceLogVM.taskTitle = task?.title ?? ""
             voiceLogTaskId = taskId
-            voiceLogSessionId = session.id
             showVoiceLog = true
         } catch {
             print("[DashboardView] Failed to prepare voice log: \(error)")

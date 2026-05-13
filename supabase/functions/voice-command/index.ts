@@ -7,7 +7,7 @@ import Anthropic from 'npm:@anthropic-ai/sdk@0.39';
 const tools = getToolsByName([
   'create_task', 'complete_task', 'move_task', 'rename_task',
   'create_group', 'rename_group', 'reorder_group', 'delete_group',
-  'switch_task', 'log_update', 'quick_complete',
+  'log_update', 'quick_complete',
 ]);
 
 function resolveGroupId(name: string, groups: Array<{ id: string; name: string }>): string | null {
@@ -55,7 +55,7 @@ Deno.serve(async (req) => {
     const { data: activeTasks } = await client
       .from('tasks')
       .select('id, title, group_id')
-      .eq('status', 'active')
+      .is('ended_at', null)
       .order('created_at', { ascending: false })
       .limit(20);
 
@@ -139,7 +139,6 @@ ${intent === 'create_task' ? '\nIMPORTANT: The user clicked the "Create task" bu
         if (action === 'rename_task') return `Renamed task to "${a.title}"`;
         if (action === 'move_task') return 'Moved task to different group';
         if (action === 'complete_task') return 'Marked task as done';
-        if (action === 'switch_task') return 'Switched task';
         if (action === 'delete_group') return 'Deleted group';
         return action;
       });

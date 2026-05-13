@@ -3,7 +3,6 @@ import SwiftUI
 struct VoiceLogSheet: View {
     @Bindable var viewModel: VoiceLogViewModel
     let taskId: UUID
-    let sessionId: UUID
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -69,7 +68,7 @@ struct VoiceLogSheet: View {
         VStack(spacing: FocusSpacing.xl) {
             RecordButton(isRecording: false) {
                 Task {
-                    await viewModel.toggleRecording(taskId: taskId, sessionId: sessionId)
+                    await viewModel.toggleRecording(taskId: taskId)
                 }
             }
 
@@ -96,7 +95,7 @@ struct VoiceLogSheet: View {
 
             RecordButton(isRecording: true) {
                 Task {
-                    await viewModel.toggleRecording(taskId: taskId, sessionId: sessionId)
+                    await viewModel.toggleRecording(taskId: taskId)
                 }
             }
         }

@@ -3,7 +3,7 @@ import { HTTPException } from 'hono/http-exception';
 import { getDb } from '../db/connection.js';
 import { authMiddleware } from '../middleware/auth.js';
 import { generatePeriodSummary } from '../services/claude.js';
-import type { AppEnv, Task, LogEntry, Group, ReportData, ReportTaskEntry } from '../types.js';
+import type { AppEnv, Task, LogEntry, Group, ReportData } from '../types.js';
 
 const reports = new Hono<AppEnv>();
 reports.use('*', authMiddleware());
@@ -13,7 +13,7 @@ function getCompletedTasksInRange(userId: string, startDate: string, endDate: st
   if (groupId) {
     return db.prepare(`
       SELECT * FROM tasks
-      WHERE user_id = ? AND status = 'completed'
+      WHERE user_id = ? AND ended_at IS NOT NULL
         AND ended_at >= ? AND ended_at < ?
         AND group_id = ?
       ORDER BY ended_at DESC
@@ -21,7 +21,7 @@ function getCompletedTasksInRange(userId: string, startDate: string, endDate: st
   }
   return db.prepare(`
     SELECT * FROM tasks
-    WHERE user_id = ? AND status = 'completed'
+    WHERE user_id = ? AND ended_at IS NOT NULL
       AND ended_at >= ? AND ended_at < ?
     ORDER BY ended_at DESC
   `).all(userId, startDate, endDate) as Task[];
@@ -46,22 +46,6 @@ function getLogEntriesForTasks(startDate: string, endDate: string, taskIds: stri
   return results.sort((a, b) => a.created_at.localeCompare(b.created_at));
 }
 
-function getSessionMinutesForTask(taskId: string): number {
-  const db = getDb();
-  const rows = db.prepare(`
-    SELECT started_at, ended_at FROM sessions
-    WHERE task_id = ? AND ended_at IS NOT NULL
-  `).all(taskId) as { started_at: string; ended_at: string }[];
-
-  let totalMs = 0;
-  for (const row of rows) {
-    const start = new Date(row.started_at).getTime();
-    const end = new Date(row.ended_at).getTime();
-    if (end > start) totalMs += end - start;
-  }
-  return Math.round(totalMs / 60000);
-}
-
 // GET /reports/data?start_date=...&end_date=...&group_id=...
 reports.get('/data', (c) => {
   const userId = c.get('userId');
@@ -81,22 +65,18 @@ reports.get('/data', (c) => {
     'SELECT * FROM groups WHERE user_id = ? ORDER BY "order" ASC',
   ).all(userId) as Group[];
 
-  const taskEntries: ReportTaskEntry[] = completedTasks.map(task => {
+  const taskEntries = completedTasks.map(task => {
     const group = allGroups.find(g => g.id === task.group_id);
     const taskLogs = logEntries
       .filter(l => l.task_id === task.id)
       .map(l => ({ text: l.cleaned_text || l.transcript, created_at: l.created_at }));
-    const sessionMinutes = getSessionMinutesForTask(task.id);
 
     return {
       task,
       group_name: group?.name ?? 'General',
       log_entries: taskLogs,
-      session_minutes: sessionMinutes,
     };
   });
-
-  const totalMinutes = taskEntries.reduce((sum, e) => sum + e.session_minutes, 0);
 
   const report: ReportData = {
     start_date: startDate,
@@ -104,7 +84,6 @@ reports.get('/data', (c) => {
     group_filter: groupId,
     tasks: taskEntries,
     total_tasks: completedTasks.length,
-    total_session_minutes: totalMinutes,
   };
 
   return c.json({ success: true, data: report });

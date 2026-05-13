@@ -6,7 +6,6 @@ struct FocusTask: Codable, Identifiable, Hashable {
     let groupId: UUID
     var title: String
     var description: String?
-    var status: String // "active" or "completed"
     let createdAt: Date
     var endedAt: Date?
     var updatedAt: Date?
@@ -15,12 +14,12 @@ struct FocusTask: Codable, Identifiable, Hashable {
         case id
         case userId = "user_id"
         case groupId = "group_id"
-        case title, description, status
+        case title, description
         case createdAt = "created_at"
         case endedAt = "ended_at"
         case updatedAt = "updated_at"
     }
 
-    var isActive: Bool { status == "active" }
-    var isCompleted: Bool { status == "completed" }
+    var isActive: Bool { endedAt == nil }
+    var isCompleted: Bool { endedAt != nil }
 }

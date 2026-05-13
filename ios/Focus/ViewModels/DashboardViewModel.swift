@@ -13,12 +13,6 @@ final class DashboardViewModel {
     var isLoading = false
     var errorMessage: String?
 
-    private(set) var currentTaskId: UUID? {
-        didSet {
-            SharedDefaults.shared.currentTaskId = currentTaskId?.uuidString
-        }
-    }
-
     private let taskRepo: TaskRepository
     private let groupRepo: GroupRepository
     private let realtimeManager: RealtimeManager
@@ -40,11 +34,6 @@ final class DashboardViewModel {
     func setup() {
         guard !didSetup else { return }
         didSetup = true
-
-        if let stored = SharedDefaults.shared.currentTaskId {
-            currentTaskId = UUID(uuidString: stored)
-        }
-
         wireRealtimeCallbacks()
     }
 
@@ -73,10 +62,10 @@ final class DashboardViewModel {
         isLoading = true
         errorMessage = nil
         do {
-            let status: String? = statusFilter == "all" ? nil : statusFilter
+            let activeOnly: Bool? = statusFilter == "all" ? nil : (statusFilter == "active")
             tasks = try await taskRepo.fetchTasks(
                 groupId: activeGroupId,
-                status: status
+                activeOnly: activeOnly
             )
         } catch {
             errorMessage = error.localizedDescription
@@ -100,24 +89,18 @@ final class DashboardViewModel {
 
     // MARK: - Mutations
 
-    func setCurrentTask(id: UUID?) {
-        currentTaskId = id
-        updateSharedTaskState()
+    func selectTask(id: UUID?) {
+        selectedTaskId = id
     }
 
     func completeTask(id: UUID) async {
         if let idx = tasks.firstIndex(where: { $0.id == id }) {
             tasks.remove(at: idx)
         }
-        if currentTaskId == id {
-            currentTaskId = nil
-            updateSharedTaskState()
-        }
 
         do {
             _ = try await taskRepo.updateTask(
                 id: id,
-                status: "completed",
                 endedAt: Date()
             )
             await loadTasks()
@@ -129,10 +112,6 @@ final class DashboardViewModel {
 
     func deleteTask(id: UUID) async {
         tasks.removeAll { $0.id == id }
-        if currentTaskId == id {
-            currentTaskId = nil
-            updateSharedTaskState()
-        }
         if selectedTaskId == id {
             selectedTaskId = nil
         }
@@ -181,34 +160,9 @@ final class DashboardViewModel {
         }
     }
 
-    // MARK: - Shared State
-
-    private func updateSharedTaskState() {
-        guard let taskId = currentTaskId,
-              let task = tasks.first(where: { $0.id == taskId })
-        else {
-            SharedDefaults.shared.sharedTaskState = .empty
-            return
-        }
-
-        let group = groups.first { $0.id == task.groupId }
-        SharedDefaults.shared.sharedTaskState = SharedTaskState(
-            taskTitle: task.title,
-            taskId: task.id.uuidString,
-            groupColor: group?.color,
-            sessionStartedAt: nil,
-            substepsCompleted: 0,
-            substepsTotal: 0
-        )
-    }
-
     // MARK: - Helpers
 
     func groupForTask(_ task: FocusTask) -> FocusGroup? {
         groups.first { $0.id == task.groupId }
-    }
-
-    func isCurrentTask(_ task: FocusTask) -> Bool {
-        currentTaskId == task.id
     }
 }

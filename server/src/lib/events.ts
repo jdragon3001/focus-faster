@@ -9,7 +9,6 @@ import { EventEmitter } from 'node:events';
  * Event types mirror the IPC broadcasts from the Electron app:
  * - task-created, task-updated, task-deleted
  * - substep-created, substep-updated, substep-deleted
- * - session-started, session-ended, session-summary
  * - log-entry-created, log-entry-updated
  * - group-created, group-updated, group-deleted
  * - transcript-analyzed (Claude analysis complete)
@@ -23,7 +22,6 @@ emitter.setMaxListeners(100); // Support many concurrent SSE connections
 export type EventType =
   | 'task-created' | 'task-updated' | 'task-deleted'
   | 'substep-created' | 'substep-updated' | 'substep-deleted'
-  | 'session-started' | 'session-ended' | 'session-summary'
   | 'log-entry-created' | 'log-entry-updated' | 'log-entry-deleted'
   | 'group-created' | 'group-updated' | 'group-deleted'
   | 'transcript-analyzed'

@@ -38,9 +38,7 @@ async function executeActions(actions: Record<string, unknown>[]): Promise<void>
     } else if (action === 'create_task' && typeof data.title === 'string') {
       await store.createTask(data.title, groupId ?? undefined);
     } else if (action === 'complete_task' && typeof data.task_id === 'string') {
-      await store.updateTask(data.task_id, { status: 'completed', ended_at: new Date().toISOString() });
-    } else if (action === 'switch_task' && typeof data.task_id === 'string') {
-      store.setCurrentTask(data.task_id);
+      await store.updateTask(data.task_id, { ended_at: new Date().toISOString() });
     } else if (action === 'move_task' && typeof data.task_id === 'string' && groupId) {
       await store.updateTask(data.task_id, { group_id: groupId });
     } else if (action === 'rename_task' && typeof data.task_id === 'string' && typeof data.title === 'string') {
@@ -108,7 +106,6 @@ export function useVoiceCommand() {
         const arrayBuffer = await blob.arrayBuffer();
         const base64 = arrayBufferToBase64(arrayBuffer);
 
-        const currentTaskId = useTasksStore.getState().currentTaskId;
         const activeGroupId = useTasksStore.getState().activeGroupId;
 
         try {
@@ -116,7 +113,6 @@ export function useVoiceCommand() {
             body: {
               audio: base64,
               mimeType: blob.type,
-              current_task_id: currentTaskId,
               current_group_id: activeGroupId,
               intent: intentRef.current,
             },

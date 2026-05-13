@@ -22,7 +22,7 @@ vi.mock('../../../src/lib/supabase', () => ({
 }));
 
 import { useTaskDetailStore } from '../../../src/stores/task-detail';
-import type { SubStep, Session, LogEntry } from '../../../src/types';
+import type { SubStep, LogEntry } from '../../../src/types';
 
 const makeSubstep = (overrides: Partial<SubStep> = {}): SubStep => ({
   id: 'ss1',
@@ -36,22 +36,10 @@ const makeSubstep = (overrides: Partial<SubStep> = {}): SubStep => ({
   ...overrides,
 });
 
-const makeSession = (overrides: Partial<Session> = {}): Session => ({
-  id: 'ses1',
-  user_id: 'u1',
-  task_id: 't1',
-  started_at: '2024-01-01T10:00:00Z',
-  ended_at: null,
-  last_heartbeat_at: '2024-01-01T10:00:00Z',
-  summary: null,
-  ...overrides,
-});
-
 const makeLogEntry = (overrides: Partial<LogEntry> = {}): LogEntry => ({
   id: 'log1',
   user_id: 'u1',
   task_id: 't1',
-  session_id: 'ses1',
   transcript: 'raw transcript',
   cleaned_text: null,
   created_at: '2024-01-01T10:01:00Z',
@@ -61,9 +49,7 @@ const makeLogEntry = (overrides: Partial<LogEntry> = {}): LogEntry => ({
 beforeEach(() => {
   useTaskDetailStore.setState({
     substeps: [],
-    sessions: [],
     logEntries: [],
-    activeSession: null,
     loading: false,
     currentDetailTaskId: null,
   });
@@ -74,9 +60,7 @@ describe('clear', () => {
   it('resets all state to empty defaults', () => {
     useTaskDetailStore.setState({
       substeps: [makeSubstep()],
-      sessions: [makeSession()],
       logEntries: [makeLogEntry()],
-      activeSession: makeSession(),
       currentDetailTaskId: 't1',
     });
 
@@ -84,9 +68,7 @@ describe('clear', () => {
 
     const s = useTaskDetailStore.getState();
     expect(s.substeps).toEqual([]);
-    expect(s.sessions).toEqual([]);
     expect(s.logEntries).toEqual([]);
-    expect(s.activeSession).toBeNull();
     expect(s.currentDetailTaskId).toBeNull();
   });
 });
@@ -119,48 +101,6 @@ describe('substep state mutations (Realtime simulation)', () => {
     }));
 
     expect(useTaskDetailStore.getState().substeps.map((s) => s.id)).toEqual(['ss2']);
-  });
-});
-
-describe('session state mutations', () => {
-  it('starting a session sets activeSession', () => {
-    const session = makeSession({ id: 'ses-new' });
-    useTaskDetailStore.setState((s) => ({
-      sessions: [...s.sessions, session],
-      activeSession: session,
-    }));
-
-    const s = useTaskDetailStore.getState();
-    expect(s.sessions).toContainEqual(session);
-    expect(s.activeSession).toEqual(session);
-  });
-
-  it('ending a session clears activeSession when it matches', () => {
-    const active = makeSession({ id: 'ses1', ended_at: null });
-    useTaskDetailStore.setState({ sessions: [active], activeSession: active });
-
-    const ended = { ...active, ended_at: '2024-01-01T11:00:00Z' };
-    useTaskDetailStore.setState((s) => ({
-      sessions: s.sessions.map((ses) => ses.id === 'ses1' ? ended : ses),
-      activeSession: s.activeSession?.id === 'ses1' ? null : s.activeSession,
-    }));
-
-    expect(useTaskDetailStore.getState().sessions[0].ended_at).toBe('2024-01-01T11:00:00Z');
-    expect(useTaskDetailStore.getState().activeSession).toBeNull();
-  });
-
-  it('ending a different session does not clear activeSession', () => {
-    const ses1 = makeSession({ id: 'ses1' });
-    const ses2 = makeSession({ id: 'ses2', ended_at: null });
-    useTaskDetailStore.setState({ sessions: [ses1, ses2], activeSession: ses2 });
-
-    const endedSes1 = { ...ses1, ended_at: '2024-01-01T11:00:00Z' };
-    useTaskDetailStore.setState((s) => ({
-      sessions: s.sessions.map((ses) => ses.id === 'ses1' ? endedSes1 : ses),
-      activeSession: s.activeSession?.id === 'ses1' ? null : s.activeSession,
-    }));
-
-    expect(useTaskDetailStore.getState().activeSession?.id).toBe('ses2');
   });
 });
 

@@ -14,7 +14,7 @@ Deno.serve(async (req) => {
     let taskQuery = client
       .from('tasks')
       .select('id, title, description, group_id, ended_at')
-      .eq('status', 'completed')
+      .not('ended_at', 'is', null)
       .gte('ended_at', start_date)
       .lt('ended_at', end_date);
 

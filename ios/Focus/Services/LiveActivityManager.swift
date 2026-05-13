@@ -36,7 +36,6 @@ final class LiveActivityManager: @unchecked Sendable {
         taskTitle: String,
         taskId: String,
         groupColor: String?,
-        sessionStartedAt: Date,
         substepsCompleted: Int,
         substepsTotal: Int
     ) {
@@ -52,7 +51,6 @@ final class LiveActivityManager: @unchecked Sendable {
             groupColor: groupColor
         )
         let state = FocusActivityAttributes.ContentState(
-            sessionStartedAt: sessionStartedAt,
             substepsCompleted: substepsCompleted,
             substepsTotal: substepsTotal
         )
@@ -70,12 +68,10 @@ final class LiveActivityManager: @unchecked Sendable {
 
     func updateActivity(
         substepsCompleted: Int,
-        substepsTotal: Int,
-        sessionStartedAt: Date
+        substepsTotal: Int
     ) async {
         guard let activity = getActivity() else { return }
         let state = FocusActivityAttributes.ContentState(
-            sessionStartedAt: sessionStartedAt,
             substepsCompleted: substepsCompleted,
             substepsTotal: substepsTotal
         )

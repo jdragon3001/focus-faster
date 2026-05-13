@@ -35,9 +35,14 @@ interface ContextMenuState {
   y: number;
 }
 
-export function TaskList() {
-  const { tasks, currentTaskId, statusFilter, searchQuery, groups, activeGroupId, loading } = useTasksStore();
-  const { setCurrentTask, setStatusFilter, setActiveGroup, setSearchQuery, fetchTasks, fetchGroups, createTask, updateGroup, deleteGroup, updateTask, deleteTask } = useTasksStore();
+interface TaskListProps {
+  selectedTaskId: string | null;
+  onSelectTask: (id: string | null) => void;
+}
+
+export function TaskList({ selectedTaskId, onSelectTask }: TaskListProps) {
+  const { tasks, completionFilter, searchQuery, groups, activeGroupId, loading } = useTasksStore();
+  const { setCompletionFilter, setActiveGroup, setSearchQuery, fetchTasks, fetchGroups, createTask, updateGroup, deleteGroup, updateTask, deleteTask } = useTasksStore();
   const addToast = useToastStore((s) => s.addToast);
 
   const [newTaskTitle, setNewTaskTitle] = useState('');
@@ -100,7 +105,7 @@ export function TaskList() {
   // Clear selection when switching tabs
   useEffect(() => {
     setSelectedIds(new Set());
-  }, [statusFilter]);
+  }, [completionFilter]);
 
   const handleCreateTask = async () => {
     const title = newTaskTitle.trim();
@@ -110,7 +115,7 @@ export function TaskList() {
     setIsCreating(false);
     if (task) {
       setNewTaskTitle('');
-      setCurrentTask(task.id);
+      onSelectTask(task.id);
       addToast(`Created "${task.title}"`, 'success');
     } else {
       addToast('Failed to create task — check server connection', 'error');
@@ -129,10 +134,10 @@ export function TaskList() {
   const handleMarkDone = async (taskId: string) => {
     const task = tasks.find((t) => t.id === taskId);
     if (!task) return;
-    if (task.status === 'active') {
-      await updateTask(taskId, { status: 'completed', ended_at: new Date().toISOString() });
+    if (!task.ended_at) {
+      await updateTask(taskId, { ended_at: new Date().toISOString() });
     } else {
-      await updateTask(taskId, { status: 'active', ended_at: null });
+      await updateTask(taskId, { ended_at: null });
     }
     setContextMenu(null);
   };
@@ -162,7 +167,7 @@ export function TaskList() {
 
   const handleBulkMarkDone = useCallback(async () => {
     const ids = Array.from(selectedIds);
-    await Promise.all(ids.map((id) => updateTask(id, { status: 'completed', ended_at: new Date().toISOString() })));
+    await Promise.all(ids.map((id) => updateTask(id, { ended_at: new Date().toISOString() })));
     setSelectedIds(new Set());
     addToast(`Marked ${ids.length} task${ids.length > 1 ? 's' : ''} as done`, 'success');
   }, [selectedIds, updateTask, addToast]);
@@ -318,17 +323,17 @@ export function TaskList() {
 
           {/* Active/Done toggle */}
           <div className="flex bg-slate-100 dark:bg-slate-800/50 rounded p-0.5 gap-0.5">
-            {(['active', 'completed'] as const).map((s) => (
+            {(['incomplete', 'completed'] as const).map((s) => (
               <button
                 key={s}
-                onClick={() => setStatusFilter(s)}
+                onClick={() => setCompletionFilter(s)}
                 className={`px-1.5 py-0.5 rounded text-[9px] font-medium transition-colors ${
-                  statusFilter === s
+                  completionFilter === s
                     ? 'bg-white dark:bg-white/10 text-slate-700 dark:text-slate-300 shadow-sm'
                     : 'text-slate-400 dark:text-slate-600 dark:hover:text-slate-500 hover:text-slate-600'
                 }`}
               >
-                {s === 'active' ? 'Active' : 'Done'}
+                {s === 'incomplete' ? 'Active' : 'Done'}
               </button>
             ))}
           </div>
@@ -436,7 +441,7 @@ export function TaskList() {
             {selectedIds.size === tasks.length ? 'Deselect all' : 'Select all'}
           </button>
           <div className="flex-1" />
-          {statusFilter === 'active' && (
+          {completionFilter === 'incomplete' && (
             <button
               onClick={handleBulkMarkDone}
               className="text-[10px] text-accent-green/70 hover:text-accent-green transition-colors"
@@ -460,8 +465,8 @@ export function TaskList() {
         )}
         {!loading && tasks.length === 0 && (
           <div className="px-2 py-4 text-xs text-slate-600 text-center">
-            {statusFilter === 'active' ? 'No tasks yet' : 'No completed tasks'}
-            {statusFilter === 'active' && searchQuery === '' && (
+            {completionFilter === 'incomplete' ? 'No tasks yet' : 'No completed tasks'}
+            {completionFilter === 'incomplete' && searchQuery === '' && (
               <div className="mt-2 text-[10px] text-slate-500">
                 Type above or voice-create to get started
               </div>
@@ -477,13 +482,13 @@ export function TaskList() {
                   key={task.id}
                   onContextMenu={(e) => handleContextMenu(e, task.id)}
                   className={`group/task w-full text-left px-2.5 py-1.5 rounded-md text-sm flex items-center gap-2 transition-colors cursor-pointer ${
-                    currentTaskId === task.id
+                    selectedTaskId === task.id
                       ? 'bg-slate-200 dark:bg-white/10 text-slate-900 dark:text-slate-100'
-                      : task.status === 'completed'
+                      : task.ended_at
                         ? 'text-slate-500 hover:bg-slate-100 dark:hover:bg-white/5'
                         : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-white/5 hover:text-slate-800 dark:hover:text-slate-200'
                   }`}
-                  onClick={() => setCurrentTask(task.id)}
+                  onClick={() => onSelectTask(task.id)}
                 >
                   {/* Checkbox / status indicator */}
                   <button
@@ -491,9 +496,9 @@ export function TaskList() {
                     className={`flex-shrink-0 text-xs relative w-4 h-4 flex items-center justify-center cursor-pointer transition-colors ${
                       selectedIds.has(task.id)
                         ? 'bg-accent-purple/20 text-accent-purple border border-accent-purple/40 rounded'
-                        : task.status === 'completed'
+                        : task.ended_at
                           ? 'text-accent-green/50'
-                          : currentTaskId === task.id
+                          : selectedTaskId === task.id
                             ? 'text-accent-purple'
                             : 'text-slate-600'
                     }`}
@@ -502,7 +507,7 @@ export function TaskList() {
                       <svg className="w-2.5 h-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
                         <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
                       </svg>
-                    ) : task.status === 'completed' ? '\u2713' : currentTaskId === task.id ? '\u25CF' : '\u25CB'}
+                    ) : task.ended_at ? '\u2713' : selectedTaskId === task.id ? '\u25CF' : '\u25CB'}
                   </button>
                   <span className="truncate flex-1">{task.title}</span>
                   {/* Three-dot menu */}
@@ -530,7 +535,7 @@ export function TaskList() {
             onClick={() => handleMarkDone(contextMenu.taskId)}
             className="w-full text-left px-3 py-1.5 text-sm text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors"
           >
-            {contextTask.status === 'active' ? 'Mark as Done' : 'Reopen'}
+            {!contextTask.ended_at ? 'Mark as Done' : 'Reopen'}
           </button>
           <button
             onClick={() => handleDeleteTask(contextMenu.taskId)}

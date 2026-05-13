@@ -181,16 +181,9 @@ struct VoiceCommandButton: View {
             }
 
             do {
-                let currentTaskId: UUID? = {
-                    if let stored = SharedDefaults.shared.currentTaskId {
-                        return UUID(uuidString: stored)
-                    }
-                    return nil
-                }()
-
                 let response = try await TranscriptionService.shared.voiceCommand(
                     audioURL: audioURL,
-                    currentTaskId: currentTaskId,
+                    currentTaskId: nil,
                     currentGroupId: nil,
                     intent: nil
                 )

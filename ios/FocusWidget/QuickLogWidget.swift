@@ -21,7 +21,6 @@ struct QuickLogProvider: TimelineProvider {
         QuickLogEntry(
             date: .now,
             taskTitle: "Working on project",
-            sessionStart: .now,
             substepsCompleted: 2,
             substepsTotal: 5,
             groupColor: nil,
@@ -34,7 +33,6 @@ struct QuickLogProvider: TimelineProvider {
         let entry = QuickLogEntry(
             date: .now,
             taskTitle: state.taskTitle,
-            sessionStart: state.sessionStartedAt,
             substepsCompleted: state.substepsCompleted,
             substepsTotal: state.substepsTotal,
             groupColor: state.groupColor,
@@ -48,7 +46,6 @@ struct QuickLogProvider: TimelineProvider {
         let entry = QuickLogEntry(
             date: .now,
             taskTitle: state.taskTitle,
-            sessionStart: state.sessionStartedAt,
             substepsCompleted: state.substepsCompleted,
             substepsTotal: state.substepsTotal,
             groupColor: state.groupColor,
@@ -64,7 +61,6 @@ struct QuickLogProvider: TimelineProvider {
 struct QuickLogEntry: TimelineEntry {
     let date: Date
     let taskTitle: String
-    let sessionStart: Date?
     let substepsCompleted: Int
     let substepsTotal: Int
     let groupColor: String?
@@ -104,12 +100,6 @@ struct QuickLogWidgetView: View {
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(.white)
                         .lineLimit(2)
-
-                    if let start = entry.sessionStart {
-                        Text(start, style: .timer)
-                            .font(.system(size: 13, weight: .medium, design: .monospaced))
-                            .foregroundStyle(.white.opacity(0.5))
-                    }
 
                     if entry.substepsTotal > 0 {
                         HStack(spacing: 6) {

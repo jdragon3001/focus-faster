@@ -39,14 +39,6 @@ function getDateRange(preset: Preset): { start: string; end: string; label: stri
   }
 }
 
-function formatDuration(minutes: number): string {
-  if (minutes < 1) return '<1m';
-  if (minutes < 60) return `${minutes}m`;
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
-  return m > 0 ? `${h}h ${m}m` : `${h}h`;
-}
-
 function formatTime(isoString: string): string {
   return new Date(isoString).toLocaleTimeString('en-US', {
     hour: 'numeric',
@@ -82,7 +74,7 @@ function generateMarkdown(report: ReportData, summary: string | null, label: str
     lines.push('');
   }
 
-  lines.push(`**${report.total_tasks} tasks completed** | ${formatDuration(report.total_session_minutes)} tracked`);
+  lines.push(`**${report.total_tasks} tasks completed**`);
   lines.push('');
 
   const groups = groupByGroup(report.tasks);
@@ -124,7 +116,7 @@ export function Reports() {
     let taskQuery = supabase
       .from('tasks')
       .select('*')
-      .eq('status', 'completed')
+      .not('ended_at', 'is', null)
       .gte('ended_at', range.start)
       .lt('ended_at', range.end)
       .order('ended_at', { ascending: false });
@@ -141,7 +133,6 @@ export function Reports() {
         group_filter: groupFilter,
         tasks: [],
         total_tasks: 0,
-        total_session_minutes: 0,
       });
       setIsLoading(false);
       return;
@@ -159,38 +150,21 @@ export function Reports() {
       .lt('created_at', range.end)
       .order('created_at', { ascending: true });
 
-    const { data: sessions } = await supabase
-      .from('sessions')
-      .select('task_id, started_at, ended_at')
-      .in('task_id', taskIds)
-      .not('ended_at', 'is', null);
-
     const reportTasks: ReportTaskEntry[] = tasks.map((task) => {
       const taskLogs = (logEntries ?? []).filter((le) => le.task_id === task.id);
-      const taskSessions = (sessions ?? []).filter((s) => s.task_id === task.id);
-      let totalMs = 0;
-      for (const s of taskSessions) {
-        if (s.started_at && s.ended_at) {
-          const diff = new Date(s.ended_at).getTime() - new Date(s.started_at).getTime();
-          if (diff > 0) totalMs += diff;
-        }
-      }
       return {
         task,
         group_name: groupMap.get(task.group_id) ?? 'Unknown',
         log_entries: taskLogs.map((le) => ({ text: le.cleaned_text || le.transcript, created_at: le.created_at })),
-        session_minutes: Math.round(totalMs / 60000),
       };
     });
 
-    const totalMinutes = reportTasks.reduce((sum, t) => sum + t.session_minutes, 0);
     setReport({
       start_date: range.start,
       end_date: range.end,
       group_filter: groupFilter,
       tasks: reportTasks,
       total_tasks: tasks.length,
-      total_session_minutes: totalMinutes,
     });
     setIsLoading(false);
   }, [preset, groupFilter]);
@@ -326,9 +300,6 @@ export function Reports() {
             {/* Stats bar */}
             <div className="flex items-center gap-4 mb-5 text-[12px] text-slate-500 dark:text-slate-500">
               <span>{report.total_tasks} task{report.total_tasks !== 1 ? 's' : ''} completed</span>
-              {report.total_session_minutes > 0 && (
-                <span>{formatDuration(report.total_session_minutes)} tracked</span>
-              )}
             </div>
 
             {/* Task list by group */}
@@ -362,9 +333,6 @@ export function Reports() {
                       <div className="flex-shrink-0 text-right">
                         {entry.task.ended_at && (
                           <p className="text-[10px] text-slate-400 dark:text-slate-600">{formatTime(entry.task.ended_at)}</p>
-                        )}
-                        {entry.session_minutes > 0 && (
-                          <p className="text-[10px] text-slate-400/60 dark:text-slate-700">{formatDuration(entry.session_minutes)}</p>
                         )}
                       </div>
                     </div>

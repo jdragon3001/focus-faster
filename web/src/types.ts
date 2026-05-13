@@ -14,10 +14,6 @@ export type SubStep = Tables['substeps']['Row'];
 export type SubStepInsert = Tables['substeps']['Insert'];
 export type SubStepUpdate = Tables['substeps']['Update'];
 
-export type Session = Tables['sessions']['Row'];
-export type SessionInsert = Tables['sessions']['Insert'];
-export type SessionUpdate = Tables['sessions']['Update'];
-
 export type LogEntry = Tables['log_entries']['Row'];
 export type LogEntryInsert = Tables['log_entries']['Insert'];
 export type LogEntryUpdate = Tables['log_entries']['Update'];
@@ -34,7 +30,6 @@ export interface ReportTaskEntry {
   task: Task;
   group_name: string;
   log_entries: Array<{ text: string; created_at: string }>;
-  session_minutes: number;
 }
 
 export interface ReportData {
@@ -43,7 +38,6 @@ export interface ReportData {
   group_filter: string | null;
   tasks: ReportTaskEntry[];
   total_tasks: number;
-  total_session_minutes: number;
 }
 
 export interface PaginatedMeta {

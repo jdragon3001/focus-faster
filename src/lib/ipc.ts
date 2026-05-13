@@ -1,4 +1,4 @@
-import type { AppState, Task, SubStep, LogEntry, Session, OverlayMode, Settings, Group, ReportData } from '../shared/types';
+import type { AppState, Task, SubStep, LogEntry, OverlayMode, Settings, Group, ReportData } from '../shared/types';
 
 export const ipc = {
   // ─── State ────────────────────────────────────────────────────────
@@ -9,10 +9,6 @@ export const ipc = {
 
   onStateUpdate(callback: (state: AppState) => void): () => void {
     return window.electronAPI.onStateUpdate(callback);
-  },
-
-  setCurrentTask(taskId: string | null): Promise<void> {
-    return window.electronAPI.setCurrentTask(taskId);
   },
 
   setOverlayMode(mode: OverlayMode): Promise<void> {
@@ -53,7 +49,7 @@ export const ipc = {
 
   updateTask(
     taskId: string,
-    updates: { title?: string; status?: 'active' | 'completed'; ended_at?: string | null; group_id?: string }
+    updates: { title?: string; ended_at?: string | null; group_id?: string }
   ): Promise<Task | null> {
     return window.electronAPI.updateTask(taskId, updates);
   },
@@ -119,28 +115,10 @@ export const ipc = {
     return window.electronAPI.getSubsteps(taskId);
   },
 
-  // ─── Sessions ─────────────────────────────────────────────────────
-
-  startSession(taskId: string): Promise<Session | null> {
-    return window.electronAPI.startSession(taskId);
-  },
-
-  endSession(sessionId: string): Promise<Session | null> {
-    return window.electronAPI.endSession(sessionId);
-  },
-
-  getSessions(taskId: string): Promise<Session[]> {
-    return window.electronAPI.getSessions(taskId);
-  },
-
-  sessionHeartbeat(sessionId: string): Promise<Session | null> {
-    return window.electronAPI.sessionHeartbeat(sessionId);
-  },
-
   // ─── Audio ────────────────────────────────────────────────────────
 
-  submitAudio(audioBuffer: ArrayBuffer): Promise<{ transcript: string | null; logEntry: LogEntry | null; error?: string }> {
-    return window.electronAPI.submitAudio(audioBuffer);
+  submitAudio(taskId: string, audioBuffer: ArrayBuffer): Promise<{ transcript: string | null; logEntry: LogEntry | null; error?: string }> {
+    return window.electronAPI.submitAudio(taskId, audioBuffer);
   },
 
   submitNewTaskAudio(audioBuffer: ArrayBuffer): Promise<{ task?: Task; substeps?: string[]; transcript?: string; error?: string }> {
@@ -163,8 +141,8 @@ export const ipc = {
 
   // ─── Log Entries ──────────────────────────────────────────────────
 
-  saveLogEntry(taskId: string, sessionId: string, transcript: string): Promise<LogEntry | null> {
-    return window.electronAPI.saveLogEntry(taskId, sessionId, transcript);
+  saveLogEntry(taskId: string, transcript: string): Promise<LogEntry | null> {
+    return window.electronAPI.saveLogEntry(taskId, transcript);
   },
 
   updateLogEntry(

@@ -4,7 +4,7 @@ import { postgresToSqlite, SYNC_TABLE_ORDER } from './schema-map';
 import { upsertFromRemote, getSyncMeta, setSyncMeta } from '../db';
 import { broadcastState } from '../state';
 
-type TableName = 'groups' | 'tasks' | 'substeps' | 'sessions' | 'log_entries';
+type TableName = 'groups' | 'tasks' | 'substeps' | 'log_entries';
 
 export async function pullAll(): Promise<void> {
   if (getSyncMode() !== 'synced') return;

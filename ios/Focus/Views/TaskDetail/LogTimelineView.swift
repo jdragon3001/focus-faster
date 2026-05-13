@@ -2,7 +2,6 @@ import SwiftUI
 
 struct LogTimelineView: View {
     let logEntries: [LogEntry]
-    let sessions: [FocusSession]
     let onDeleteEntry: (UUID) async -> Void
     let onCreateEntry: (String) async -> Void
     let onUpdateEntry: (UUID, String) async -> Void
@@ -20,11 +19,9 @@ struct LogTimelineView: View {
                 .foregroundStyle(FocusColor.textPrimary)
                 .padding(.bottom, FocusSpacing.xs)
 
-            if logEntries.isEmpty && !sessionsHaveSummaries {
+            if logEntries.isEmpty {
                 emptyState
             } else {
-                sessionSummaries
-
                 ForEach(logEntries) { entry in
                     logEntryRow(entry)
                 }
@@ -35,19 +32,6 @@ struct LogTimelineView: View {
         .padding(FocusSpacing.lg)
         .background(FocusColor.bgPrimary)
         .clipShape(RoundedRectangle(cornerRadius: FocusRadius.md))
-    }
-
-    private var sessionsHaveSummaries: Bool {
-        sessions.contains { $0.summary != nil && !($0.summary?.isEmpty ?? true) }
-    }
-
-    @ViewBuilder
-    private var sessionSummaries: some View {
-        ForEach(sessions.filter { $0.summary != nil && !($0.summary?.isEmpty ?? true) }) { session in
-            if let summary = session.summary {
-                SessionSummaryView(summary: summary)
-            }
-        }
     }
 
     @ViewBuilder

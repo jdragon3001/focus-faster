@@ -104,9 +104,6 @@ final class NewTaskViewModel: @unchecked Sendable {
                 )
             }
 
-            // Set as current task
-            SharedDefaults.shared.currentTaskId = task.id.uuidString
-
             isCreating = false
             return true
         } catch {

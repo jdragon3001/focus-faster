@@ -3,7 +3,7 @@ import { randomUUID } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import { app } from 'electron';
-import type { Task, SubStep, LogEntry, Session, Group } from '../src/shared/types';
+import type { Task, SubStep, LogEntry, Group } from '../src/shared/types';
 
 let db: Database.Database;
 
@@ -37,7 +37,6 @@ export function initDatabase(customDbPath?: string): void {
       id TEXT PRIMARY KEY,
       group_id TEXT REFERENCES groups(id),
       title TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active', 'completed')),
       created_at TEXT NOT NULL,
       ended_at TEXT
     );
@@ -70,19 +69,9 @@ export function initDatabase(customDbPath?: string): void {
       created_at TEXT NOT NULL
     );
 
-    CREATE TABLE IF NOT EXISTS sessions (
-      id TEXT PRIMARY KEY,
-      task_id TEXT NOT NULL REFERENCES tasks(id),
-      started_at TEXT NOT NULL,
-      ended_at TEXT,
-      last_heartbeat_at TEXT,
-      summary TEXT
-    );
-
     CREATE TABLE IF NOT EXISTS log_entries (
       id TEXT PRIMARY KEY,
       task_id TEXT NOT NULL REFERENCES tasks(id),
-      session_id TEXT NOT NULL REFERENCES sessions(id),
       transcript TEXT NOT NULL,
       cleaned_text TEXT,
       created_at TEXT NOT NULL
@@ -95,18 +84,55 @@ export function initDatabase(customDbPath?: string): void {
     db.exec('ALTER TABLE tasks ADD COLUMN description TEXT');
   }
 
-  // Migration: add last_heartbeat_at column if missing (existing DBs)
-  const sessionCols = db.prepare("PRAGMA table_info(sessions)").all() as { name: string }[];
-  if (!sessionCols.some((c) => c.name === 'last_heartbeat_at')) {
-    db.exec('ALTER TABLE sessions ADD COLUMN last_heartbeat_at TEXT');
-    db.exec('UPDATE sessions SET last_heartbeat_at = started_at WHERE ended_at IS NULL AND last_heartbeat_at IS NULL');
+  // Migration: drop sessions table and session_id from log_entries (existing DBs)
+  const tableList = db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as { name: string }[];
+  if (tableList.some(t => t.name === 'sessions')) {
+    // Recreate log_entries without session_id FK
+    const logCols = db.prepare("PRAGMA table_info(log_entries)").all() as { name: string }[];
+    if (logCols.some(c => c.name === 'session_id')) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS log_entries_new (
+          id TEXT PRIMARY KEY,
+          task_id TEXT NOT NULL REFERENCES tasks(id),
+          transcript TEXT NOT NULL,
+          cleaned_text TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT
+        );
+        INSERT OR IGNORE INTO log_entries_new (id, task_id, transcript, cleaned_text, created_at, updated_at)
+          SELECT id, task_id, transcript, cleaned_text, created_at, updated_at FROM log_entries;
+        DROP TABLE log_entries;
+        ALTER TABLE log_entries_new RENAME TO log_entries;
+      `);
+    }
+    db.exec('DROP TABLE IF EXISTS sessions');
+  }
+
+  // Migration: drop status column from tasks (existing DBs)
+  const taskColsForStatus = db.prepare("PRAGMA table_info(tasks)").all() as { name: string }[];
+  if (taskColsForStatus.some(c => c.name === 'status')) {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS tasks_new (
+        id TEXT PRIMARY KEY,
+        group_id TEXT REFERENCES groups(id),
+        title TEXT NOT NULL,
+        description TEXT,
+        created_at TEXT NOT NULL,
+        ended_at TEXT,
+        updated_at TEXT
+      );
+      INSERT OR IGNORE INTO tasks_new (id, group_id, title, description, created_at, ended_at, updated_at)
+        SELECT id, group_id, title, description, created_at, ended_at, updated_at FROM tasks;
+      DROP TABLE tasks;
+      ALTER TABLE tasks_new RENAME TO tasks;
+    `);
   }
 
   // Migration: add updated_at to all data tables for sync tracking
-  const dataTables = ['groups', 'tasks', 'substeps', 'sessions', 'log_entries'];
+  const dataTables = ['groups', 'tasks', 'substeps', 'log_entries'];
   const timestampSource: Record<string, string> = {
     groups: 'created_at', tasks: 'created_at', substeps: 'created_at',
-    sessions: 'started_at', log_entries: 'created_at',
+    log_entries: 'created_at',
   };
   for (const table of dataTables) {
     const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
@@ -137,42 +163,6 @@ export function initDatabase(customDbPath?: string): void {
     );
   `);
 
-  // On startup, immediately sweep any orphaned sessions from a prior crash.
-  sweepIdleSessions();
-}
-
-// ---------- Session Sweeper ----------
-
-export const SESSION_IDLE_CUTOFF_MS = 60_000;
-
-export function sweepIdleSessions(now: Date = new Date()): Session[] {
-  if (!db) return [];
-  const cutoffIso = new Date(now.getTime() - SESSION_IDLE_CUTOFF_MS).toISOString();
-  const rows = db.prepare(`
-    SELECT * FROM sessions
-    WHERE ended_at IS NULL
-      AND (last_heartbeat_at IS NULL OR last_heartbeat_at < ?)
-  `).all(cutoffIso) as Session[];
-
-  const update = db.prepare(
-    'UPDATE sessions SET ended_at = COALESCE(last_heartbeat_at, started_at) WHERE id = ? AND ended_at IS NULL',
-  );
-
-  const closed: Session[] = [];
-  for (const row of rows) {
-    const r = update.run(row.id);
-    if (r.changes > 0) {
-      const updated = db.prepare('SELECT * FROM sessions WHERE id = ?').get(row.id) as Session | undefined;
-      if (updated) closed.push(updated);
-    }
-  }
-  return closed;
-}
-
-export function heartbeatSession(id: string): Session | undefined {
-  const now = new Date().toISOString();
-  db.prepare('UPDATE sessions SET last_heartbeat_at = ? WHERE id = ? AND ended_at IS NULL').run(now, id);
-  return stmts.getSession.get(id) as Session | undefined;
 }
 
 export function closeDatabase(): void {
@@ -195,7 +185,7 @@ function mapSubstep(row: Record<string, unknown>): SubStep {
 const stmts = {
   get insertTask() {
     return db.prepare(
-      'INSERT INTO tasks (id, group_id, title, description, status, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+      'INSERT INTO tasks (id, group_id, title, description, created_at) VALUES (?, ?, ?, ?, ?)'
     );
   },
   get getTask() {
@@ -235,32 +225,12 @@ const stmts = {
   // Log entries
   get insertLogEntry() {
     return db.prepare(
-      'INSERT INTO log_entries (id, task_id, session_id, transcript, cleaned_text, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+      'INSERT INTO log_entries (id, task_id, transcript, cleaned_text, created_at) VALUES (?, ?, ?, ?, ?)'
     );
   },
   get getLogEntries() {
     return db.prepare(
       'SELECT * FROM log_entries WHERE task_id = ? ORDER BY created_at ASC'
-    );
-  },
-  get getLogEntriesBySession() {
-    return db.prepare(
-      'SELECT * FROM log_entries WHERE session_id = ? ORDER BY created_at ASC'
-    );
-  },
-
-  // Sessions
-  get insertSession() {
-    return db.prepare(
-      'INSERT INTO sessions (id, task_id, started_at, last_heartbeat_at) VALUES (?, ?, ?, ?)'
-    );
-  },
-  get getSession() {
-    return db.prepare('SELECT * FROM sessions WHERE id = ?');
-  },
-  get getSessionsByTask() {
-    return db.prepare(
-      'SELECT * FROM sessions WHERE task_id = ? ORDER BY started_at ASC'
     );
   },
 };
@@ -277,7 +247,7 @@ export function createTask(title: string, groupId?: string, description?: string
     gId = defaultGroup?.id;
   }
 
-  stmts.insertTask.run(id, gId, title, description ?? null, 'active', now);
+  stmts.insertTask.run(id, gId, title, description ?? null, now);
   db.prepare('UPDATE tasks SET updated_at = ? WHERE id = ?').run(now, id);
   return stmts.getTask.get(id) as Task;
 }
@@ -293,11 +263,11 @@ export function getAllTasks(groupId?: string | null): Task[] {
   return stmts.getAllTasks.all() as Task[];
 }
 
-const ALLOWED_TASK_COLUMNS = new Set(['title', 'description', 'status', 'ended_at', 'group_id']);
+const ALLOWED_TASK_COLUMNS = new Set(['title', 'description', 'ended_at', 'group_id']);
 
 export function updateTask(
   id: string,
-  fields: Partial<Pick<Task, 'title' | 'description' | 'status' | 'ended_at' | 'group_id'>>
+  fields: Partial<Pick<Task, 'title' | 'description' | 'ended_at' | 'group_id'>>
 ): Task | undefined {
   const keys = (Object.keys(fields) as (keyof typeof fields)[]).filter(k => ALLOWED_TASK_COLUMNS.has(k));
   if (keys.length === 0) return getTask(id);
@@ -324,7 +294,6 @@ export function searchTasks(query: string): Task[] {
 export function deleteTask(id: string): void {
   const txn = db.transaction(() => {
     db.prepare('DELETE FROM log_entries WHERE task_id = ?').run(id);
-    db.prepare('DELETE FROM sessions WHERE task_id = ?').run(id);
     db.prepare('DELETE FROM substeps WHERE task_id = ?').run(id);
     db.prepare('DELETE FROM tasks WHERE id = ?').run(id);
   });
@@ -405,12 +374,11 @@ export function deleteSubstep(id: string): void {
 
 export function createLogEntry(
   taskId: string,
-  sessionId: string,
   transcript: string
 ): LogEntry {
   const id = randomUUID();
   const now = new Date().toISOString();
-  stmts.insertLogEntry.run(id, taskId, sessionId, transcript, null, now);
+  stmts.insertLogEntry.run(id, taskId, transcript, null, now);
   db.prepare('UPDATE log_entries SET updated_at = ? WHERE id = ?').run(now, id);
   return db.prepare('SELECT * FROM log_entries WHERE id = ?').get(id) as LogEntry;
 }
@@ -447,49 +415,6 @@ export function updateLogEntry(
 
 export function getLogEntries(taskId: string): LogEntry[] {
   return stmts.getLogEntries.all(taskId) as LogEntry[];
-}
-
-export function getLogEntriesBySession(sessionId: string): LogEntry[] {
-  return stmts.getLogEntriesBySession.all(sessionId) as LogEntry[];
-}
-
-// ---------- Session CRUD ----------
-
-export function createSession(taskId: string): Session {
-  const id = randomUUID();
-  const now = new Date().toISOString();
-  stmts.insertSession.run(id, taskId, now, now);
-  db.prepare('UPDATE sessions SET updated_at = ? WHERE id = ?').run(now, id);
-  return stmts.getSession.get(id) as Session;
-}
-
-export function endSession(id: string): Session | undefined {
-  const now = new Date().toISOString();
-  db.prepare('UPDATE sessions SET ended_at = ?, updated_at = ? WHERE id = ?').run(now, now, id);
-  return stmts.getSession.get(id) as Session | undefined;
-}
-
-export function updateSession(
-  id: string,
-  fields: Partial<Pick<Session, 'ended_at' | 'summary'>>
-): Session | undefined {
-  const keys = Object.keys(fields) as (keyof typeof fields)[];
-  if (keys.length === 0) {
-    return stmts.getSession.get(id) as Session | undefined;
-  }
-
-  const setClauses = keys.map((k) => `${k} = ?`).join(', ');
-  const values = keys.map((k) => fields[k]);
-  db.prepare(`UPDATE sessions SET ${setClauses} WHERE id = ?`).run(
-    ...values,
-    id
-  );
-  db.prepare('UPDATE sessions SET updated_at = ? WHERE id = ?').run(new Date().toISOString(), id);
-  return stmts.getSession.get(id) as Session | undefined;
-}
-
-export function getSessionsByTask(taskId: string): Session[] {
-  return stmts.getSessionsByTask.all(taskId) as Session[];
 }
 
 // ---------- Group CRUD ----------
@@ -549,7 +474,7 @@ export function getCompletedTasksInRange(
   if (groupId) {
     return db.prepare(`
       SELECT * FROM tasks
-      WHERE status = 'completed'
+      WHERE ended_at IS NOT NULL
         AND ended_at >= ? AND ended_at < ?
         AND group_id = ?
       ORDER BY ended_at DESC
@@ -557,7 +482,7 @@ export function getCompletedTasksInRange(
   }
   return db.prepare(`
     SELECT * FROM tasks
-    WHERE status = 'completed'
+    WHERE ended_at IS NOT NULL
       AND ended_at >= ? AND ended_at < ?
     ORDER BY ended_at DESC
   `).all(startDate, endDate) as Task[];
@@ -591,24 +516,9 @@ export function getLogEntriesInRange(
   `).all(startDate, endDate) as LogEntry[];
 }
 
-export function getSessionMinutesForTask(taskId: string): number {
-  const rows = db.prepare(`
-    SELECT started_at, ended_at FROM sessions
-    WHERE task_id = ? AND ended_at IS NOT NULL
-  `).all(taskId) as { started_at: string; ended_at: string }[];
-
-  let totalMs = 0;
-  for (const row of rows) {
-    const start = new Date(row.started_at).getTime();
-    const end = new Date(row.ended_at).getTime();
-    if (end > start) totalMs += end - start;
-  }
-  return Math.round(totalMs / 60000);
-}
-
 // ---------- Sync Helpers ----------
 
-type SyncTableName = 'groups' | 'tasks' | 'substeps' | 'sessions' | 'log_entries';
+type SyncTableName = 'groups' | 'tasks' | 'substeps' | 'log_entries';
 
 export function getRowsSince(table: SyncTableName, since: string): Record<string, unknown>[] {
   return db.prepare(`SELECT * FROM ${table} WHERE updated_at > ? ORDER BY updated_at ASC`).all(since) as Record<string, unknown>[];
@@ -654,7 +564,6 @@ export function setSyncMeta(tableName: string, lastPulledAt: string): void {
 export function wipeSqliteData(): void {
   const txn = db.transaction(() => {
     db.exec('DELETE FROM log_entries');
-    db.exec('DELETE FROM sessions');
     db.exec('DELETE FROM substeps');
     db.exec('DELETE FROM tasks');
     db.exec('DELETE FROM groups');

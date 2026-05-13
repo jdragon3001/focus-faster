@@ -45,26 +45,18 @@ logEntries.post('/tasks/:taskId/logs', async (c) => {
   const taskId = c.req.param('taskId');
   verifyTaskOwnership(taskId, userId);
 
-  const body = await c.req.json<{ session_id?: string; transcript?: string }>();
-  if (!body.session_id || !body.transcript?.trim()) {
-    throw new HTTPException(400, { message: 'session_id and transcript are required' });
+  const body = await c.req.json<{ transcript?: string }>();
+  if (!body.transcript?.trim()) {
+    throw new HTTPException(400, { message: 'transcript is required' });
   }
 
-  // Verify session belongs to this task
   const db = getDb();
-  const session = db.prepare(
-    'SELECT id FROM sessions WHERE id = ? AND task_id = ?',
-  ).get(body.session_id, taskId);
-  if (!session) {
-    throw new HTTPException(404, { message: 'Session not found for this task' });
-  }
-
   const id = randomUUID();
   const now = new Date().toISOString();
 
   db.prepare(
-    'INSERT INTO log_entries (id, task_id, session_id, transcript, cleaned_text, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-  ).run(id, taskId, body.session_id, body.transcript.trim(), null, now);
+    'INSERT INTO log_entries (id, task_id, transcript, cleaned_text, created_at) VALUES (?, ?, ?, ?, ?)',
+  ).run(id, taskId, body.transcript.trim(), null, now);
 
   const entry = db.prepare('SELECT * FROM log_entries WHERE id = ?').get(id) as LogEntry;
 
@@ -115,8 +107,6 @@ logEntries.patch('/logs/:id', async (c) => {
 });
 
 // POST /logs/:id/move — reassign a log entry to a different task.
-// Creates a fresh session on the target task for the moved entry so the
-// sessions view stays coherent.
 logEntries.post('/logs/:id/move', async (c) => {
   const userId = c.get('userId');
   const id = c.req.param('id');
@@ -140,8 +130,6 @@ logEntries.post('/logs/:id/move', async (c) => {
     return c.json({ success: true, data: existing });
   }
 
-  const now = new Date().toISOString();
-  const newSessionId = randomUUID();
   const sourceTaskId = existing.task_id;
   const targetTaskId = body.target_task_id;
 
@@ -150,25 +138,19 @@ logEntries.post('/logs/:id/move', async (c) => {
   // insert. Throwing inside the txn callback rolls everything back cleanly.
   const txn = db.transaction(() => {
     const target = db.prepare(
-      'SELECT id, status FROM tasks WHERE id = ? AND user_id = ?',
-    ).get(targetTaskId, userId) as { id: string; status: 'active' | 'completed' } | undefined;
+      'SELECT id, ended_at FROM tasks WHERE id = ? AND user_id = ?',
+    ).get(targetTaskId, userId) as { id: string; ended_at: string | null } | undefined;
 
     if (!target) {
       throw new HTTPException(404, { message: 'Target task not found' });
     }
-    if (target.status !== 'active') {
+    if (target.ended_at) {
       throw new HTTPException(400, { message: 'Cannot move a log entry onto a completed task' });
     }
 
-    // Always create a dedicated "moved" session so the origin is visually
-    // clear in the target task's timeline. Starts and ends at the move time.
     db.prepare(
-      'INSERT INTO sessions (id, task_id, started_at, ended_at, last_heartbeat_at) VALUES (?, ?, ?, ?, ?)',
-    ).run(newSessionId, targetTaskId, now, now, now);
-
-    db.prepare(
-      'UPDATE log_entries SET task_id = ?, session_id = ? WHERE id = ?',
-    ).run(targetTaskId, newSessionId, id);
+      'UPDATE log_entries SET task_id = ? WHERE id = ?',
+    ).run(targetTaskId, id);
   });
   txn();
 

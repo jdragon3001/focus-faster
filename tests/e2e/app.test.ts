@@ -116,7 +116,6 @@ test('IPC handlers are registered and functional', async () => {
   });
 
   expect(state).toBeTruthy();
-  expect(state).toHaveProperty('currentTaskId');
   expect(state).toHaveProperty('tasks');
   expect(Array.isArray(state.tasks)).toBe(true);
 });

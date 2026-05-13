@@ -6,22 +6,20 @@ import type { RealtimePostgresChangesPayload } from '@supabase/supabase-js';
 interface TasksState {
   tasks: Task[];
   groups: Group[];
-  currentTaskId: string | null;
   activeGroupId: string | null;
-  statusFilter: 'active' | 'completed';
+  completionFilter: 'incomplete' | 'completed';
   searchQuery: string;
   totalCount: number;
   loading: boolean;
 
-  setCurrentTask: (id: string | null) => void;
   setActiveGroup: (id: string | null) => void;
-  setStatusFilter: (status: 'active' | 'completed') => void;
+  setCompletionFilter: (filter: 'incomplete' | 'completed') => void;
   setSearchQuery: (query: string) => void;
 
   fetchTasks: (page?: number) => Promise<void>;
   fetchGroups: () => Promise<void>;
   createTask: (title: string, groupId?: string) => Promise<Task | null>;
-  updateTask: (id: string, updates: Partial<Pick<Task, 'title' | 'status' | 'ended_at' | 'group_id'>>) => Promise<void>;
+  updateTask: (id: string, updates: Partial<Pick<Task, 'title' | 'ended_at' | 'group_id'>>) => Promise<void>;
   deleteTask: (id: string) => Promise<boolean>;
   createGroup: (name: string, color?: string) => Promise<Group | null>;
   updateGroup: (id: string, updates: Partial<Pick<Group, 'name' | 'color' | 'sort_order'>>) => Promise<void>;
@@ -35,34 +33,39 @@ const PAGE_SIZE = 50;
 export const useTasksStore = create<TasksState>((set, get) => ({
   tasks: [],
   groups: [],
-  currentTaskId: null,
   activeGroupId: null,
-  statusFilter: 'active',
+  completionFilter: 'incomplete',
   searchQuery: '',
   totalCount: 0,
   loading: false,
 
-  setCurrentTask: (id) => set({ currentTaskId: id }),
   setActiveGroup: (id) => {
     set({ activeGroupId: id });
     get().fetchTasks();
   },
-  setStatusFilter: (status) => {
-    set({ statusFilter: status });
+  setCompletionFilter: (filter) => {
+    set({ completionFilter: filter });
     get().fetchTasks();
   },
   setSearchQuery: (query) => set({ searchQuery: query }),
 
   fetchTasks: async (page = 1) => {
     set({ loading: true });
-    const { activeGroupId, statusFilter, searchQuery } = get();
+    const { activeGroupId, completionFilter, searchQuery } = get();
     const from = (page - 1) * PAGE_SIZE;
     const to = from + PAGE_SIZE - 1;
 
     let query = supabase
       .from('tasks')
-      .select('*', { count: 'exact' })
-      .eq('status', statusFilter)
+      .select('*', { count: 'exact' });
+
+    if (completionFilter === 'incomplete') {
+      query = query.is('ended_at', null);
+    } else {
+      query = query.not('ended_at', 'is', null);
+    }
+
+    query = query
       .order('created_at', { ascending: false })
       .range(from, to);
 
@@ -135,7 +138,6 @@ export const useTasksStore = create<TasksState>((set, get) => ({
     if (error) return false;
     set((s) => ({
       tasks: s.tasks.filter((t) => t.id !== id),
-      currentTaskId: s.currentTaskId === id ? null : s.currentTaskId,
     }));
     return true;
   },
@@ -198,13 +200,14 @@ export const useTasksStore = create<TasksState>((set, get) => ({
         'postgres_changes',
         { event: '*', schema: 'public', table: 'tasks' },
         (payload: RealtimePostgresChangesPayload<Task>) => {
-          const { statusFilter, activeGroupId } = get();
+          const { completionFilter, activeGroupId } = get();
 
           if (payload.eventType === 'INSERT') {
             const task = payload.new;
             const matchesGroup = !activeGroupId || task.group_id === activeGroupId;
-            const matchesStatus = task.status === statusFilter;
-            if (matchesGroup && matchesStatus) {
+            const isCompleted = task.ended_at !== null;
+            const matchesFilter = completionFilter === 'completed' ? isCompleted : !isCompleted;
+            if (matchesGroup && matchesFilter) {
               set((s) => {
                 if (s.tasks.some((t) => t.id === task.id)) return s;
                 return { tasks: [task, ...s.tasks] };
@@ -213,16 +216,17 @@ export const useTasksStore = create<TasksState>((set, get) => ({
           } else if (payload.eventType === 'UPDATE') {
             const task = payload.new;
             const matchesGroup = !activeGroupId || task.group_id === activeGroupId;
-            const matchesStatus = task.status === statusFilter;
+            const isCompleted = task.ended_at !== null;
+            const matchesFilter = completionFilter === 'completed' ? isCompleted : !isCompleted;
             set((s) => {
               const existed = s.tasks.some((t) => t.id === task.id);
               if (existed) {
-                if (!matchesGroup || !matchesStatus) {
+                if (!matchesGroup || !matchesFilter) {
                   return { tasks: s.tasks.filter((t) => t.id !== task.id) };
                 }
                 return { tasks: s.tasks.map((t) => t.id === task.id ? task : t) };
               }
-              if (matchesGroup && matchesStatus) {
+              if (matchesGroup && matchesFilter) {
                 return { tasks: [task, ...s.tasks] };
               }
               return s;
@@ -231,7 +235,6 @@ export const useTasksStore = create<TasksState>((set, get) => ({
             const taskId = payload.old.id;
             set((s) => ({
               tasks: s.tasks.filter((t) => t.id !== taskId),
-              currentTaskId: s.currentTaskId === taskId ? null : s.currentTaskId,
             }));
           }
         }

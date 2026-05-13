@@ -9,7 +9,6 @@ import { logger } from './lib/logger.js';
 import auth from './routes/auth.js';
 import tasks from './routes/tasks.js';
 import substeps from './routes/substeps.js';
-import sessions from './routes/sessions.js';
 import logEntries from './routes/log-entries.js';
 import groups from './routes/groups.js';
 import audio from './routes/audio.js';
@@ -63,7 +62,6 @@ export function createApp(corsOrigin: string): Hono<AppEnv> {
   app.route('/tasks', tasks);
   app.route('/', substeps);     // Mounts /tasks/:taskId/substeps and /substeps/:id
   app.route('/', logEntries);   // Mounts /tasks/:taskId/logs and /logs/:id
-  app.route('/', sessions);     // Mounts /tasks/:taskId/sessions and /sessions/:id/end
   app.route('/groups', groups);
   app.route('/audio', audio);
   app.route('/voice', voiceCommand);

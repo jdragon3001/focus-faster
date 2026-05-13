@@ -36,8 +36,6 @@ beforeEach(() => {
 describe('State management', () => {
   it('initializes with default state', () => {
     const state = getState();
-    expect(state.currentTaskId).toBeNull();
-    expect(state.activeSession).toBeNull();
     expect(state.tasks).toEqual([]);
     expect(state.overlayMode).toBe('hidden');
     expect(state.isRecording).toBe(false);
@@ -45,10 +43,10 @@ describe('State management', () => {
   });
 
   it('updates state partially', () => {
-    updateState({ currentTaskId: 'task-1' });
-    expect(getState().currentTaskId).toBe('task-1');
+    updateState({ isRecording: true });
+    expect(getState().isRecording).toBe(true);
     // Other fields unchanged
-    expect(getState().isRecording).toBe(false);
+    expect(getState().isTranscribing).toBe(false);
   });
 
   it('updates overlay position', () => {
@@ -59,7 +57,7 @@ describe('State management', () => {
 
   it('uses tasksFetcher for fresh task data', () => {
     const mockTasks = [
-      { id: '1', group_id: null, title: 'Task 1', description: null, status: 'active' as const, created_at: '', ended_at: null },
+      { id: '1', group_id: null, title: 'Task 1', description: null, created_at: '', ended_at: null },
     ];
     setTasksFetcher(() => mockTasks);
 

@@ -2,7 +2,7 @@ import { ipcMain, BrowserWindow } from 'electron';
 import { getState, updateState, broadcastState, setTasksFetcher, getSettings, updateSettings, resetSettings } from './state';
 import type { Settings } from '../src/shared/types';
 import * as db from './db';
-import { analyzeTranscript, generateSessionSummary, generatePeriodSummary, parseNewTaskTranscript, setAnthropicKey } from './claude';
+import { analyzeTranscript, generatePeriodSummary, parseNewTaskTranscript, setAnthropicKey } from './claude';
 import type { ReportData, ReportTaskEntry } from '../src/shared/types';
 import { executeVoiceCommand, executeOperations, getPendingOps } from './voice-command';
 import { loadApiKeys, saveApiKeys } from './keys';
@@ -109,10 +109,6 @@ export function registerIpcHandlers(): void {
     return getState();
   });
 
-  ipcMain.handle('set-current-task', (_event, taskId: string | null) => {
-    updateState({ currentTaskId: taskId });
-  });
-
   ipcMain.handle('set-overlay-mode', (_event, mode: OverlayMode) => {
     updateState({ overlayMode: mode });
     // When the renderer explicitly hides the overlay, physically hide the window too.
@@ -200,11 +196,11 @@ export function registerIpcHandlers(): void {
       const row = db.getTask(task.id);
       if (row) pushChange('tasks', task.id, 'upsert', row as unknown as Record<string, unknown>).catch(() => {});
     }
-    updateState({ tasks: db.getAllTasks(state.activeGroupId), currentTaskId: task.id });
+    updateState({ tasks: db.getAllTasks(state.activeGroupId) });
     return task;
   });
 
-  ipcMain.handle('update-task', (_event, taskId: string, updates: { title?: string; status?: 'active' | 'completed'; ended_at?: string | null; group_id?: string }) => {
+  ipcMain.handle('update-task', (_event, taskId: string, updates: { title?: string; ended_at?: string | null; group_id?: string }) => {
     const task = db.updateTask(taskId, updates);
     if (getSyncMode() === 'synced') {
       const row = db.getTask(taskId);
@@ -217,19 +213,11 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('delete-task', (_event, taskId: string) => {
     const st = getState();
-    // End active session before deleting to avoid race with async summary generation
-    if (st.currentTaskId === taskId && st.activeSession) {
-      db.endSession(st.activeSession.id);
-    }
     if (getSyncMode() === 'synced') {
       pushChange('tasks', taskId, 'delete').catch(() => {});
     }
     db.deleteTask(taskId);
-    if (st.currentTaskId === taskId) {
-      updateState({ tasks: db.getAllTasks(st.activeGroupId), currentTaskId: null, activeSession: null });
-    } else {
-      updateState({ tasks: db.getAllTasks(st.activeGroupId) });
-    }
+    updateState({ tasks: db.getAllTasks(st.activeGroupId) });
   });
 
   ipcMain.handle('search-tasks', (_event, query: string) => {
@@ -287,68 +275,14 @@ export function registerIpcHandlers(): void {
     return db.getSubsteps(taskId);
   });
 
-  // ─── Sessions ─────────────────────────────────────────────────────
-
-  ipcMain.handle('start-session', (_event, taskId: string) => {
-    const session = db.createSession(taskId);
-    if (getSyncMode() === 'synced') {
-      const row = db.getSessionsByTask(taskId).find(s => s.id === session.id);
-      if (row) pushChange('sessions', session.id, 'upsert', row as unknown as Record<string, unknown>).catch(() => {});
-    }
-    updateState({ activeSession: session });
-    return session;
-  });
-
-  ipcMain.handle('end-session', (_event, sessionId: string) => {
-    const session = db.endSession(sessionId);
-    if (getSyncMode() === 'synced' && session) {
-      const row = db.getSessionsByTask(session.task_id).find(s => s.id === sessionId);
-      if (row) pushChange('sessions', sessionId, 'upsert', row as unknown as Record<string, unknown>).catch(() => {});
-    }
-    updateState({ activeSession: null });
-
-    if (session) {
-      const taskId = session.task_id;
-      const task = db.getTask(taskId);
-      const substeps = db.getSubsteps(taskId);
-      const sessionLogs = db.getLogEntriesBySession(sessionId);
-
-      if (task && sessionLogs.length > 0) {
-        generateSessionSummary({
-          taskTitle: task.title,
-          substeps: substeps.map(s => ({ text: s.text, completed: s.completed })),
-          sessionLogs: sessionLogs.map(l => ({ text: l.cleaned_text || l.transcript, created_at: l.created_at })),
-        }).then(summary => {
-          if (summary) {
-            db.updateSession(sessionId, { summary });
-            broadcastDataChanged('sessions', taskId);
-          }
-        }).catch(err => {
-          console.error('[claude] Session summary failed:', err);
-        });
-      }
-    }
-
-    return session;
-  });
-
-  ipcMain.handle('get-sessions', (_event, taskId: string) => {
-    return db.getSessionsByTask(taskId);
-  });
-
   // ─── Audio ────────────────────────────────────────────────────────
 
-  ipcMain.handle('submit-audio', async (_event, audioBuffer: ArrayBuffer) => {
-    // 1. Validate state: need an active task and session
-    const state = getState();
-    const taskId = state.currentTaskId;
-    const sessionId = state.activeSession?.id;
-
-    if (!taskId || !sessionId) {
-      return { transcript: null, logEntry: null, error: 'No active task. Press \u2325N to create one.' };
+  ipcMain.handle('submit-audio', async (_event, taskId: string, audioBuffer: ArrayBuffer) => {
+    if (!taskId) {
+      return { transcript: null, logEntry: null, error: 'No task selected. Pick a task to log to.' };
     }
 
-    // 2. Check for API key early
+    // Check for API key early
     if (!currentOpenAIKey && !process.env.OPENAI_API_KEY) {
       return { transcript: null, logEntry: null, error: 'Add your OpenAI API key in Settings to enable voice transcription.' };
     }
@@ -381,8 +315,7 @@ export function registerIpcHandlers(): void {
         return { transcript: null, logEntry: null, error: 'No speech detected. Try again.' };
       }
 
-      // 6. Save log entry to database
-      const logEntry = db.createLogEntry(taskId, sessionId, transcription.text);
+      const logEntry = db.createLogEntry(taskId, transcription.text);
       if (getSyncMode() === 'synced') {
         pushChange('log_entries', logEntry.id, 'upsert', logEntry as unknown as Record<string, unknown>).catch(() => {});
       }
@@ -395,7 +328,7 @@ export function registerIpcHandlers(): void {
 
       // Candidate active tasks for wrong-task detection
       const candidateTasks = db.getAllTasks(null)
-        .filter(t => t.status === 'active' && t.id !== taskId)
+        .filter(t => !t.ended_at && t.id !== taskId)
         .slice(0, 20)
         .map(t => ({ id: t.id, title: t.title }));
 
@@ -559,7 +492,7 @@ export function registerIpcHandlers(): void {
 
       // Parse with Claude — extract title, substeps, and detect possible duplicate
       const existingTasks = db.getAllTasks(null)
-        .filter(t => t.status === 'active')
+        .filter(t => !t.ended_at)
         .slice(0, 20)
         .map(t => ({ id: t.id, title: t.title }));
 
@@ -576,12 +509,7 @@ export function registerIpcHandlers(): void {
           const row = db.getTask(task.id);
           if (row) pushChange('tasks', task.id, 'upsert', row as unknown as Record<string, unknown>).catch(() => {});
         }
-        const session = db.createSession(task.id);
-        if (getSyncMode() === 'synced') {
-          const sRow = db.getSessionsByTask(task.id).find(s => s.id === session.id);
-          if (sRow) pushChange('sessions', session.id, 'upsert', sRow as unknown as Record<string, unknown>).catch(() => {});
-        }
-        updateState({ tasks: db.getAllTasks(st.activeGroupId), currentTaskId: task.id, activeSession: session });
+        updateState({ tasks: db.getAllTasks(st.activeGroupId) });
         return { task, substeps: [], transcript: transcription.text };
       }
 
@@ -595,13 +523,7 @@ export function registerIpcHandlers(): void {
         const row = db.getTask(task.id);
         if (row) pushChange('tasks', task.id, 'upsert', row as unknown as Record<string, unknown>).catch(() => {});
       }
-      const session = db.createSession(task.id);
-      if (getSyncMode() === 'synced') {
-        const sRow = db.getSessionsByTask(task.id).find(s => s.id === session.id);
-        if (sRow) pushChange('sessions', session.id, 'upsert', sRow as unknown as Record<string, unknown>).catch(() => {});
-      }
 
-      // Create any substeps the user explicitly mentioned
       for (const stepText of parsed.substeps) {
         const substep = db.createSubstep(task.id, stepText);
         if (getSyncMode() === 'synced') {
@@ -613,7 +535,7 @@ export function registerIpcHandlers(): void {
         broadcastDataChanged('substeps', task.id);
       }
 
-      updateState({ tasks: db.getAllTasks(st2.activeGroupId), currentTaskId: task.id, activeSession: session });
+      updateState({ tasks: db.getAllTasks(st2.activeGroupId) });
 
       // Surface a possible-duplicate warning to renderers.
       const duplicate = parsed.possible_duplicate_of;
@@ -689,7 +611,7 @@ export function registerIpcHandlers(): void {
 
       const result = await executeVoiceCommand(anthropicKey, {
         transcript,
-        focusedTaskId: state.currentTaskId,
+        focusedTaskId: null,
         focusedGroupId: state.activeGroupId,
         intent: (intent === 'create_task' ? 'create_task' : intent === 'log_update' ? 'log_update' : 'general'),
       });
@@ -720,7 +642,6 @@ export function registerIpcHandlers(): void {
       broadcastDataChanged('tasks', '');
       broadcastDataChanged('groups', '');
       broadcastDataChanged('log-entries', '');
-      broadcastDataChanged('sessions', '');
       broadcastDataChanged('substeps', '');
 
       return { transcript, result };
@@ -769,8 +690,8 @@ export function registerIpcHandlers(): void {
 
   // ─── Log Entries ──────────────────────────────────────────────────
 
-  ipcMain.handle('save-log-entry', (_event, taskId: string, sessionId: string, transcript: string) => {
-    const entry = db.createLogEntry(taskId, sessionId, transcript);
+  ipcMain.handle('save-log-entry', (_event, taskId: string, transcript: string) => {
+    const entry = db.createLogEntry(taskId, transcript);
     if (getSyncMode() === 'synced') {
       pushChange('log_entries', entry.id, 'upsert', entry as unknown as Record<string, unknown>).catch(() => {});
     }
@@ -881,17 +802,13 @@ export function registerIpcHandlers(): void {
       const taskLogs = logEntries
         .filter(l => l.task_id === task.id)
         .map(l => ({ text: l.cleaned_text || l.transcript, created_at: l.created_at }));
-      const sessionMinutes = db.getSessionMinutesForTask(task.id);
 
       return {
         task,
         group_name: group?.name ?? 'General',
         log_entries: taskLogs,
-        session_minutes: sessionMinutes,
       };
     });
-
-    const totalMinutes = taskEntries.reduce((sum, e) => sum + e.session_minutes, 0);
 
     return {
       start_date: startDate,
@@ -899,7 +816,6 @@ export function registerIpcHandlers(): void {
       group_filter: groupId ?? null,
       tasks: taskEntries,
       total_tasks: completedTasks.length,
-      total_session_minutes: totalMinutes,
     };
   });
 

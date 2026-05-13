@@ -14,10 +14,6 @@ struct ReportsView: View {
                         groupFilterPicker
                     }
 
-                    if !viewModel.completedTasks.isEmpty {
-                        statsHeader
-                    }
-
                     summaryCard
 
                     completedTasksList
@@ -93,49 +89,6 @@ struct ReportsView: View {
             Spacer()
         }
         .padding(.horizontal, FocusSpacing.lg)
-    }
-
-    // MARK: - Stats Header
-
-    @ViewBuilder
-    private var statsHeader: some View {
-        HStack(spacing: FocusSpacing.md) {
-            statCard(
-                label: "Tasks",
-                value: "\(viewModel.completedTasks.count)",
-                icon: "checkmark.circle.fill",
-                color: FocusColor.accentGreen
-            )
-
-            statCard(
-                label: "Time",
-                value: viewModel.formattedTotalTime,
-                icon: "clock.fill",
-                color: FocusColor.accentBlue
-            )
-        }
-        .padding(.horizontal, FocusSpacing.lg)
-    }
-
-    private func statCard(label: String, value: String, icon: String, color: Color) -> some View {
-        HStack(spacing: FocusSpacing.md) {
-            Image(systemName: icon)
-                .font(.system(size: 20))
-                .foregroundStyle(color)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(value)
-                    .font(FocusFont.title(22))
-                    .foregroundStyle(FocusColor.textPrimary)
-                Text(label)
-                    .font(FocusFont.caption(11))
-                    .foregroundStyle(FocusColor.textMuted)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(FocusSpacing.lg)
-        .background(FocusColor.bgPrimary)
-        .clipShape(RoundedRectangle(cornerRadius: FocusRadius.md))
     }
 
     // MARK: - AI Summary
@@ -218,8 +171,7 @@ struct ReportsView: View {
     }
 
     private func completedTaskRow(_ task: FocusTask) -> some View {
-        let duration = viewModel.sessionDuration(for: task)
-        return HStack(spacing: FocusSpacing.md) {
+        HStack(spacing: FocusSpacing.md) {
             Image(systemName: "checkmark.circle.fill")
                 .font(.system(size: 16))
                 .foregroundStyle(FocusColor.accentGreen.opacity(0.7))
@@ -238,27 +190,10 @@ struct ReportsView: View {
             }
 
             Spacer()
-
-            if duration > 0 {
-                Text(formatDuration(duration))
-                    .font(FocusFont.mono(12))
-                    .foregroundStyle(FocusColor.textMuted)
-            }
         }
         .padding(.horizontal, FocusSpacing.lg)
         .padding(.vertical, FocusSpacing.md)
         .background(FocusColor.bgPrimary)
-    }
-
-    // MARK: - Helpers
-
-    private func formatDuration(_ minutes: Int) -> String {
-        let hours = minutes / 60
-        let mins = minutes % 60
-        if hours > 0 {
-            return "\(hours)h \(mins)m"
-        }
-        return "\(mins)m"
     }
 
     private func loadGroups() async {

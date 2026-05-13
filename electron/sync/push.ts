@@ -10,7 +10,7 @@ import {
   incrementSyncRetry,
 } from '../db';
 
-type TableName = 'groups' | 'tasks' | 'substeps' | 'sessions' | 'log_entries';
+type TableName = 'groups' | 'tasks' | 'substeps' | 'log_entries';
 
 export async function pushChange(
   table: TableName,

@@ -12,7 +12,6 @@ export interface Task {
   group_id: string | null;
   title: string;
   description: string | null;
-  status: 'active' | 'completed';
   created_at: string;
   ended_at: string | null;
 }
@@ -21,7 +20,6 @@ export interface ReportTaskEntry {
   task: Task;
   group_name: string;
   log_entries: Array<{ text: string; created_at: string }>;
-  session_minutes: number;
 }
 
 export interface ReportData {
@@ -30,7 +28,6 @@ export interface ReportData {
   group_filter: string | null;
   tasks: ReportTaskEntry[];
   total_tasks: number;
-  total_session_minutes: number;
 }
 
 export interface SubStep {
@@ -46,19 +43,9 @@ export interface SubStep {
 export interface LogEntry {
   id: string;
   task_id: string;
-  session_id: string;
   transcript: string;
   cleaned_text: string | null;
   created_at: string;
-}
-
-export interface Session {
-  id: string;
-  task_id: string;
-  started_at: string;
-  ended_at: string | null;
-  last_heartbeat_at: string | null;
-  summary: string | null;
 }
 
 export type OverlayMode = 'hidden' | 'task' | 'new-task';
@@ -78,15 +65,13 @@ export interface Settings {
     viewTask: string;
     mainWindow: string;
   };
-  overlayDismiss: 'manual' | number; // 'manual' or seconds (e.g. 3, 5)
-  newTaskDismiss: number; // seconds to show new task result before switching to task mode
-  hideMainOnOverlay: boolean; // hide main window when overlay shortcuts are used
+  overlayDismiss: 'manual' | number;
+  newTaskDismiss: number;
+  hideMainOnOverlay: boolean;
   theme: 'light' | 'dark';
 }
 
 export interface AppState {
-  currentTaskId: string | null;
-  activeSession: Session | null;
   tasks: Task[];
   groups: Group[];
   activeGroupId: string | null;

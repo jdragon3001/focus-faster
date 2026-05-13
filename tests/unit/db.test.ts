@@ -15,14 +15,8 @@ import {
   createLogEntry,
   updateLogEntry,
   getLogEntries,
-  getLogEntriesBySession,
-  createSession,
-  endSession,
-  updateSession,
-  getSessionsByTask,
   getCompletedTasksInRange,
   getLogEntriesInRange,
-  getSessionMinutesForTask,
 } from '../../electron/db';
 
 beforeEach(() => {
@@ -36,7 +30,6 @@ describe('Tasks', () => {
     const task = createTask('Build login page');
     expect(task.id).toBeTruthy();
     expect(task.title).toBe('Build login page');
-    expect(task.status).toBe('active');
     expect(task.created_at).toBeTruthy();
     expect(task.ended_at).toBeNull();
   });
@@ -63,9 +56,10 @@ describe('Tasks', () => {
 
   it('updates task fields', () => {
     const task = createTask('Original');
-    const updated = updateTask(task.id, { title: 'Renamed', status: 'completed' });
+    const ended = new Date().toISOString();
+    const updated = updateTask(task.id, { title: 'Renamed', ended_at: ended });
     expect(updated?.title).toBe('Renamed');
-    expect(updated?.status).toBe('completed');
+    expect(updated?.ended_at).not.toBeNull();
   });
 
   it('update with empty fields returns task unchanged', () => {
@@ -74,17 +68,15 @@ describe('Tasks', () => {
     expect(same?.title).toBe('Unchanged');
   });
 
-  it('deletes a task and cascades to substeps, sessions, log entries', () => {
+  it('deletes a task and cascades to substeps and log entries', () => {
     const task = createTask('Doomed');
-    const session = createSession(task.id);
     createSubstep(task.id, 'Sub 1');
-    createLogEntry(task.id, session.id, 'Some work');
+    createLogEntry(task.id, 'Some work');
 
     deleteTask(task.id);
 
     expect(getTask(task.id)).toBeUndefined();
     expect(getSubsteps(task.id)).toHaveLength(0);
-    expect(getSessionsByTask(task.id)).toHaveLength(0);
     expect(getLogEntries(task.id)).toHaveLength(0);
   });
 
@@ -99,8 +91,7 @@ describe('Tasks', () => {
 
   it('searches tasks by log entry transcript', () => {
     const task = createTask('Generic task');
-    const session = createSession(task.id);
-    createLogEntry(task.id, session.id, 'Worked on authentication flow');
+    createLogEntry(task.id, 'Worked on authentication flow');
 
     const results = searchTasks('authentication');
     expect(results).toHaveLength(1);
@@ -189,55 +180,15 @@ describe('Substeps', () => {
   });
 });
 
-// ─── Sessions ──────────────────────────────────────────────────────
-
-describe('Sessions', () => {
-  it('creates a session', () => {
-    const task = createTask('Task');
-    const session = createSession(task.id);
-    expect(session.id).toBeTruthy();
-    expect(session.task_id).toBe(task.id);
-    expect(session.started_at).toBeTruthy();
-    expect(session.ended_at).toBeNull();
-    expect(session.summary).toBeNull();
-  });
-
-  it('ends a session with timestamp', () => {
-    const task = createTask('Task');
-    const session = createSession(task.id);
-    const ended = endSession(session.id);
-    expect(ended?.ended_at).toBeTruthy();
-  });
-
-  it('updates session summary', () => {
-    const task = createTask('Task');
-    const session = createSession(task.id);
-    const updated = updateSession(session.id, { summary: 'Did some work' });
-    expect(updated?.summary).toBe('Did some work');
-  });
-
-  it('lists sessions for a task in order', () => {
-    const task = createTask('Task');
-    const s1 = createSession(task.id);
-    const s2 = createSession(task.id);
-    const sessions = getSessionsByTask(task.id);
-    expect(sessions).toHaveLength(2);
-    expect(sessions[0].id).toBe(s1.id);
-    expect(sessions[1].id).toBe(s2.id);
-  });
-});
-
 // ─── Log Entries ───────────────────────────────────────────────────
 
 describe('Log Entries', () => {
   it('creates a log entry', () => {
     const task = createTask('Task');
-    const session = createSession(task.id);
-    const entry = createLogEntry(task.id, session.id, 'I worked on the thing');
+    const entry = createLogEntry(task.id, 'I worked on the thing');
 
     expect(entry.id).toBeTruthy();
     expect(entry.task_id).toBe(task.id);
-    expect(entry.session_id).toBe(session.id);
     expect(entry.transcript).toBe('I worked on the thing');
     expect(entry.cleaned_text).toBeNull();
     expect(entry.created_at).toBeTruthy();
@@ -245,8 +196,7 @@ describe('Log Entries', () => {
 
   it('updates cleaned_text on a log entry', () => {
     const task = createTask('Task');
-    const session = createSession(task.id);
-    const entry = createLogEntry(task.id, session.id, 'Raw transcript');
+    const entry = createLogEntry(task.id, 'Raw transcript');
     const updated = updateLogEntry(entry.id, { cleaned_text: 'Cleaned version' });
     expect(updated?.cleaned_text).toBe('Cleaned version');
     expect(updated?.transcript).toBe('Raw transcript');
@@ -254,47 +204,30 @@ describe('Log Entries', () => {
 
   it('lists log entries by task', () => {
     const task = createTask('Task');
-    const session = createSession(task.id);
-    createLogEntry(task.id, session.id, 'First');
-    createLogEntry(task.id, session.id, 'Second');
+    createLogEntry(task.id, 'First');
+    createLogEntry(task.id, 'Second');
     const entries = getLogEntries(task.id);
     expect(entries).toHaveLength(2);
     expect(entries[0].transcript).toBe('First');
     expect(entries[1].transcript).toBe('Second');
-  });
-
-  it('lists log entries by session', () => {
-    const task = createTask('Task');
-    const s1 = createSession(task.id);
-    const s2 = createSession(task.id);
-    createLogEntry(task.id, s1.id, 'Session 1 entry');
-    createLogEntry(task.id, s2.id, 'Session 2 entry');
-
-    const s1Entries = getLogEntriesBySession(s1.id);
-    expect(s1Entries).toHaveLength(1);
-    expect(s1Entries[0].transcript).toBe('Session 1 entry');
-
-    const s2Entries = getLogEntriesBySession(s2.id);
-    expect(s2Entries).toHaveLength(1);
-    expect(s2Entries[0].transcript).toBe('Session 2 entry');
   });
 });
 
 // ─── Cross-entity integrity ────────────────────────────────────────
 
 describe('Data integrity', () => {
-  it('multiple active tasks can coexist', () => {
+  it('multiple non-ended tasks can coexist', () => {
     createTask('Task A');
     createTask('Task B');
-    const active = getAllTasks().filter(t => t.status === 'active');
+    const active = getAllTasks().filter(t => t.ended_at === null);
     expect(active).toHaveLength(2);
   });
 
-  it('completing a task does not affect other tasks', () => {
+  it('ending a task does not affect other tasks', () => {
     const t1 = createTask('Task A');
     createTask('Task B');
-    updateTask(t1.id, { status: 'completed' });
-    const active = getAllTasks().filter(t => t.status === 'active');
+    updateTask(t1.id, { ended_at: new Date().toISOString() });
+    const active = getAllTasks().filter(t => t.ended_at === null);
     expect(active).toHaveLength(1);
   });
 
@@ -346,14 +279,14 @@ describe('Report queries', () => {
 
   it('getCompletedTasksInRange returns completed tasks within range', () => {
     const task = createTask('Done task');
-    updateTask(task.id, { status: 'completed', ended_at: new Date().toISOString() });
+    updateTask(task.id, { ended_at: new Date().toISOString() });
 
     const results = getCompletedTasksInRange(startOfDay, endOfDay);
     expect(results).toHaveLength(1);
     expect(results[0].title).toBe('Done task');
   });
 
-  it('getCompletedTasksInRange excludes active tasks', () => {
+  it('getCompletedTasksInRange excludes non-ended tasks', () => {
     createTask('Active task');
 
     const results = getCompletedTasksInRange(startOfDay, endOfDay);
@@ -362,7 +295,7 @@ describe('Report queries', () => {
 
   it('getCompletedTasksInRange excludes tasks outside range', () => {
     const task = createTask('Old task');
-    updateTask(task.id, { status: 'completed', ended_at: yesterday });
+    updateTask(task.id, { ended_at: yesterday });
 
     const results = getCompletedTasksInRange(startOfDay, endOfDay);
     expect(results).toHaveLength(0);
@@ -372,8 +305,8 @@ describe('Report queries', () => {
     const t1 = createTask('Task in group');
     const t2 = createTask('Task in other group');
     const endedAt = new Date().toISOString();
-    updateTask(t1.id, { status: 'completed', ended_at: endedAt });
-    updateTask(t2.id, { status: 'completed', ended_at: endedAt });
+    updateTask(t1.id, { ended_at: endedAt });
+    updateTask(t2.id, { ended_at: endedAt });
 
     const groupId = t1.group_id!;
     const results = getCompletedTasksInRange(startOfDay, endOfDay, groupId);
@@ -383,8 +316,7 @@ describe('Report queries', () => {
 
   it('getLogEntriesInRange returns entries within range', () => {
     const task = createTask('Task');
-    const session = createSession(task.id);
-    createLogEntry(task.id, session.id, 'Work done');
+    createLogEntry(task.id, 'Work done');
 
     const results = getLogEntriesInRange(startOfDay, endOfDay, [task.id]);
     expect(results).toHaveLength(1);
@@ -394,10 +326,8 @@ describe('Report queries', () => {
   it('getLogEntriesInRange filters by task IDs', () => {
     const t1 = createTask('Task 1');
     const t2 = createTask('Task 2');
-    const s1 = createSession(t1.id);
-    const s2 = createSession(t2.id);
-    createLogEntry(t1.id, s1.id, 'Log for t1');
-    createLogEntry(t2.id, s2.id, 'Log for t2');
+    createLogEntry(t1.id, 'Log for t1');
+    createLogEntry(t2.id, 'Log for t2');
 
     const results = getLogEntriesInRange(startOfDay, endOfDay, [t1.id]);
     expect(results).toHaveLength(1);
@@ -407,27 +337,10 @@ describe('Report queries', () => {
   it('getLogEntriesInRange returns all when no taskIds', () => {
     const t1 = createTask('Task 1');
     const t2 = createTask('Task 2');
-    const s1 = createSession(t1.id);
-    const s2 = createSession(t2.id);
-    createLogEntry(t1.id, s1.id, 'Log 1');
-    createLogEntry(t2.id, s2.id, 'Log 2');
+    createLogEntry(t1.id, 'Log 1');
+    createLogEntry(t2.id, 'Log 2');
 
     const results = getLogEntriesInRange(startOfDay, endOfDay);
     expect(results).toHaveLength(2);
-  });
-
-  it('getSessionMinutesForTask returns 0 for instant sessions', () => {
-    const task = createTask('Quick task');
-    const session = createSession(task.id);
-    endSession(session.id);
-
-    const minutes = getSessionMinutesForTask(task.id);
-    expect(minutes).toBe(0);
-  });
-
-  it('getSessionMinutesForTask returns 0 for tasks with no sessions', () => {
-    const task = createTask('No sessions');
-    const minutes = getSessionMinutesForTask(task.id);
-    expect(minutes).toBe(0);
   });
 });

@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import type { Task, Session } from '../shared/types';
+import type { Task } from '../shared/types';
 import { ipc } from '../lib/ipc';
 import { useStore } from '../lib/store';
 import { SubstepList } from './SubstepList';
@@ -9,55 +9,19 @@ interface TaskDetailProps {
   taskId: string;
 }
 
-function formatDurationMs(ms: number): string {
-  const totalMin = Math.floor(ms / 60000);
-  if (totalMin < 60) return `${totalMin} min`;
-  const hrs = Math.floor(totalMin / 60);
-  const mins = totalMin % 60;
-  return mins > 0 ? `${hrs}h ${mins}m` : `${hrs}h`;
-}
-
-function sessionDurationMs(session: Session): number {
-  const start = new Date(session.started_at).getTime();
-  if (session.ended_at) {
-    return Math.max(0, new Date(session.ended_at).getTime() - start);
-  }
-  // Cap open sessions at last heartbeat so time only counts while present.
-  const capIso = session.last_heartbeat_at ?? session.started_at;
-  return Math.max(0, new Date(capIso).getTime() - start);
-}
-
-const HEARTBEAT_INTERVAL_MS = 15_000;
-
-function isPresent(): boolean {
-  if (typeof document === 'undefined') return true;
-  return document.visibilityState === 'visible' && document.hasFocus();
-}
-
 export function TaskDetail({ taskId }: TaskDetailProps) {
   const [task, setTask] = useState<Task | null>(null);
-  const [sessions, setSessions] = useState<Session[]>([]);
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState('');
-  const [sessionElapsed, setSessionElapsed] = useState(0);
   const [completionBehavior, setCompletionBehavior] = useState<'completed' | 'delete'>('completed');
   const titleInputRef = useRef<HTMLInputElement>(null);
 
-  const currentTaskId = useStore((s) => s.currentTaskId);
-  const activeSession = useStore((s) => s.activeSession);
   const storeGroups = useStore((s) => s.groups);
 
-  const isCurrentTask = taskId === currentTaskId;
-  const hasActiveSession = isCurrentTask && activeSession !== null;
-
   const fetchData = useCallback(async () => {
-    const [tasks, sessionData] = await Promise.all([
-      ipc.getTasks(),
-      ipc.getSessions(taskId),
-    ]);
+    const tasks = await ipc.getTasks();
     const found = tasks.find((t) => t.id === taskId) || null;
     setTask(found);
-    setSessions(sessionData);
   }, [taskId]);
 
   useEffect(() => {
@@ -70,81 +34,15 @@ export function TaskDetail({ taskId }: TaskDetailProps) {
     return unsub;
   }, [fetchData]);
 
-  // Listen for data-changed events to refresh sessions
+  // Listen for data-changed events to refresh task
   useEffect(() => {
     const unsub = ipc.onDataChanged((data) => {
-      if (data.taskId === taskId && (data.type === 'sessions' || data.type === 'log-entries')) {
+      if (data.taskId === taskId && data.type === 'log-entries') {
         fetchData();
       }
     });
     return unsub;
   }, [taskId, fetchData]);
-
-  // Live session timer
-  useEffect(() => {
-    if (!hasActiveSession || !activeSession) {
-      setSessionElapsed(0);
-      return;
-    }
-    const update = () => {
-      const elapsed = Date.now() - new Date(activeSession.started_at).getTime();
-      setSessionElapsed(elapsed);
-    };
-    update();
-    const interval = setInterval(update, 1000);
-    return () => clearInterval(interval);
-  }, [hasActiveSession, activeSession]);
-
-  // Total time across all sessions — caps open sessions at last_heartbeat_at
-  // so the app being left open without focus doesn't inflate time.
-  const totalTimeMs = sessions.reduce((acc, s) => acc + sessionDurationMs(s), 0);
-
-  // Presence-based session lifecycle: start when viewing an active task,
-  // end on unmount / task switch. The main process sweeper closes idle.
-  useEffect(() => {
-    if (!task || task.status !== 'active') return;
-    if (!isCurrentTask) return;
-    let cancelled = false;
-    let startedId: string | null = null;
-
-    (async () => {
-      if (activeSession && activeSession.task_id === task.id) {
-        startedId = activeSession.id;
-        return;
-      }
-      const session = await ipc.startSession(task.id);
-      if (cancelled && session) {
-        void ipc.endSession(session.id);
-        return;
-      }
-      if (session) startedId = session.id;
-    })();
-
-    return () => {
-      cancelled = true;
-      if (startedId) void ipc.endSession(startedId);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [task?.id, task?.status, isCurrentTask]);
-
-  // Heartbeat while the active session is live and window is present.
-  useEffect(() => {
-    if (!activeSession) return;
-    const ping = () => {
-      if (!isPresent()) return;
-      void ipc.sessionHeartbeat(activeSession.id);
-    };
-    ping();
-    const interval = window.setInterval(ping, HEARTBEAT_INTERVAL_MS);
-    const onVis = () => ping();
-    document.addEventListener('visibilitychange', onVis);
-    window.addEventListener('focus', onVis);
-    return () => {
-      window.clearInterval(interval);
-      document.removeEventListener('visibilitychange', onVis);
-      window.removeEventListener('focus', onVis);
-    };
-  }, [activeSession?.id]);
 
   const handleStartEditTitle = () => {
     if (!task) return;
@@ -164,13 +62,11 @@ export function TaskDetail({ taskId }: TaskDetailProps) {
 
   const handleMarkComplete = async () => {
     if (!task) return;
-    // Presence-based session effect handles ending on status change.
     const settings = await ipc.getSettings();
     if (settings.taskCompletionBehavior === 'delete') {
       await ipc.deleteTask(task.id);
     } else {
       await ipc.updateTask(task.id, {
-        status: 'completed',
         ended_at: new Date().toISOString(),
       });
     }
@@ -178,11 +74,7 @@ export function TaskDetail({ taskId }: TaskDetailProps) {
 
   const handleResumeTask = async () => {
     if (!task) return;
-    if (task.status === 'completed') {
-      await ipc.updateTask(task.id, { status: 'active', ended_at: null });
-    }
-    await ipc.setCurrentTask(task.id);
-    // Session starts automatically via presence effect.
+    await ipc.updateTask(task.id, { ended_at: null });
   };
 
   if (!task) {
@@ -229,7 +121,7 @@ export function TaskDetail({ taskId }: TaskDetailProps) {
               </h1>
             )}
           </div>
-          {task.status === 'active' && (
+          {!task.ended_at && (
             <button
               onClick={handleMarkComplete}
               className={`flex-shrink-0 px-3 py-1 rounded-md text-xs font-medium transition-colors ${
@@ -242,7 +134,7 @@ export function TaskDetail({ taskId }: TaskDetailProps) {
               {completionBehavior === 'delete' ? 'Complete & Delete' : 'Mark Complete'}
             </button>
           )}
-          {task.status === 'completed' && (
+          {task.ended_at && (
             <button
               onClick={handleResumeTask}
               className="flex-shrink-0 px-3 py-1 rounded-md bg-accent-purple/15 text-accent-purple hover:bg-accent-purple/25 text-xs font-medium transition-colors"
@@ -253,12 +145,6 @@ export function TaskDetail({ taskId }: TaskDetailProps) {
           )}
         </div>
 
-        <div className="mt-1 text-xs text-slate-500">
-          {hasActiveSession && (
-            <span>Session: {formatDurationMs(sessionElapsed)} &middot; </span>
-          )}
-          <span>Total: {formatDurationMs(totalTimeMs)}</span>
-        </div>
         <div className="mt-2 flex items-center gap-2" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
           <span className="text-[10px] uppercase tracking-wider text-slate-400 dark:text-slate-500 font-medium">Group</span>
           <select

@@ -39,7 +39,7 @@ Deno.serve(async (req) => {
     const { data: existingTasks } = await client
       .from('tasks')
       .select('id, title')
-      .eq('status', 'active')
+      .is('ended_at', null)
       .order('created_at', { ascending: false })
       .limit(20);
 
@@ -97,15 +97,6 @@ Return ONLY valid JSON.`,
       .insert({ user_id: user.id, group_id: resolvedGroupId, title })
       .select()
       .single();
-
-    // Create session
-    const now = new Date().toISOString();
-    await client.from('sessions').insert({
-      user_id: user.id,
-      task_id: task!.id,
-      started_at: now,
-      last_heartbeat_at: now,
-    });
 
     // Create substeps
     for (let i = 0; i < substepTexts.length; i++) {

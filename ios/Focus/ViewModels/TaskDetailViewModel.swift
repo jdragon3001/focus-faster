@@ -8,34 +8,28 @@ final class TaskDetailViewModel {
     var group: FocusGroup?
     var allGroups: [FocusGroup] = []
     var subSteps: [SubStep] = []
-    var sessions: [FocusSession] = []
     var logEntries: [LogEntry] = []
-    var activeSession: FocusSession?
     var isLoading = false
     var errorMessage: String?
     var isEditingTitle = false
     var editingTitle: String = ""
 
     private let taskRepo: TaskRepository
-    private let sessionRepo: SessionRepository
     private let subStepRepo: SubStepRepository
     private let logEntryRepo: LogEntryRepository
     private let groupRepo: GroupRepository
     private let realtimeManager: RealtimeManager
     private var subStepHandlerId: UUID?
-    private var sessionHandlerId: UUID?
     private var logEntryHandlerId: UUID?
 
     init(
         taskRepo: TaskRepository = .shared,
-        sessionRepo: SessionRepository = .shared,
         subStepRepo: SubStepRepository = .shared,
         logEntryRepo: LogEntryRepository = .shared,
         groupRepo: GroupRepository = .shared,
         realtimeManager: RealtimeManager = .shared
     ) {
         self.taskRepo = taskRepo
-        self.sessionRepo = sessionRepo
         self.subStepRepo = subStepRepo
         self.logEntryRepo = logEntryRepo
         self.groupRepo = groupRepo
@@ -44,36 +38,10 @@ final class TaskDetailViewModel {
 
     // MARK: - Computed
 
-    var totalDuration: TimeInterval {
-        sessions.reduce(0) { total, session in
-            let end = session.endedAt ?? Date()
-            return total + end.timeIntervalSince(session.startedAt)
-        }
-    }
-
-    var sessionDuration: TimeInterval {
-        guard let active = activeSession else { return 0 }
-        return Date().timeIntervalSince(active.startedAt)
-    }
-
-    var hasActiveSession: Bool {
-        activeSession != nil
-    }
-
     var sortedSubSteps: [SubStep] {
         let incomplete = subSteps.filter { !$0.completed }.sorted { $0.sortOrder < $1.sortOrder }
         let completed = subSteps.filter { $0.completed }.sorted { $0.sortOrder < $1.sortOrder }
         return incomplete + completed
-    }
-
-    /// Log entries grouped by session for timeline display
-    var entriesBySession: [(session: FocusSession, entries: [LogEntry])] {
-        sessions.map { session in
-            let sessionEntries = logEntries
-                .filter { $0.sessionId == session.id }
-                .sorted { $0.createdAt < $1.createdAt }
-            return (session: session, entries: sessionEntries)
-        }
     }
 
     // MARK: - Loading
@@ -90,18 +58,15 @@ final class TaskDetailViewModel {
 
         do {
             async let taskFetch = taskRepo.fetchTask(id: id)
-            async let sessionsFetch = sessionRepo.fetchSessions(taskId: id)
             async let subStepsFetch = subStepRepo.fetchSubSteps(taskId: id)
             async let logsFetch = logEntryRepo.fetchLogEntries(taskId: id)
 
-            let (fetchedTask, fetchedSessions, fetchedSubSteps, fetchedLogs) =
-                try await (taskFetch, sessionsFetch, subStepsFetch, logsFetch)
+            let (fetchedTask, fetchedSubSteps, fetchedLogs) =
+                try await (taskFetch, subStepsFetch, logsFetch)
 
             task = fetchedTask
-            sessions = fetchedSessions
             subSteps = fetchedSubSteps
             logEntries = fetchedLogs
-            activeSession = fetchedSessions.first { $0.isOpen }
             editingTitle = fetchedTask?.title ?? ""
 
             allGroups = (try? await groupRepo.fetchGroups()) ?? []
@@ -146,13 +111,6 @@ final class TaskDetailViewModel {
     func completeTask() async {
         guard let taskId = task?.id else { return }
         do {
-            // End active session first
-            if let active = activeSession {
-                _ = try await sessionRepo.endSession(id: active.id)
-                activeSession = nil
-                SessionHeartbeat.shared.stop()
-            }
-
             // Check task completion behavior setting
             let behavior = await loadTaskCompletionBehavior()
 
@@ -162,7 +120,6 @@ final class TaskDetailViewModel {
             } else {
                 let updated = try await taskRepo.updateTask(
                     id: taskId,
-                    status: "completed",
                     endedAt: Date()
                 )
                 task = updated
@@ -195,38 +152,20 @@ final class TaskDetailViewModel {
     func reopenTask() async {
         guard let taskId = task?.id else { return }
         do {
-            let updated = try await taskRepo.updateTask(id: taskId, status: "active")
+            // Clear endedAt by setting it to a sentinel, then updating
+            // Supabase requires explicit null — use raw update
+            let updates: [String: AnyJSON] = [
+                "ended_at": .null,
+            ]
+            let updated: FocusTask = try await SupabaseService.shared.client
+                .from("tasks")
+                .update(updates)
+                .eq("id", value: taskId)
+                .select()
+                .single()
+                .execute()
+                .value
             task = updated
-        } catch {
-            errorMessage = error.localizedDescription
-        }
-    }
-
-    // MARK: - Session Mutations
-
-    func startSession() async {
-        guard let taskId = task?.id else { return }
-        do {
-            let session = try await sessionRepo.startSession(taskId: taskId)
-            activeSession = session
-            sessions.append(session)
-            SessionHeartbeat.shared.start(sessionId: session.id, taskId: taskId)
-            updateSharedTaskState()
-        } catch {
-            errorMessage = error.localizedDescription
-        }
-    }
-
-    func endSession() async {
-        guard let active = activeSession else { return }
-        do {
-            let ended = try await sessionRepo.endSession(id: active.id)
-            activeSession = nil
-            if let idx = sessions.firstIndex(where: { $0.id == ended.id }) {
-                sessions[idx] = ended
-            }
-            SessionHeartbeat.shared.stop()
-            updateSharedTaskState()
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -302,16 +241,9 @@ final class TaskDetailViewModel {
     func createTextLogEntry(text: String) async {
         guard let taskId = task?.id else { return }
 
-        // Ensure there is an active session
-        if activeSession == nil {
-            await startSession()
-        }
-        guard let sessionId = activeSession?.id else { return }
-
         do {
             let entry = try await logEntryRepo.createLogEntry(
                 taskId: taskId,
-                sessionId: sessionId,
                 transcript: text
             )
             logEntries.append(entry)
@@ -350,23 +282,20 @@ final class TaskDetailViewModel {
 
         let completed = subSteps.filter(\.completed).count
         let total = subSteps.count
-        let sessionStart = activeSession?.startedAt
 
         SharedDefaults.shared.sharedTaskState = SharedTaskState(
             taskTitle: task.title,
             taskId: task.id.uuidString,
             groupColor: group?.color,
-            sessionStartedAt: sessionStart,
             substepsCompleted: completed,
             substepsTotal: total
         )
 
         // Update Live Activity with current substep state
-        if let start = sessionStart {
-            SessionHeartbeat.shared.updateActivityState(
+        Task {
+            await LiveActivityManager.shared.updateActivity(
                 substepsCompleted: completed,
-                substepsTotal: total,
-                sessionStartedAt: start
+                substepsTotal: total
             )
         }
     }
@@ -379,15 +308,6 @@ final class TaskDetailViewModel {
                 guard let self, let taskId = self.task?.id else { return }
                 do {
                     self.subSteps = try await self.subStepRepo.fetchSubSteps(taskId: taskId)
-                } catch {}
-            }
-        }
-        sessionHandlerId = realtimeManager.addSessionChangeHandler { [weak self] _ in
-            Task { @MainActor [weak self] in
-                guard let self, let taskId = self.task?.id else { return }
-                do {
-                    self.sessions = try await self.sessionRepo.fetchSessions(taskId: taskId)
-                    self.activeSession = self.sessions.first { $0.isOpen }
                 } catch {}
             }
         }
@@ -405,10 +325,6 @@ final class TaskDetailViewModel {
         if let id = subStepHandlerId {
             realtimeManager.removeSubStepChangeHandler(id)
             subStepHandlerId = nil
-        }
-        if let id = sessionHandlerId {
-            realtimeManager.removeSessionChangeHandler(id)
-            sessionHandlerId = nil
         }
         if let id = logEntryHandlerId {
             realtimeManager.removeLogEntryChangeHandler(id)

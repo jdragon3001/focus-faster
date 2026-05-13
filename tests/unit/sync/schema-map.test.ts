@@ -30,7 +30,7 @@ describe('sqliteToPostgres', () => {
 
   describe('tasks', () => {
     it('adds user_id and preserves all fields', () => {
-      const sqlite = { id: 't1', group_id: 'g1', title: 'My Task', description: null, status: 'active', created_at: '2024-01-01T00:00:00.000Z', ended_at: null };
+      const sqlite = { id: 't1', group_id: 'g1', title: 'My Task', description: null, created_at: '2024-01-01T00:00:00.000Z', ended_at: null };
       const pg = sqliteToPostgres('tasks', sqlite, 'u1');
 
       expect(pg.user_id).toBe('u1');
@@ -61,19 +61,9 @@ describe('sqliteToPostgres', () => {
     });
   });
 
-  describe('sessions', () => {
-    it('adds user_id and preserves all fields', () => {
-      const sqlite = { id: 'ses1', task_id: 't1', started_at: '2024-01-01T10:00:00.000Z', ended_at: null, last_heartbeat_at: '2024-01-01T10:05:00.000Z', summary: null };
-      const pg = sqliteToPostgres('sessions', sqlite, 'u1');
-
-      expect(pg.user_id).toBe('u1');
-      expect(pg.started_at).toBe('2024-01-01T10:00:00.000Z');
-    });
-  });
-
   describe('log_entries', () => {
     it('adds user_id and preserves all fields', () => {
-      const sqlite = { id: 'le1', task_id: 't1', session_id: 'ses1', transcript: 'hello', cleaned_text: 'Hello.', created_at: '2024-01-01T10:01:00.000Z' };
+      const sqlite = { id: 'le1', task_id: 't1', transcript: 'hello', cleaned_text: 'Hello.', created_at: '2024-01-01T10:01:00.000Z' };
       const pg = sqliteToPostgres('log_entries', sqlite, 'u1');
 
       expect(pg.user_id).toBe('u1');
@@ -123,7 +113,7 @@ describe('postgresToSqlite', () => {
 
   describe('tasks', () => {
     it('strips user_id and preserves all other fields', () => {
-      const pg = { id: 't1', user_id: 'u1', group_id: 'g1', title: 'Task', description: 'desc', status: 'active', created_at: '2024-01-01T00:00:00.000Z', ended_at: null };
+      const pg = { id: 't1', user_id: 'u1', group_id: 'g1', title: 'Task', description: 'desc', created_at: '2024-01-01T00:00:00.000Z', ended_at: null };
       const sqlite = postgresToSqlite('tasks', pg);
 
       expect(sqlite.user_id).toBeUndefined();

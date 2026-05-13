@@ -3,8 +3,6 @@ import type { AppState } from '../shared/types';
 import { ipc } from './ipc';
 
 export const useStore = create<AppState>(() => ({
-  currentTaskId: null,
-  activeSession: null,
   tasks: [],
   groups: [],
   activeGroupId: null,

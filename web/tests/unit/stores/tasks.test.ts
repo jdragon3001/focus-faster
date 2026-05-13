@@ -9,6 +9,8 @@ vi.mock('../../../src/lib/supabase', () => ({
       delete: vi.fn().mockReturnThis(),
       eq: vi.fn().mockReturnThis(),
       neq: vi.fn().mockReturnThis(),
+      not: vi.fn().mockReturnThis(),
+      is: vi.fn().mockReturnThis(),
       or: vi.fn().mockReturnThis(),
       order: vi.fn().mockReturnThis(),
       range: vi.fn().mockReturnThis(),
@@ -32,7 +34,6 @@ const makeTask = (overrides: Partial<Task> = {}): Task => ({
   group_id: 'g1',
   title: 'Test task',
   description: null,
-  status: 'active',
   created_at: '2024-01-01T00:00:00Z',
   ended_at: null,
   ...overrides,
@@ -53,9 +54,8 @@ beforeEach(() => {
   useTasksStore.setState({
     tasks: [],
     groups: [],
-    currentTaskId: null,
     activeGroupId: null,
-    statusFilter: 'active',
+    completionFilter: 'incomplete',
     searchQuery: '',
     totalCount: 0,
     loading: false,
@@ -64,32 +64,18 @@ beforeEach(() => {
 });
 
 describe('initial state', () => {
-  it('has empty tasks, groups, and null currentTaskId', () => {
+  it('has empty tasks, groups, and default completionFilter', () => {
     const s = useTasksStore.getState();
     expect(s.tasks).toEqual([]);
     expect(s.groups).toEqual([]);
-    expect(s.currentTaskId).toBeNull();
-    expect(s.statusFilter).toBe('active');
+    expect(s.completionFilter).toBe('incomplete');
   });
 });
 
-describe('setCurrentTask', () => {
-  it('updates currentTaskId', () => {
-    useTasksStore.getState().setCurrentTask('task-123');
-    expect(useTasksStore.getState().currentTaskId).toBe('task-123');
-  });
-
-  it('accepts null to deselect', () => {
-    useTasksStore.setState({ currentTaskId: 'task-123' });
-    useTasksStore.getState().setCurrentTask(null);
-    expect(useTasksStore.getState().currentTaskId).toBeNull();
-  });
-});
-
-describe('setStatusFilter', () => {
-  it('updates statusFilter', () => {
-    useTasksStore.getState().setStatusFilter('completed');
-    expect(useTasksStore.getState().statusFilter).toBe('completed');
+describe('setCompletionFilter', () => {
+  it('updates completionFilter', () => {
+    useTasksStore.getState().setCompletionFilter('completed');
+    expect(useTasksStore.getState().completionFilter).toBe('completed');
   });
 });
 
@@ -135,31 +121,6 @@ describe('direct state mutations via setState (Realtime simulation)', () => {
     }));
 
     expect(useTasksStore.getState().tasks.map((t) => t.id)).toEqual(['t2']);
-  });
-
-  it('deleting current task clears currentTaskId', () => {
-    useTasksStore.setState({ tasks: [makeTask({ id: 't1' })], currentTaskId: 't1' });
-
-    useTasksStore.setState((s) => ({
-      tasks: s.tasks.filter((t) => t.id !== 't1'),
-      currentTaskId: s.currentTaskId === 't1' ? null : s.currentTaskId,
-    }));
-
-    expect(useTasksStore.getState().currentTaskId).toBeNull();
-  });
-
-  it('deleting a different task preserves currentTaskId', () => {
-    useTasksStore.setState({
-      tasks: [makeTask({ id: 't1' }), makeTask({ id: 't2' })],
-      currentTaskId: 't2',
-    });
-
-    useTasksStore.setState((s) => ({
-      tasks: s.tasks.filter((t) => t.id !== 't1'),
-      currentTaskId: s.currentTaskId === 't1' ? null : s.currentTaskId,
-    }));
-
-    expect(useTasksStore.getState().currentTaskId).toBe('t2');
   });
 });
 

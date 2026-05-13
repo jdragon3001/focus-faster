@@ -40,14 +40,12 @@ vi.mock('openai', () => ({
 
 // Mock Claude functions
 const mockAnalyzeTranscript = vi.fn();
-const mockGenerateSessionSummary = vi.fn();
 const mockParseNewTaskTranscript = vi.fn();
 
 const mockGeneratePeriodSummary = vi.fn();
 
 vi.mock('../../electron/claude', () => ({
   analyzeTranscript: (...args: unknown[]) => mockAnalyzeTranscript(...args),
-  generateSessionSummary: (...args: unknown[]) => mockGenerateSessionSummary(...args),
   parseNewTaskTranscript: (...args: unknown[]) => mockParseNewTaskTranscript(...args),
   generatePeriodSummary: (...args: unknown[]) => mockGeneratePeriodSummary(...args),
 }));
@@ -92,7 +90,6 @@ beforeEach(() => {
   registerIpcHandlers();
   mockWhisperCreate.mockReset();
   mockAnalyzeTranscript.mockReset();
-  mockGenerateSessionSummary.mockReset();
   mockParseNewTaskTranscript.mockReset();
   mockGeneratePeriodSummary.mockReset();
 });
@@ -102,13 +99,8 @@ beforeEach(() => {
 describe('IPC: State handlers', () => {
   it('get-state returns current state', () => {
     const state = invoke('get-state');
-    expect(state).toHaveProperty('currentTaskId');
     expect(state).toHaveProperty('tasks');
-  });
-
-  it('set-current-task updates currentTaskId', () => {
-    invoke('set-current-task', 'task-123');
-    expect(getState().currentTaskId).toBe('task-123');
+    expect(state).toHaveProperty('overlayMode');
   });
 
   it('set-overlay-mode updates overlayMode', () => {
@@ -155,7 +147,6 @@ describe('IPC: Task handlers', () => {
     const task = invoke('create-task', 'My Task') as { id: string; title: string };
     expect(task).toBeTruthy();
     expect(task.title).toBe('My Task');
-    expect(getState().currentTaskId).toBe(task.id);
   });
 
   it('create-task rejects empty title', () => {
@@ -169,20 +160,11 @@ describe('IPC: Task handlers', () => {
     expect(updated.title).toBe('Renamed');
   });
 
-  it('delete-task removes task and clears currentTaskId if active', () => {
+  it('delete-task removes the task', () => {
     const task = invoke('create-task', 'Doomed') as { id: string };
-    expect(getState().currentTaskId).toBe(task.id);
     invoke('delete-task', task.id);
-    expect(getState().currentTaskId).toBeNull();
-  });
-
-  it('delete-task does not clear currentTaskId for other tasks', () => {
-    const t1 = invoke('create-task', 'Keep') as { id: string };
-    const t2 = invoke('create-task', 'Remove') as { id: string };
-    // t2 is now current
-    invoke('set-current-task', t1.id);
-    invoke('delete-task', t2.id);
-    expect(getState().currentTaskId).toBe(t1.id);
+    const tasks = invoke('get-tasks') as unknown[];
+    expect(tasks).toHaveLength(0);
   });
 
   it('search-tasks returns matching tasks', () => {
@@ -242,64 +224,30 @@ describe('IPC: Substep handlers', () => {
   });
 });
 
-// ─── Session handlers ────────────────────────────────────────────
-
-describe('IPC: Session handlers', () => {
-  let taskId: string;
-
-  beforeEach(() => {
-    const task = invoke('create-task', 'Test task') as { id: string };
-    taskId = task.id;
-  });
-
-  it('start-session creates session and sets activeSession', () => {
-    const session = invoke('start-session', taskId) as { id: string; task_id: string };
-    expect(session.task_id).toBe(taskId);
-    expect(getState().activeSession).toEqual(session);
-  });
-
-  it('end-session clears activeSession and triggers summary', async () => {
-    mockGenerateSessionSummary.mockResolvedValue('Some summary');
-    const session = invoke('start-session', taskId) as { id: string };
-    invoke('end-session', session.id);
-    expect(getState().activeSession).toBeNull();
-  });
-
-  it('get-sessions returns sessions for task', () => {
-    invoke('start-session', taskId);
-    invoke('start-session', taskId);
-    const sessions = invoke('get-sessions', taskId) as unknown[];
-    expect(sessions).toHaveLength(2);
-  });
-});
-
 // ─── Log Entry handlers ─────────────────────────────────────────
 
 describe('IPC: Log Entry handlers', () => {
   let taskId: string;
-  let sessionId: string;
 
   beforeEach(() => {
     const task = invoke('create-task', 'Test task') as { id: string };
     taskId = task.id;
-    const session = invoke('start-session', taskId) as { id: string };
-    sessionId = session.id;
   });
 
   it('save-log-entry creates and returns entry', () => {
-    const entry = invoke('save-log-entry', taskId, sessionId, 'Did work') as { transcript: string };
+    const entry = invoke('save-log-entry', taskId, 'Did work') as { transcript: string };
     expect(entry.transcript).toBe('Did work');
   });
 
   it('update-log-entry updates entry', () => {
-    const entry = invoke('save-log-entry', taskId, sessionId, 'Raw') as { id: string };
+    const entry = invoke('save-log-entry', taskId, 'Raw') as { id: string };
     const updated = invoke('update-log-entry', entry.id, { cleaned_text: 'Clean' }) as { cleaned_text: string };
     expect(updated.cleaned_text).toBe('Clean');
   });
 
   it('get-log-entries returns entries for task', () => {
-    invoke('save-log-entry', taskId, sessionId, 'Entry 1');
-    invoke('save-log-entry', taskId, sessionId, 'Entry 2');
+    invoke('save-log-entry', taskId, 'Entry 1');
+    invoke('save-log-entry', taskId, 'Entry 2');
     const entries = invoke('get-log-entries', taskId) as unknown[];
     expect(entries).toHaveLength(2);
   });
@@ -361,53 +309,48 @@ describe('IPC: Settings handlers', () => {
 // ─── Audio handlers ─────────────────────────────────────────────
 
 describe('IPC: submit-audio', () => {
-  it('returns error when no active task', async () => {
-    const result = await invoke('submit-audio', new ArrayBuffer(8)) as { error: string };
-    expect(result.error).toContain('No active task');
+  it('returns error when no task provided', async () => {
+    const result = await invoke('submit-audio', '', new ArrayBuffer(8)) as { error: string };
+    expect(result.error).toBeTruthy();
   });
 
   it('returns error when no OPENAI_API_KEY', async () => {
     const task = invoke('create-task', 'Test') as { id: string };
-    invoke('start-session', task.id);
     delete process.env.OPENAI_API_KEY;
-    const result = await invoke('submit-audio', new ArrayBuffer(8)) as { error: string };
+    const result = await invoke('submit-audio', task.id, new ArrayBuffer(8)) as { error: string };
     expect(result.error).toContain('OpenAI API key');
   });
 
   it('returns error on empty transcription', async () => {
     process.env.OPENAI_API_KEY = 'test-key';
     const task = invoke('create-task', 'Test') as { id: string };
-    invoke('start-session', task.id);
     mockWhisperCreate.mockResolvedValue({ text: '' });
 
-    const result = await invoke('submit-audio', new ArrayBuffer(2048)) as { error: string };
+    const result = await invoke('submit-audio', task.id, new ArrayBuffer(2048)) as { error: string };
     expect(result.error).toContain('No speech detected');
   });
 
   it('returns error for too-small audio buffer', async () => {
     process.env.OPENAI_API_KEY = 'test-key';
     const task = invoke('create-task', 'Test') as { id: string };
-    invoke('start-session', task.id);
 
-    const result = await invoke('submit-audio', new ArrayBuffer(8)) as { error: string };
+    const result = await invoke('submit-audio', task.id, new ArrayBuffer(8)) as { error: string };
     expect(result.error).toContain('too short');
   });
 
   it('returns transcript on success', async () => {
     process.env.OPENAI_API_KEY = 'test-key';
     const task = invoke('create-task', 'Test') as { id: string };
-    invoke('start-session', task.id);
     mockWhisperCreate.mockResolvedValue({ text: 'I did some work today' });
     mockAnalyzeTranscript.mockResolvedValue(null);
 
-    const result = await invoke('submit-audio', new ArrayBuffer(2048)) as { transcript: string };
+    const result = await invoke('submit-audio', task.id, new ArrayBuffer(2048)) as { transcript: string };
     expect(result.transcript).toBe('I did some work today');
   });
 
   it('processes Claude analysis with high-confidence substep completion', async () => {
     process.env.OPENAI_API_KEY = 'test-key';
     const task = invoke('create-task', 'Test') as { id: string };
-    invoke('start-session', task.id);
     const sub = invoke('create-substep', task.id, 'Do the thing') as { id: string };
 
     mockWhisperCreate.mockResolvedValue({ text: 'I finished the thing' });
@@ -419,7 +362,7 @@ describe('IPC: submit-audio', () => {
       new_todo_items: [],
     });
 
-    await invoke('submit-audio', new ArrayBuffer(2048));
+    await invoke('submit-audio', task.id, new ArrayBuffer(2048));
     // Wait for the async .then() to resolve
     await vi.waitFor(() => {
       expect(mockAnalyzeTranscript).toHaveBeenCalled();
@@ -434,7 +377,6 @@ describe('IPC: submit-audio', () => {
   it('processes Claude analysis with low-confidence substep (no auto-complete)', async () => {
     process.env.OPENAI_API_KEY = 'test-key';
     const task = invoke('create-task', 'Test') as { id: string };
-    invoke('start-session', task.id);
     const sub = invoke('create-substep', task.id, 'Maybe done') as { id: string };
 
     mockWhisperCreate.mockResolvedValue({ text: 'Might have done it' });
@@ -446,7 +388,7 @@ describe('IPC: submit-audio', () => {
       new_todo_items: [],
     });
 
-    await invoke('submit-audio', new ArrayBuffer(2048));
+    await invoke('submit-audio', task.id, new ArrayBuffer(2048));
     await new Promise(r => setTimeout(r, 10));
 
     const subs = invoke('get-substeps', task.id) as Array<{ completed: boolean }>;
@@ -456,11 +398,10 @@ describe('IPC: submit-audio', () => {
   it('handles analysis error gracefully', async () => {
     process.env.OPENAI_API_KEY = 'test-key';
     const task = invoke('create-task', 'Test') as { id: string };
-    invoke('start-session', task.id);
     mockWhisperCreate.mockResolvedValue({ text: 'Some work' });
     mockAnalyzeTranscript.mockRejectedValue(new Error('Analysis failed'));
 
-    const result = await invoke('submit-audio', new ArrayBuffer(2048)) as { transcript: string };
+    const result = await invoke('submit-audio', task.id, new ArrayBuffer(2048)) as { transcript: string };
     expect(result.transcript).toBe('Some work');
     // Should not throw — error is caught
     await new Promise(r => setTimeout(r, 10));
@@ -469,20 +410,18 @@ describe('IPC: submit-audio', () => {
   it('handles 401 error from OpenAI', async () => {
     process.env.OPENAI_API_KEY = 'test-key';
     const task = invoke('create-task', 'Test') as { id: string };
-    invoke('start-session', task.id);
     mockWhisperCreate.mockRejectedValue(new Error('401 Unauthorized'));
 
-    const result = await invoke('submit-audio', new ArrayBuffer(2048)) as { error: string };
+    const result = await invoke('submit-audio', task.id, new ArrayBuffer(2048)) as { error: string };
     expect(result.error).toContain('Invalid OpenAI API key');
   });
 
   it('handles network error from OpenAI', async () => {
     process.env.OPENAI_API_KEY = 'test-key';
     const task = invoke('create-task', 'Test') as { id: string };
-    invoke('start-session', task.id);
     mockWhisperCreate.mockRejectedValue(new Error('fetch failed'));
 
-    const result = await invoke('submit-audio', new ArrayBuffer(2048)) as { error: string };
+    const result = await invoke('submit-audio', task.id, new ArrayBuffer(2048)) as { error: string };
     expect(result.error).toContain('Network error');
   });
 
@@ -528,7 +467,6 @@ describe('IPC: submit-new-task-audio', () => {
     };
     expect(result.task.title).toBe('CS101 Homework');
     expect(result.substeps).toEqual(['Read chapter 5', 'Do exercises']);
-    expect(getState().currentTaskId).toBe(result.task.id);
   });
 
   it('falls back to raw transcript when Claude returns null', async () => {
@@ -581,14 +519,13 @@ describe('IPC: Report handlers', () => {
 
   it('get-report-data returns completed tasks with correct structure', () => {
     const task = invoke('create-task', 'Done task') as { id: string };
-    invoke('update-task', task.id, { status: 'completed', ended_at: new Date().toISOString() });
+    invoke('update-task', task.id, { ended_at: new Date().toISOString() });
 
     const report = invoke('get-report-data', startOfDay, endOfDay) as {
       start_date: string;
       end_date: string;
       total_tasks: number;
-      total_session_minutes: number;
-      tasks: Array<{ task: { title: string }; group_name: string; session_minutes: number }>;
+      tasks: Array<{ task: { title: string }; group_name: string }>;
     };
 
     expect(report.total_tasks).toBe(1);
@@ -596,7 +533,6 @@ describe('IPC: Report handlers', () => {
     expect(report.end_date).toBe(endOfDay);
     expect(report.tasks[0].task.title).toBe('Done task');
     expect(report.tasks[0].group_name).toBeTruthy();
-    expect(typeof report.total_session_minutes).toBe('number');
   });
 
   it('get-report-data filters by group_id', () => {
@@ -604,8 +540,8 @@ describe('IPC: Report handlers', () => {
     const t1 = invoke('create-task', 'In group', group.id) as { id: string };
     const t2 = invoke('create-task', 'Default group') as { id: string };
     const endedAt = new Date().toISOString();
-    invoke('update-task', t1.id, { status: 'completed', ended_at: endedAt });
-    invoke('update-task', t2.id, { status: 'completed', ended_at: endedAt });
+    invoke('update-task', t1.id, { ended_at: endedAt });
+    invoke('update-task', t2.id, { ended_at: endedAt });
 
     const report = invoke('get-report-data', startOfDay, endOfDay, group.id) as { total_tasks: number };
     expect(report.total_tasks).toBe(1);
@@ -621,46 +557,11 @@ describe('IPC: Report handlers', () => {
     mockGeneratePeriodSummary.mockResolvedValue('Built the login flow and fixed auth bugs.');
 
     const task = invoke('create-task', 'Build login') as { id: string };
-    invoke('update-task', task.id, { status: 'completed', ended_at: new Date().toISOString() });
+    invoke('update-task', task.id, { ended_at: new Date().toISOString() });
 
     const result = await invoke('generate-report-summary', startOfDay, endOfDay) as string;
     expect(result).toBe('Built the login flow and fixed auth bugs.');
     expect(mockGeneratePeriodSummary).toHaveBeenCalledTimes(1);
-  });
-});
-
-// ─── Session summary wiring ─────────────────────────────────────
-
-describe('IPC: Session summary on end-session', () => {
-  it('triggers generateSessionSummary when session has log entries', async () => {
-    mockGenerateSessionSummary.mockResolvedValue('Session completed successfully.');
-
-    const task = invoke('create-task', 'Test task') as { id: string };
-    const session = invoke('start-session', task.id) as { id: string };
-    invoke('save-log-entry', task.id, session.id, 'Did some work');
-
-    invoke('end-session', session.id);
-    expect(getState().activeSession).toBeNull();
-
-    await vi.waitFor(() => {
-      expect(mockGenerateSessionSummary).toHaveBeenCalled();
-    });
-    await new Promise(r => setTimeout(r, 10));
-
-    const args = mockGenerateSessionSummary.mock.calls[0][0];
-    expect(args.taskTitle).toBe('Test task');
-    expect(args.sessionLogs).toHaveLength(1);
-  });
-
-  it('does not trigger summary when session has no log entries', () => {
-    mockGenerateSessionSummary.mockResolvedValue(null);
-
-    const task = invoke('create-task', 'Empty session') as { id: string };
-    const session = invoke('start-session', task.id) as { id: string };
-
-    invoke('end-session', session.id);
-
-    expect(mockGenerateSessionSummary).not.toHaveBeenCalled();
   });
 });
 

@@ -3,7 +3,7 @@ import SwiftUI
 
 struct CurrentTaskProvider: TimelineProvider {
     func placeholder(in context: Context) -> CurrentTaskEntry {
-        CurrentTaskEntry(date: .now, taskTitle: "Working on project", sessionStart: .now, substepsCompleted: 2, substepsTotal: 5, groupColor: nil)
+        CurrentTaskEntry(date: .now, taskTitle: "Working on project", substepsCompleted: 2, substepsTotal: 5, groupColor: nil)
     }
 
     func getSnapshot(in context: Context, completion: @escaping (CurrentTaskEntry) -> Void) {
@@ -11,7 +11,6 @@ struct CurrentTaskProvider: TimelineProvider {
         let entry = CurrentTaskEntry(
             date: .now,
             taskTitle: state.taskTitle.isEmpty ? "No active task" : state.taskTitle,
-            sessionStart: state.sessionStartedAt,
             substepsCompleted: state.substepsCompleted,
             substepsTotal: state.substepsTotal,
             groupColor: state.groupColor
@@ -24,7 +23,6 @@ struct CurrentTaskProvider: TimelineProvider {
         let entry = CurrentTaskEntry(
             date: .now,
             taskTitle: state.taskTitle.isEmpty ? "No active task" : state.taskTitle,
-            sessionStart: state.sessionStartedAt,
             substepsCompleted: state.substepsCompleted,
             substepsTotal: state.substepsTotal,
             groupColor: state.groupColor
@@ -37,7 +35,6 @@ struct CurrentTaskProvider: TimelineProvider {
 struct CurrentTaskEntry: TimelineEntry {
     let date: Date
     let taskTitle: String
-    let sessionStart: Date?
     let substepsCompleted: Int
     let substepsTotal: Int
     let groupColor: String?
@@ -87,11 +84,10 @@ struct CurrentTaskWidgetView: View {
 
                     Spacer(minLength: 0)
 
-                    if let start = entry.sessionStart {
-                        Text(start, style: .timer)
-                            .font(.system(size: 22, weight: .medium, design: .monospaced))
-                            .foregroundStyle(.white.opacity(0.7))
-                            .contentTransition(.numericText())
+                    if entry.substepsTotal > 0 {
+                        Text("\(entry.substepsCompleted)/\(entry.substepsTotal) steps")
+                            .font(.system(size: 12, weight: .medium, design: .monospaced))
+                            .foregroundStyle(.white.opacity(0.5))
                     }
                 }
                 .padding(.leading, 10)
@@ -130,26 +126,15 @@ struct CurrentTaskWidgetView: View {
                     .frame(width: 4)
 
                 VStack(alignment: .leading, spacing: 6) {
-                    HStack(alignment: .top) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(entry.taskTitle)
-                                .font(.system(size: 16, weight: .semibold))
-                                .foregroundStyle(.white)
-                                .lineLimit(2)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(entry.taskTitle)
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .lineLimit(2)
 
-                            Text("Focus Session")
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(.white.opacity(0.3))
-                        }
-
-                        Spacer()
-
-                        if let start = entry.sessionStart {
-                            Text(start, style: .timer)
-                                .font(.system(size: 20, weight: .medium, design: .monospaced))
-                                .foregroundStyle(.white.opacity(0.65))
-                                .contentTransition(.numericText())
-                        }
+                        Text("Focus")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.3))
                     }
 
                     Spacer(minLength: 0)
@@ -229,7 +214,7 @@ struct CurrentTaskWidget: Widget {
             CurrentTaskWidgetView(entry: entry)
         }
         .configurationDisplayName("Current Task")
-        .description("Shows your current task and session timer.")
+        .description("Shows your current task and substep progress.")
         .supportedFamilies([.systemSmall, .systemMedium])
     }
 }

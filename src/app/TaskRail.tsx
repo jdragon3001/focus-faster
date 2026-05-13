@@ -6,7 +6,7 @@ import { startRecording, stopRecording } from '../lib/audio';
 
 interface ContextMenu {
   taskId: string;
-  status: 'active' | 'completed';
+  isCompleted: boolean;
   x: number;
   y: number;
 }
@@ -91,7 +91,6 @@ export function TaskRail({ selectedTaskId, onSelectTask, onShowSettings, onShowR
   const menuRef = useRef<HTMLDivElement>(null);
   const groupDropdownRef = useRef<HTMLDivElement>(null);
   const newTaskInputRef = useRef<HTMLInputElement>(null);
-  const currentTaskId = useStore((s) => s.currentTaskId);
   const tasks = useStore((s) => s.tasks);
   const storeGroups = useStore((s) => s.groups);
   const activeGroupId = useStore((s) => s.activeGroupId);
@@ -236,12 +235,12 @@ export function TaskRail({ selectedTaskId, onSelectTask, onShowSettings, onShowR
     };
   }, [contextMenu]);
 
-  const handleToggleComplete = async (taskId: string, currentStatus: 'active' | 'completed') => {
+  const handleToggleComplete = async (taskId: string, isCompleted: boolean) => {
     setContextMenu(null);
-    if (currentStatus === 'active') {
-      await ipc.updateTask(taskId, { status: 'completed', ended_at: new Date().toISOString() });
+    if (!isCompleted) {
+      await ipc.updateTask(taskId, { ended_at: new Date().toISOString() });
     } else {
-      await ipc.updateTask(taskId, { status: 'active', ended_at: null });
+      await ipc.updateTask(taskId, { ended_at: null });
     }
   };
 
@@ -257,8 +256,8 @@ export function TaskRail({ selectedTaskId, onSelectTask, onShowSettings, onShowR
   };
 
   const displayTasks = searchResults !== null ? searchResults : tasks;
-  const activeTasks = displayTasks.filter((t) => t.status === 'active');
-  const completedTasks = displayTasks.filter((t) => t.status === 'completed');
+  const activeTasks = displayTasks.filter((t) => !t.ended_at);
+  const completedTasks = displayTasks.filter((t) => t.ended_at);
   const visibleTasks = showCompleted ? completedTasks : activeTasks;
   const groups = groupTasksByDate(visibleTasks);
 
@@ -285,7 +284,7 @@ export function TaskRail({ selectedTaskId, onSelectTask, onShowSettings, onShowR
   const handleMarkSelectedDone = async () => {
     const idsToComplete = [...selectedIds];
     for (const id of idsToComplete) {
-      await ipc.updateTask(id, { status: 'completed', ended_at: new Date().toISOString() });
+      await ipc.updateTask(id, { ended_at: new Date().toISOString() });
     }
     setSelectedIds(new Set());
   };
@@ -620,9 +619,8 @@ export function TaskRail({ selectedTaskId, onSelectTask, onShowSettings, onShowR
               {group.label}
             </div>
             {group.tasks.map((task) => {
-              const isCurrent = task.id === currentTaskId;
               const isSelected = task.id === selectedTaskId;
-              const isCompleted = task.status === 'completed';
+              const isCompleted = !!task.ended_at;
 
               return (
                 <button
@@ -630,7 +628,7 @@ export function TaskRail({ selectedTaskId, onSelectTask, onShowSettings, onShowR
                   onClick={() => onSelectTask(task.id)}
                   onContextMenu={(e) => {
                     e.preventDefault();
-                    setContextMenu({ taskId: task.id, status: task.status, x: e.clientX, y: e.clientY });
+                    setContextMenu({ taskId: task.id, isCompleted, x: e.clientX, y: e.clientY });
                   }}
                   className={`group/task w-full text-left px-2.5 py-1.5 rounded-md text-sm flex items-center gap-2 transition-colors ${
                     isSelected
@@ -661,8 +659,6 @@ export function TaskRail({ selectedTaskId, onSelectTask, onShowSettings, onShowR
                     }`}>
                       {isCompleted ? (
                         <span className="text-accent-green/50">&#10003;</span>
-                      ) : isCurrent ? (
-                        <span className="text-accent-purple">&#9679;</span>
                       ) : (
                         <span className="text-slate-600">&#9675;</span>
                       )}
@@ -680,7 +676,7 @@ export function TaskRail({ selectedTaskId, onSelectTask, onShowSettings, onShowR
                     onClick={(e) => {
                       e.stopPropagation();
                       const rect = (e.target as HTMLElement).getBoundingClientRect();
-                      setContextMenu({ taskId: task.id, status: task.status, x: rect.right, y: rect.bottom });
+                      setContextMenu({ taskId: task.id, isCompleted, x: rect.right, y: rect.bottom });
                     }}
                     title="More options"
                   >
@@ -739,9 +735,9 @@ export function TaskRail({ selectedTaskId, onSelectTask, onShowSettings, onShowR
         >
           <button
             className="w-full text-left px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/10 transition-colors"
-            onClick={() => handleToggleComplete(contextMenu.taskId, contextMenu.status)}
+            onClick={() => handleToggleComplete(contextMenu.taskId, contextMenu.isCompleted)}
           >
-            {contextMenu.status === 'active' ? 'Mark as Done' : 'Reopen'}
+            {contextMenu.isCompleted ? 'Reopen' : 'Mark as Done'}
           </button>
           <button
             className="w-full text-left px-3 py-1.5 text-sm text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 transition-colors"

@@ -1,10 +1,9 @@
-import type { AppState, Task, SubStep, LogEntry, Session, OverlayMode, Settings, Group, ReportData } from './types';
+import type { AppState, Task, SubStep, LogEntry, OverlayMode, Settings, Group, ReportData } from './types';
 
 export interface ElectronAPI {
   // State
   getState(): Promise<AppState>;
   onStateUpdate(callback: (state: AppState) => void): () => void;
-  setCurrentTask(taskId: string | null): Promise<void>;
   setOverlayMode(mode: OverlayMode): Promise<void>;
   saveOverlayPosition(position: { x: number; y: number }): Promise<void>;
 
@@ -19,7 +18,7 @@ export interface ElectronAPI {
   createTask(title: string, groupId?: string): Promise<Task | null>;
   updateTask(
     taskId: string,
-    updates: { title?: string; status?: 'active' | 'completed'; ended_at?: string | null }
+    updates: { title?: string; ended_at?: string | null }
   ): Promise<Task | null>;
   getTasks(): Promise<Task[]>;
   deleteTask(taskId: string): Promise<void>;
@@ -41,13 +40,6 @@ export interface ElectronAPI {
   deleteSubstep(substepId: string): Promise<void>;
   getSubsteps(taskId: string): Promise<SubStep[]>;
 
-  // Sessions
-  startSession(taskId: string): Promise<Session | null>;
-  endSession(sessionId: string): Promise<Session | null>;
-  getSessions(taskId: string): Promise<Session[]>;
-  sessionHeartbeat(sessionId: string): Promise<Session | null>;
-  onSessionsSwept(callback: (payload: { taskId: string; session: Session }[]) => void): () => void;
-
   // Voice-driven mismatch / duplicate warnings
   onTaskMismatch(
     callback: (data: { entryId: string; currentTaskId: string; suggestedTaskId: string; suggestedTaskTitle: string; confidence: number }) => void,
@@ -57,7 +49,7 @@ export interface ElectronAPI {
   ): () => void;
 
   // Audio
-  submitAudio(audioBuffer: ArrayBuffer): Promise<{ transcript: string; logEntry: LogEntry | null }>;
+  submitAudio(taskId: string, audioBuffer: ArrayBuffer): Promise<{ transcript: string; logEntry: LogEntry | null }>;
   submitNewTaskAudio(audioBuffer: ArrayBuffer): Promise<{ task?: Task; substeps?: string[]; transcript?: string; error?: string }>;
   submitVoiceCommand(audioBuffer: ArrayBuffer, intent?: string): Promise<{ transcript?: string; result?: unknown; error?: string }>;
   confirmVoiceCommand(commandId: string, approvedIndices: number[]): Promise<{ operations?: Array<{ op: string; detail: string }>; summary?: string; error?: string }>;
@@ -68,7 +60,7 @@ export interface ElectronAPI {
   ): () => void;
 
   // Log Entries
-  saveLogEntry(taskId: string, sessionId: string, transcript: string): Promise<LogEntry | null>;
+  saveLogEntry(taskId: string, transcript: string): Promise<LogEntry | null>;
   updateLogEntry(
     entryId: string,
     updates: { cleaned_text?: string; transcript?: string }

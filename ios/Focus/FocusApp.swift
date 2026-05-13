@@ -25,15 +25,9 @@ struct FocusApp: App {
                 if SupabaseService.shared.currentSession != nil {
                     realtimeManager.subscribe()
                 }
-                Task {
-                    await SessionHeartbeat.shared.handleScenePhase(isActive: true)
-                }
             case .background, .inactive:
                 if oldPhase == .active, newPhase == .background {
                     realtimeManager.unsubscribe()
-                    Task {
-                        await SessionHeartbeat.shared.handleScenePhase(isActive: false)
-                    }
                 }
             @unknown default:
                 break

@@ -4,7 +4,7 @@ import { emitEvent } from '../lib/events.js';
 import { transformGroup } from '../lib/transforms.js';
 import { logger } from '../lib/logger.js';
 import { getClient } from './claude.js';
-import type { Task, Group, Session, LogEntry } from '../types.js';
+import type { Task, Group, LogEntry } from '../types.js';
 
 // ─── Types ──────────────────────────────────────────────────────────
 
@@ -90,7 +90,7 @@ function buildContextSnapshot(userId: string): { tasks: TaskSnapshot[]; groups: 
       (SELECT MAX(le.created_at) FROM log_entries le WHERE le.task_id = t.id) as last_log_at
     FROM tasks t
     JOIN groups g ON g.id = t.group_id
-    WHERE t.user_id = ? AND t.status = 'active'
+    WHERE t.user_id = ? AND t.ended_at IS NULL
     ORDER BY t.created_at DESC
     LIMIT 30
   `).all(userId) as TaskSnapshot[];
@@ -340,17 +340,12 @@ export async function executeVoiceCommand(
           }
 
           const taskId = randomUUID();
-          const sessionId = randomUUID();
           const now = new Date().toISOString();
 
           const txn = db.transaction(() => {
             db.prepare(
-              'INSERT INTO tasks (id, user_id, group_id, title, description, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-            ).run(taskId, userId, groupId, operation.title, null, 'active', now);
-
-            db.prepare(
-              'INSERT INTO sessions (id, task_id, started_at, last_heartbeat_at) VALUES (?, ?, ?, ?)',
-            ).run(sessionId, taskId, now, now);
+              'INSERT INTO tasks (id, user_id, group_id, title, description, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+            ).run(taskId, userId, groupId, operation.title, null, now);
 
             if (operation.substeps) {
               for (let i = 0; i < operation.substeps.length; i++) {
@@ -379,25 +374,11 @@ export async function executeVoiceCommand(
             break;
           }
 
-          let session = db.prepare(
-            'SELECT * FROM sessions WHERE task_id = ? AND ended_at IS NULL ORDER BY started_at DESC LIMIT 1',
-          ).get(task.id) as Session | undefined;
-
-          if (!session) {
-            const sessionId = randomUUID();
-            const now = new Date().toISOString();
-            db.prepare(
-              'INSERT INTO sessions (id, task_id, started_at, last_heartbeat_at) VALUES (?, ?, ?, ?)',
-            ).run(sessionId, task.id, now, now);
-            session = db.prepare('SELECT * FROM sessions WHERE id = ?').get(sessionId) as Session;
-            emitEvent(userId, 'session-started', { taskId: task.id, session });
-          }
-
           const entryId = randomUUID();
           const now = new Date().toISOString();
           db.prepare(
-            'INSERT INTO log_entries (id, task_id, session_id, transcript, cleaned_text, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-          ).run(entryId, task.id, session.id, operation.text, operation.text, now);
+            'INSERT INTO log_entries (id, task_id, transcript, cleaned_text, created_at) VALUES (?, ?, ?, ?, ?)',
+          ).run(entryId, task.id, operation.text, operation.text, now);
 
           const logEntry = db.prepare('SELECT * FROM log_entries WHERE id = ?').get(entryId) as LogEntry;
           emitEvent(userId, 'log-entry-created', { taskId: task.id, entry: logEntry });
@@ -417,8 +398,8 @@ export async function executeVoiceCommand(
 
           const now = new Date().toISOString();
           db.prepare(
-            'UPDATE tasks SET status = ?, ended_at = ? WHERE id = ?',
-          ).run('completed', now, task.id);
+            'UPDATE tasks SET ended_at = ? WHERE id = ?',
+          ).run(now, task.id);
 
           const updated = db.prepare('SELECT * FROM tasks WHERE id = ?').get(task.id) as Task;
           emitEvent(userId, 'task-updated', { task: updated });
@@ -435,23 +416,18 @@ export async function executeVoiceCommand(
           }
 
           const taskId = randomUUID();
-          const sessionId = randomUUID();
           const entryId = randomUUID();
           const now = new Date().toISOString();
           const logText = operation.description || operation.title;
 
           const txn = db.transaction(() => {
             db.prepare(
-              'INSERT INTO tasks (id, user_id, group_id, title, description, status, created_at, ended_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-            ).run(taskId, userId, groupId, operation.title, operation.description, 'completed', now, now);
+              'INSERT INTO tasks (id, user_id, group_id, title, description, created_at, ended_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+            ).run(taskId, userId, groupId, operation.title, operation.description, now, now);
 
             db.prepare(
-              'INSERT INTO sessions (id, task_id, started_at, ended_at, last_heartbeat_at) VALUES (?, ?, ?, ?, ?)',
-            ).run(sessionId, taskId, now, now, now);
-
-            db.prepare(
-              'INSERT INTO log_entries (id, task_id, session_id, transcript, cleaned_text, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-            ).run(entryId, taskId, sessionId, logText, logText, now);
+              'INSERT INTO log_entries (id, task_id, transcript, cleaned_text, created_at) VALUES (?, ?, ?, ?, ?)',
+            ).run(entryId, taskId, logText, logText, now);
           });
           txn();
 
@@ -478,13 +454,9 @@ export async function executeVoiceCommand(
             if (operation.tasks) {
               for (let i = 0; i < operation.tasks.length; i++) {
                 const taskId = randomUUID();
-                const sessionId = randomUUID();
                 db.prepare(
-                  'INSERT INTO tasks (id, user_id, group_id, title, description, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-                ).run(taskId, userId, groupId, operation.tasks[i], null, 'active', now);
-                db.prepare(
-                  'INSERT INTO sessions (id, task_id, started_at, last_heartbeat_at) VALUES (?, ?, ?, ?)',
-                ).run(sessionId, taskId, now, now);
+                  'INSERT INTO tasks (id, user_id, group_id, title, description, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+                ).run(taskId, userId, groupId, operation.tasks[i], null, now);
               }
             }
           });

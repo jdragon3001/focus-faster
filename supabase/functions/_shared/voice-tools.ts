@@ -8,7 +8,6 @@ export type VoiceToolName =
   | 'rename_group'
   | 'reorder_group'
   | 'delete_group'
-  | 'switch_task'
   | 'quick_complete';
 
 export interface VoiceToolDef {
@@ -80,17 +79,6 @@ export const VOICE_TOOLS: VoiceToolDef[] = [
         text: { type: 'string', description: 'Clean past-tense summary of what was done' },
       },
       required: ['task_id', 'text'],
-    },
-  },
-  {
-    name: 'switch_task',
-    description: 'Switch focus to a different task. Sets it as the currently viewed task.',
-    input_schema: {
-      type: 'object',
-      properties: {
-        task_id: { type: 'string', description: 'ID of the task to focus on' },
-      },
-      required: ['task_id'],
     },
   },
   {

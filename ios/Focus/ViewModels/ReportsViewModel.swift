@@ -47,42 +47,19 @@ final class ReportsViewModel: @unchecked Sendable {
     var groupFilter: UUID?
     var summary: String?
     var completedTasks: [FocusTask] = []
-    var sessions: [FocusSession] = []
     var isLoading = false
     var isSummaryLoading = false
     var errorMessage: String?
 
     private let taskRepo: TaskRepository
-    private let sessionRepo: SessionRepository
     private let reportService: ReportService
 
     init(
         taskRepo: TaskRepository = .shared,
-        sessionRepo: SessionRepository = .shared,
         reportService: ReportService = .shared
     ) {
         self.taskRepo = taskRepo
-        self.sessionRepo = sessionRepo
         self.reportService = reportService
-    }
-
-    // MARK: - Computed
-
-    var totalMinutes: Int {
-        let totalSeconds = sessions.reduce(0.0) { total, session in
-            let end = session.endedAt ?? Date()
-            return total + end.timeIntervalSince(session.startedAt)
-        }
-        return Int(totalSeconds / 60)
-    }
-
-    var formattedTotalTime: String {
-        let hours = totalMinutes / 60
-        let minutes = totalMinutes % 60
-        if hours > 0 {
-            return "\(hours)h \(minutes)m"
-        }
-        return "\(minutes)m"
     }
 
     // MARK: - Loading
@@ -95,10 +72,10 @@ final class ReportsViewModel: @unchecked Sendable {
         let range = datePreset.dateRange()
 
         do {
-            // Fetch completed tasks for the date range
+            // Fetch completed tasks (endedAt IS NOT NULL)
             let allCompleted = try await taskRepo.fetchTasks(
                 groupId: groupFilter,
-                status: "completed"
+                activeOnly: false
             )
 
             // Filter by date range (ended_at within range)
@@ -106,15 +83,6 @@ final class ReportsViewModel: @unchecked Sendable {
                 guard let endedAt = task.endedAt else { return false }
                 return endedAt >= range.start && endedAt < range.end
             }
-
-            // Fetch sessions for all completed tasks to compute durations
-            var allSessions: [FocusSession] = []
-            for task in completedTasks {
-                let taskSessions = try await sessionRepo.fetchSessions(taskId: task.id)
-                allSessions.append(contentsOf: taskSessions)
-            }
-            sessions = allSessions
-
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -143,14 +111,5 @@ final class ReportsViewModel: @unchecked Sendable {
         }
 
         isSummaryLoading = false
-    }
-
-    func sessionDuration(for task: FocusTask) -> Int {
-        let taskSessions = sessions.filter { $0.taskId == task.id }
-        let totalSeconds = taskSessions.reduce(0.0) { total, session in
-            let end = session.endedAt ?? Date()
-            return total + end.timeIntervalSince(session.startedAt)
-        }
-        return Int(totalSeconds / 60)
     }
 }

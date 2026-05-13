@@ -41,7 +41,7 @@ export function App() {
       <div className="w-60 flex-shrink-0 flex flex-col bg-slate-50 dark:bg-slate-950 border-r border-slate-200 dark:border-white/5">
         <TaskRail
           selectedTaskId={selectedTaskId}
-          onSelectTask={(id) => { setSelectedTaskId(id); setShowSettings(false); setShowReports(false); ipc.setCurrentTask(id); }}
+          onSelectTask={(id) => { setSelectedTaskId(id); setShowSettings(false); setShowReports(false); }}
           onShowSettings={() => { setShowSettings(true); setShowReports(false); }}
           onShowReports={() => { setShowReports(true); setShowSettings(false); }}
         />

@@ -28,7 +28,7 @@ function validateAudioFile(file: unknown): asserts file is File {
   }
 }
 
-// POST /audio/transcribe — submit audio for an existing task+session
+// POST /audio/transcribe — submit audio for an existing task
 audio.post('/transcribe', async (c) => {
   const userId = c.get('userId');
   const db = getDb();
@@ -36,10 +36,9 @@ audio.post('/transcribe', async (c) => {
   const body = await c.req.parseBody();
   const file = body['audio'];
   const taskId = body['taskId'] as string;
-  const sessionId = body['sessionId'] as string;
 
-  if (!taskId || !sessionId) {
-    throw new HTTPException(400, { message: 'taskId and sessionId are required' });
+  if (!taskId) {
+    throw new HTTPException(400, { message: 'taskId is required' });
   }
 
   validateAudioFile(file);
@@ -50,14 +49,6 @@ audio.post('/transcribe', async (c) => {
   ).get(taskId, userId) as Task | undefined;
   if (!task) {
     throw new HTTPException(404, { message: 'Task not found' });
-  }
-
-  // Verify session belongs to task
-  const session = db.prepare(
-    'SELECT id FROM sessions WHERE id = ? AND task_id = ?',
-  ).get(sessionId, taskId);
-  if (!session) {
-    throw new HTTPException(404, { message: 'Session not found' });
   }
 
   // Transcribe with Whisper
@@ -74,8 +65,8 @@ audio.post('/transcribe', async (c) => {
   const entryId = randomUUID();
   const now = new Date().toISOString();
   db.prepare(
-    'INSERT INTO log_entries (id, task_id, session_id, transcript, cleaned_text, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-  ).run(entryId, taskId, sessionId, transcript, null, now);
+    'INSERT INTO log_entries (id, task_id, transcript, cleaned_text, created_at) VALUES (?, ?, ?, ?, ?)',
+  ).run(entryId, taskId, transcript, null, now);
 
   const logEntry = db.prepare('SELECT * FROM log_entries WHERE id = ?').get(entryId) as LogEntry;
 
@@ -94,7 +85,7 @@ audio.post('/transcribe', async (c) => {
   // so the prompt doesn't get huge for users with lots of tasks.
   const candidateTasks = db.prepare(
     `SELECT id, title FROM tasks
-     WHERE user_id = ? AND status = 'active' AND id != ?
+     WHERE user_id = ? AND ended_at IS NULL AND id != ?
      ORDER BY created_at DESC LIMIT 20`,
   ).all(userId, taskId) as { id: string; title: string }[];
 
@@ -218,7 +209,7 @@ audio.post('/new-task', async (c) => {
   // Parse task from transcript — this one we DO await (same as Electron app).
   // Pass existing active tasks so Claude can flag likely duplicates.
   const existingTasks = db.prepare(
-    `SELECT id, title FROM tasks WHERE user_id = ? AND status = 'active' ORDER BY created_at DESC LIMIT 20`,
+    `SELECT id, title FROM tasks WHERE user_id = ? AND ended_at IS NULL ORDER BY created_at DESC LIMIT 20`,
   ).all(userId) as { id: string; title: string }[];
 
   let title: string;
@@ -254,19 +245,14 @@ audio.post('/new-task', async (c) => {
     resolvedGroupId = defaultGroup.id;
   }
 
-  // Create task + session + substeps in a transaction
+  // Create task + substeps in a transaction
   const now = new Date().toISOString();
   const taskId = randomUUID();
-  const sessionId = randomUUID();
 
   const txn = db.transaction(() => {
     db.prepare(
-      'INSERT INTO tasks (id, user_id, group_id, title, status, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-    ).run(taskId, userId, resolvedGroupId, title, 'active', now);
-
-    db.prepare(
-      'INSERT INTO sessions (id, task_id, started_at, last_heartbeat_at) VALUES (?, ?, ?, ?)',
-    ).run(sessionId, taskId, now, now);
+      'INSERT INTO tasks (id, user_id, group_id, title, created_at) VALUES (?, ?, ?, ?, ?)',
+    ).run(taskId, userId, resolvedGroupId, title, now);
 
     for (let i = 0; i < substepTexts.length; i++) {
       db.prepare(

@@ -53,14 +53,11 @@ export const SCHEMA_SQL = `
     group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
     title TEXT NOT NULL,
     description TEXT,
-    status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active', 'completed')),
     created_at TEXT NOT NULL,
     ended_at TEXT
   );
   CREATE INDEX IF NOT EXISTS idx_tasks_user ON tasks(user_id);
   CREATE INDEX IF NOT EXISTS idx_tasks_group ON tasks(group_id);
-  CREATE INDEX IF NOT EXISTS idx_tasks_user_status ON tasks(user_id, status);
-
   CREATE TABLE IF NOT EXISTS substeps (
     id TEXT PRIMARY KEY,
     task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
@@ -72,27 +69,14 @@ export const SCHEMA_SQL = `
   );
   CREATE INDEX IF NOT EXISTS idx_substeps_task ON substeps(task_id);
 
-  CREATE TABLE IF NOT EXISTS sessions (
-    id TEXT PRIMARY KEY,
-    task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
-    started_at TEXT NOT NULL,
-    ended_at TEXT,
-    last_heartbeat_at TEXT,
-    summary TEXT
-  );
-  CREATE INDEX IF NOT EXISTS idx_sessions_task ON sessions(task_id);
-  -- idx_sessions_open is created by applyColumnMigrations after last_heartbeat_at exists.
-
   CREATE TABLE IF NOT EXISTS log_entries (
     id TEXT PRIMARY KEY,
     task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
-    session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
     transcript TEXT NOT NULL,
     cleaned_text TEXT,
     created_at TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_log_entries_task ON log_entries(task_id);
-  CREATE INDEX IF NOT EXISTS idx_log_entries_session ON log_entries(session_id);
 
   CREATE TABLE IF NOT EXISTS user_settings (
     user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,

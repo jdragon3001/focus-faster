@@ -38,14 +38,6 @@ function getDateRange(preset: Preset): { start: string; end: string; label: stri
   }
 }
 
-function formatDuration(minutes: number): string {
-  if (minutes < 1) return '<1m';
-  if (minutes < 60) return `${minutes}m`;
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
-  return m > 0 ? `${h}h ${m}m` : `${h}h`;
-}
-
 function formatTime(isoString: string): string {
   return new Date(isoString).toLocaleTimeString('en-US', {
     hour: 'numeric',
@@ -89,7 +81,7 @@ function generateMarkdown(report: ReportData, summary: string | null, label: str
     lines.push('');
   }
 
-  lines.push(`**${report.total_tasks} tasks completed** | ${formatDuration(report.total_session_minutes)} tracked`);
+  lines.push(`**${report.total_tasks} tasks completed**`);
   lines.push('');
 
   const groups = groupByGroup(report.tasks);
@@ -257,9 +249,6 @@ export function Reports({ onClose }: ReportsProps) {
             {/* Stats bar */}
             <div className="flex items-center gap-4 mb-5 text-[12px] text-slate-500 dark:text-slate-500">
               <span>{report.total_tasks} task{report.total_tasks !== 1 ? 's' : ''} completed</span>
-              {report.total_session_minutes > 0 && (
-                <span>{formatDuration(report.total_session_minutes)} tracked</span>
-              )}
             </div>
 
             {/* Task list by group */}
@@ -293,9 +282,6 @@ export function Reports({ onClose }: ReportsProps) {
                       <div className="flex-shrink-0 text-right">
                         {entry.task.ended_at && (
                           <p className="text-[10px] text-slate-400 dark:text-slate-600">{formatTime(entry.task.ended_at)}</p>
-                        )}
-                        {entry.session_minutes > 0 && (
-                          <p className="text-[10px] text-slate-400/60 dark:text-slate-700">{formatDuration(entry.session_minutes)}</p>
                         )}
                       </div>
                     </div>

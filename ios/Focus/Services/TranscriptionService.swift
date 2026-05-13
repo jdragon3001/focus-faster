@@ -14,7 +14,6 @@ final class TranscriptionService: @unchecked Sendable {
         let audio: String
         let mimeType: String
         let taskId: String
-        let sessionId: String
     }
 
     private struct VoiceCommandRequest: Encodable {
@@ -44,15 +43,14 @@ final class TranscriptionService: @unchecked Sendable {
 
     // MARK: - Public API
 
-    /// Transcribe audio and create a log entry for a task session.
-    func transcribe(audioURL: URL, taskId: UUID, sessionId: UUID) async throws -> TranscribeResponse {
+    /// Transcribe audio and create a log entry for a task.
+    func transcribe(audioURL: URL, taskId: UUID) async throws -> TranscribeResponse {
         let base64 = try loadAudioBase64(from: audioURL)
 
         let body = TranscribeRequest(
             audio: base64,
             mimeType: "audio/mp4",
-            taskId: taskId.uuidString,
-            sessionId: sessionId.uuidString
+            taskId: taskId.uuidString
         )
 
         do {

@@ -17,7 +17,7 @@ tasks.get('/', (c) => {
   const { limit, offset, page } = parsePagination(c);
 
   const groupId = c.req.query('group_id');
-  const status = c.req.query('status');
+  const status = c.req.query('status'); // 'active' or 'completed'
   const query = c.req.query('q');
 
   if (query) {
@@ -33,9 +33,10 @@ tasks.get('/', (c) => {
       whereSql += ' AND t.group_id = ?';
       params.push(groupId);
     }
-    if (status) {
-      whereSql += ' AND t.status = ?';
-      params.push(status);
+    if (status === 'active') {
+      whereSql += ' AND t.ended_at IS NULL';
+    } else if (status === 'completed') {
+      whereSql += ' AND t.ended_at IS NOT NULL';
     }
 
     const countRow = db.prepare(`
@@ -62,9 +63,10 @@ tasks.get('/', (c) => {
     whereSql += ' AND group_id = ?';
     params.push(groupId);
   }
-  if (status) {
-    whereSql += ' AND status = ?';
-    params.push(status);
+  if (status === 'active') {
+    whereSql += ' AND ended_at IS NULL';
+  } else if (status === 'completed') {
+    whereSql += ' AND ended_at IS NOT NULL';
   }
 
   const countRow = db.prepare(
@@ -113,8 +115,8 @@ tasks.post('/', async (c) => {
   const now = new Date().toISOString();
 
   db.prepare(
-    'INSERT INTO tasks (id, user_id, group_id, title, description, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-  ).run(id, userId, groupId, body.title.trim(), body.description?.trim() ?? null, 'active', now);
+    'INSERT INTO tasks (id, user_id, group_id, title, description, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+  ).run(id, userId, groupId, body.title.trim(), body.description?.trim() ?? null, now);
 
   const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(id) as Task;
 
@@ -144,7 +146,7 @@ tasks.patch('/:id', async (c) => {
   const userId = c.get('userId');
   const db = getDb();
   const id = c.req.param('id');
-  const body = await c.req.json<{ title?: string; description?: string | null; status?: string; ended_at?: string | null; group_id?: string }>();
+  const body = await c.req.json<{ title?: string; description?: string | null; ended_at?: string | null; group_id?: string }>();
 
   // Verify ownership
   const existing = db.prepare(
@@ -165,13 +167,6 @@ tasks.patch('/:id', async (c) => {
   if (body.description !== undefined) {
     updates.push('description = ?');
     values.push(body.description?.trim() ?? null);
-  }
-  if (body.status !== undefined) {
-    if (body.status !== 'active' && body.status !== 'completed') {
-      throw new HTTPException(400, { message: 'Status must be "active" or "completed"' });
-    }
-    updates.push('status = ?');
-    values.push(body.status);
   }
   if (body.ended_at !== undefined) {
     updates.push('ended_at = ?');
@@ -213,7 +208,7 @@ tasks.delete('/:id', (c) => {
     throw new HTTPException(404, { message: 'Task not found' });
   }
 
-  // CASCADE handles log_entries, sessions, substeps
+  // CASCADE handles log_entries, substeps
   db.prepare('DELETE FROM tasks WHERE id = ?').run(id);
 
   emitEvent(userId, 'task-deleted', { taskId: id });
