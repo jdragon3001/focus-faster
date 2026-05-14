@@ -61,6 +61,7 @@ describe('analyzeTranscript', () => {
 
     expect(result).toEqual({
       cleaned_text: 'Implemented the login form',
+      discard: false,
       task_match: { fits_current_task: true, confidence: 0.92, suggested_task_id: null },
       completed_substeps: [{ id: 'sub-1', confidence: 0.88 }],
       new_done_items: ['Added form validation'],
@@ -338,5 +339,34 @@ describe('generatePeriodSummary', () => {
       tasksByGroup: [{ groupName: 'Work', tasks: [{ title: 'Test', description: null, logTexts: [] }] }],
     });
     expect(result).toBeNull();
+  });
+});
+
+describe('isCancelIntent', () => {
+  let isCancelIntent: typeof import('../../electron/claude').isCancelIntent;
+
+  beforeEach(async () => {
+    ({ isCancelIntent } = await import('../../electron/claude'));
+  });
+
+  it('detects cancel phrases', () => {
+    expect(isCancelIntent('cancel')).toBe(true);
+    expect(isCancelIntent('Cancel this recording')).toBe(true);
+    expect(isCancelIntent('never mind')).toBe(true);
+    expect(isCancelIntent('nevermind')).toBe(true);
+    expect(isCancelIntent('scratch that')).toBe(true);
+    expect(isCancelIntent("don't record this")).toBe(true);
+    expect(isCancelIntent("don't save that")).toBe(true);
+    expect(isCancelIntent('forget it')).toBe(true);
+    expect(isCancelIntent('oops')).toBe(true);
+    expect(isCancelIntent('nope')).toBe(true);
+    expect(isCancelIntent('stop this recording')).toBe(true);
+  });
+
+  it('does not flag real work transcripts', () => {
+    expect(isCancelIntent('I finished the login page')).toBe(false);
+    expect(isCancelIntent('Working on database migrations')).toBe(false);
+    expect(isCancelIntent('Cancel button needs styling')).toBe(false);
+    expect(isCancelIntent('')).toBe(false);
   });
 });

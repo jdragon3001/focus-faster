@@ -2,7 +2,7 @@ import { ipcMain, BrowserWindow } from 'electron';
 import { getState, updateState, broadcastState, setTasksFetcher, getSettings, updateSettings, resetSettings } from './state';
 import type { Settings } from '../src/shared/types';
 import * as db from './db';
-import { analyzeTranscript, generatePeriodSummary, parseNewTaskTranscript, setAnthropicKey } from './claude';
+import { analyzeTranscript, generatePeriodSummary, parseNewTaskTranscript, setAnthropicKey, isCancelIntent } from './claude';
 import type { ReportData, ReportTaskEntry } from '../src/shared/types';
 import { executeVoiceCommand, executeOperations, getPendingOps } from './voice-command';
 import { loadApiKeys, saveApiKeys } from './keys';
@@ -315,6 +315,10 @@ export function registerIpcHandlers(): void {
         return { transcript: null, logEntry: null, error: 'No speech detected. Try again.' };
       }
 
+      if (isCancelIntent(transcription.text)) {
+        return { transcript: null, logEntry: null, cancelled: true };
+      }
+
       const logEntry = db.createLogEntry(taskId, transcription.text);
       if (getSyncMode() === 'synced') {
         pushChange('log_entries', logEntry.id, 'upsert', logEntry as unknown as Record<string, unknown>).catch(() => {});
@@ -341,6 +345,15 @@ export function registerIpcHandlers(): void {
         rawTranscript: transcription.text,
       }).then(analysis => {
         if (!analysis) return;
+
+        if (analysis.discard) {
+          if (getSyncMode() === 'synced') {
+            pushChange('log_entries', logEntry.id, 'delete').catch(() => {});
+          }
+          db.deleteLogEntry(logEntry.id);
+          broadcastDataChanged('log-entries', taskId);
+          return;
+        }
 
         // Update cleaned text
         const updatedEntry = db.updateLogEntry(logEntry.id, { cleaned_text: analysis.cleaned_text });
@@ -490,6 +503,10 @@ export function registerIpcHandlers(): void {
         return { error: 'No speech detected. Please describe your task and try again.' };
       }
 
+      if (isCancelIntent(transcription.text)) {
+        return { cancelled: true };
+      }
+
       // Parse with Claude — extract title, substeps, and detect possible duplicate
       const existingTasks = db.getAllTasks(null)
         .filter(t => !t.ended_at)
@@ -511,6 +528,10 @@ export function registerIpcHandlers(): void {
         }
         updateState({ tasks: db.getAllTasks(st.activeGroupId) });
         return { task, substeps: [], transcript: transcription.text };
+      }
+
+      if (parsed.discard) {
+        return { error: 'Couldn\'t make out a task from that recording. Try again?' };
       }
 
       const title = parsed.title.trim();
@@ -604,6 +625,10 @@ export function registerIpcHandlers(): void {
 
       if (!transcription.text || transcription.text.trim().length < 3) {
         return { error: 'No speech detected. Try again.' };
+      }
+
+      if (isCancelIntent(transcription.text)) {
+        return { cancelled: true };
       }
 
       const transcript = transcription.text;

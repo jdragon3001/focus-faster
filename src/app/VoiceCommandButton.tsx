@@ -1,5 +1,5 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
-import { startRecording, stopRecording } from '../lib/audio';
+import { startRecording, stopRecording, cancelRecording, validateRecording } from '../lib/audio';
 import { ipc } from '../lib/ipc';
 
 type Phase = 'idle' | 'recording' | 'transcribing' | 'analyzing' | 'done' | 'error';
@@ -51,7 +51,11 @@ export function VoiceCommandButton() {
     };
   }, [phase]);
 
-  const handleCancel = useCallback(() => {
+  const handleCancel = useCallback(async () => {
+    if (phase === 'recording') {
+      cancelRecording();
+      await ipc.setRecording(false);
+    }
     setPhase('idle');
     setTranscript(null);
     setSummary(null);
@@ -59,15 +63,18 @@ export function VoiceCommandButton() {
     isActiveSourceRef.current = false;
     if (timerRef.current) clearInterval(timerRef.current);
     if (autoDismissRef.current) clearTimeout(autoDismissRef.current);
-  }, []);
+  }, [phase]);
 
   const handleToggle = useCallback(async () => {
     if (phase === 'recording') {
       if (timerRef.current) clearInterval(timerRef.current);
       const result = await stopRecording();
 
-      if (result.buffer.byteLength < 1024) {
-        setPhase('idle');
+      const validationError = validateRecording(result);
+      if (validationError) {
+        setError(validationError);
+        setPhase('error');
+        await ipc.setRecording(false);
         return;
       }
 
@@ -76,7 +83,10 @@ export function VoiceCommandButton() {
 
       const res = await ipc.submitVoiceCommand(result.buffer);
 
-      if (res.error) {
+      if (res.cancelled) {
+        setPhase('idle');
+        return;
+      } else if (res.error) {
         setError(res.error);
         setPhase('error');
       } else if (res.transcript) {
@@ -121,6 +131,15 @@ export function VoiceCommandButton() {
       {/* Invisible hover catch area — extends ~48px above the pill */}
       {!isActive && (
         <div className="w-24 h-12" />
+      )}
+      {/* Cancel hint during recording */}
+      {phase === 'recording' && (
+        <button
+          onClick={handleCancel}
+          className="mb-1.5 px-2.5 py-1 rounded-full bg-slate-800/80 border border-white/10 text-[10px] text-slate-400 hover:text-slate-200 transition-colors animate-in fade-in duration-300"
+        >
+          cancel
+        </button>
       )}
       {/* Popover feedback */}
       {(phase === 'transcribing' || phase === 'analyzing') && (

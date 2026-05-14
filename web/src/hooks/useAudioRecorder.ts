@@ -79,5 +79,15 @@ export function useAudioRecorder() {
     });
   }, []);
 
-  return { ...state, startRecording, stopRecording };
+  const cancelRecording = useCallback(() => {
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      mediaRecorderRef.current.onstop = null;
+      mediaRecorderRef.current.stop();
+    }
+    resolveRef.current = null;
+    cleanup();
+    setState({ isRecording: false, duration: 0, error: null });
+  }, [cleanup]);
+
+  return { ...state, startRecording, stopRecording, cancelRecording };
 }

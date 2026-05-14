@@ -62,7 +62,7 @@ async function executeActions(actions: Record<string, unknown>[]): Promise<void>
 }
 
 export function useVoiceCommand() {
-  const { isRecording, duration, startRecording, stopRecording } = useAudioRecorder();
+  const { isRecording, duration, startRecording, stopRecording, cancelRecording } = useAudioRecorder();
   const {
     phase, transcript, summary, error, activeSource,
     setPhase, setActiveSource, setDone, setError, reset,
@@ -118,12 +118,23 @@ export function useVoiceCommand() {
             },
           });
           intentRef.current = undefined;
-          if (!fnError && data) {
+          if (!fnError && data?.cancelled) {
+            reset();
+            return;
+          } else if (!fnError && data) {
             const actions = (data.actions ?? []) as Record<string, unknown>[];
+            const hasAmbiguous = actions.some((a) => a.action === 'ambiguous');
+            const realActions = actions.filter((a) => a.action !== 'ambiguous');
+
+            if (hasAmbiguous && realActions.length === 0) {
+              reset();
+              return;
+            }
+
             if (data.transcript) {
               useVoiceCommandStore.getState().setTranscribing(data.transcript as string);
             }
-            if (actions.length > 0) await executeActions(actions);
+            if (realActions.length > 0) await executeActions(realActions);
             setDone(data.summary as string ?? 'Done');
           } else {
             setError(fnError?.message ?? 'Voice command failed');
@@ -148,6 +159,11 @@ export function useVoiceCommand() {
     }
   }, [phase, isRecording, stopRecording, startRecording, addToast, reset, setPhase, setDone, setError]);
 
+  const cancel = useCallback(() => {
+    if (isRecording) cancelRecording();
+    reset();
+  }, [isRecording, cancelRecording, reset]);
+
   return {
     phase,
     transcript,
@@ -157,6 +173,7 @@ export function useVoiceCommand() {
     isRecording,
     activeSource,
     toggle,
+    cancel,
     reset,
   };
 }

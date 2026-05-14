@@ -82,7 +82,7 @@ function groupEntries(entries: LogEntry[], mode: 'days' | 'hours'): EntryGroup[]
 // ─── Inline Voice Mic ─────────────────────────────────────────────
 
 function InlineVoiceMic({ isEmpty }: { isEmpty: boolean }) {
-  const { phase: rawPhase, duration, summary, error, activeSource, toggle } = useVoiceCommand();
+  const { phase: rawPhase, duration, summary, error, activeSource, toggle, cancel } = useVoiceCommand();
   const phase = activeSource === 'log_update' || activeSource === null ? rawPhase : 'idle';
 
   const handleClick = () => {
@@ -117,6 +117,13 @@ function InlineVoiceMic({ isEmpty }: { isEmpty: boolean }) {
             <>
               <span className="w-2.5 h-2.5 rounded-sm bg-accent-rose animate-pulse" />
               {duration}s — tap to stop
+              <span
+                role="button"
+                onClick={(e) => { e.stopPropagation(); cancel(); }}
+                className="ml-1 text-accent-rose/50 hover:text-accent-rose text-xs cursor-pointer"
+              >
+                cancel
+              </span>
             </>
           ) : phase === 'transcribing' || phase === 'analyzing' ? (
             <>
@@ -170,6 +177,13 @@ function InlineVoiceMic({ isEmpty }: { isEmpty: boolean }) {
           <>
             <span className="w-2 h-2 rounded-sm bg-accent-rose animate-pulse" />
             {duration}s — tap to stop
+            <span
+              role="button"
+              onClick={(e) => { e.stopPropagation(); cancel(); }}
+              className="ml-1 text-accent-rose/50 hover:text-accent-rose text-xs cursor-pointer"
+            >
+              cancel
+            </span>
           </>
         ) : phase === 'transcribing' || phase === 'analyzing' ? (
           <>

@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import type { LogEntry } from '../shared/types';
 import { ipc } from '../lib/ipc';
-import { startRecording, stopRecording } from '../lib/audio';
+import { startRecording, stopRecording, cancelRecording } from '../lib/audio';
 
 interface LogTimelineProps {
   taskId: string;
@@ -126,6 +126,12 @@ function InlineVoiceMic({ taskId, isEmpty }: { taskId: string; isEmpty: boolean 
     return unsub;
   }, [phase]);
 
+  const handleCancelRecording = () => {
+    cancelRecording();
+    if (timerRef.current) clearInterval(timerRef.current);
+    setPhase('idle'); setSummary(null); setError(null);
+  };
+
   const handleToggle = async () => {
     if (phase === 'recording') {
       if (timerRef.current) clearInterval(timerRef.current);
@@ -135,7 +141,8 @@ function InlineVoiceMic({ taskId, isEmpty }: { taskId: string; isEmpty: boolean 
         if (result.buffer.byteLength < 1024) { setPhase('idle'); return; }
         isActiveRef.current = true;
         const res = await ipc.submitVoiceCommand(result.buffer, 'log_update');
-        if (res.error) { setError(res.error); setPhase('error'); isActiveRef.current = false; }
+        if (res.cancelled) { setPhase('idle'); isActiveRef.current = false; }
+        else if (res.error) { setError(res.error); setPhase('error'); isActiveRef.current = false; }
       } catch { setError('Voice command failed.'); setPhase('error'); isActiveRef.current = false; }
     } else if (phase === 'idle') {
       setDuration(0); setSummary(null); setError(null);
@@ -171,6 +178,13 @@ function InlineVoiceMic({ taskId, isEmpty }: { taskId: string; isEmpty: boolean 
             <>
               <span className="w-2.5 h-2.5 rounded-sm bg-accent-rose animate-pulse" />
               {duration}s — tap to stop
+              <span
+                role="button"
+                onClick={(e) => { e.stopPropagation(); handleCancelRecording(); }}
+                className="ml-1 text-accent-rose/50 hover:text-accent-rose text-xs cursor-pointer"
+              >
+                cancel
+              </span>
             </>
           ) : phase === 'processing' ? (
             <>
@@ -224,6 +238,13 @@ function InlineVoiceMic({ taskId, isEmpty }: { taskId: string; isEmpty: boolean 
           <>
             <span className="w-2 h-2 rounded-sm bg-accent-rose animate-pulse" />
             {duration}s — tap to stop
+            <span
+              role="button"
+              onClick={(e) => { e.stopPropagation(); handleCancelRecording(); }}
+              className="ml-1 text-accent-rose/50 hover:text-accent-rose text-xs cursor-pointer"
+            >
+              cancel
+            </span>
           </>
         ) : phase === 'processing' ? (
           <>

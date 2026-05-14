@@ -1,5 +1,6 @@
 import { corsHeaders } from '../_shared/cors.ts';
 import { getUser } from '../_shared/supabase.ts';
+import { isCancelIntent } from '../_shared/cancel-detect.ts';
 import OpenAI from 'npm:openai@4';
 import Anthropic from 'npm:@anthropic-ai/sdk@0.39';
 
@@ -46,6 +47,12 @@ Deno.serve(async (req) => {
     if (!transcript || transcript.length < 3) {
       return new Response(JSON.stringify({ error: 'Transcription empty' }), {
         status: 422,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    if (isCancelIntent(transcript)) {
+      return new Response(JSON.stringify({ cancelled: true }), {
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }
@@ -107,6 +114,7 @@ The user is currently viewing a specific task and just spoke about their work. Y
 
 Return a JSON object with this exact shape:
 {
+  "discard": <boolean — true if this entry should NOT be saved>,
   "cleaned_text": "<concise past-tense changelog sentence, 1-2 sentences max>",
   "completed_substeps": [ { "id": "<existing_substep_id>", "confidence": <0-1> } ],
   "new_done_items": [ "<brief actionable past-tense item>" ],
@@ -114,6 +122,10 @@ Return a JSON object with this exact shape:
 }
 
 CRITICAL rules:
+- "discard" should be true when:
+  1. The transcript is genuinely unintelligible (garbled, background noise, gibberish)
+  2. The user RETRACTED or CANCELLED what they said within the transcript itself — phrases like "never mind", "cancel that", "scratch that", "don't record this", "no wait, forget that", "actually no", etc. If they started describing work but then told you to cancel/ignore/discard it, set discard=true.
+  If the user said coherent work content and did NOT retract it, set discard=false.
 - Keep item titles short (under 8 words), capitalize first letter.
 - cleaned_text should be a proper sentence.
 - Return ONLY valid JSON.`,
@@ -135,6 +147,11 @@ New transcript:
         const text = response.content[0].type === 'text' ? response.content[0].text : '';
         let parsed: Record<string, unknown>;
         try { parsed = JSON.parse(text); } catch { parsed = {}; }
+
+        if (parsed.discard === true) {
+          await client.from('log_entries').delete().eq('id', logEntry!.id);
+          return;
+        }
 
         const cleanedText = typeof parsed.cleaned_text === 'string' ? parsed.cleaned_text : transcript;
 

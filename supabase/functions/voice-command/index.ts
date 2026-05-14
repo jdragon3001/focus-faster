@@ -1,13 +1,14 @@
 import { corsHeaders } from '../_shared/cors.ts';
 import { getUser } from '../_shared/supabase.ts';
 import { getToolsByName } from '../_shared/voice-tools.ts';
+import { isCancelIntent } from '../_shared/cancel-detect.ts';
 import OpenAI from 'npm:openai@4';
 import Anthropic from 'npm:@anthropic-ai/sdk@0.39';
 
 const tools = getToolsByName([
   'create_task', 'complete_task', 'move_task', 'rename_task',
   'create_group', 'rename_group', 'reorder_group', 'delete_group',
-  'log_update', 'quick_complete',
+  'log_update', 'quick_complete', 'ambiguous',
 ]);
 
 function resolveGroupId(name: string, groups: Array<{ id: string; name: string }>): string | null {
@@ -38,6 +39,12 @@ Deno.serve(async (req) => {
     }
 
     const audioBuffer = Uint8Array.from(atob(audio), (c) => c.charCodeAt(0));
+    if (audioBuffer.length < 1024) {
+      return new Response(JSON.stringify({ error: 'Recording too short' }), {
+        status: 422,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
 
     const ext = mimeType?.includes('mp4') || mimeType?.includes('m4a') ? 'm4a' : mimeType?.includes('ogg') ? 'ogg' : 'webm';
     const file = new File([audioBuffer], `recording.${ext}`, { type: mimeType || 'audio/webm' });
@@ -48,6 +55,12 @@ Deno.serve(async (req) => {
     if (!transcript || transcript.length < 3) {
       return new Response(JSON.stringify({ error: 'Transcription empty' }), {
         status: 422,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    if (isCancelIntent(transcript)) {
+      return new Response(JSON.stringify({ cancelled: true }), {
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }
@@ -99,16 +112,20 @@ Deno.serve(async (req) => {
       max_tokens: 1024,
       tools,
       tool_choice: { type: 'any' },
-      system: `You interpret voice commands for a task-tracking app. The user's speech has been transcribed — interpret it generously even if there are transcription errors, filler words, or unusual phrasing. When someone spells something out letter by letter, combine the letters into the word.
+      system: `You interpret voice commands for a task-tracking app. The user's speech has been transcribed — interpret it generously when the intent is clear, even if there are transcription errors or unusual phrasing. When someone spells something out letter by letter, combine the letters into the word.
 
 Use the provided tools to execute what the user asked for. You MUST use tools — never respond with text. You can call multiple tools if the user requested multiple things.
+
+However, do NOT create tasks or log entries from sentence fragments, filler words, or speech that doesn't describe actual work. If the transcript is just trailing thoughts ("it might be", "I think maybe"), background noise transcription, or doesn't contain actionable content, use the ambiguous tool instead.
+
+IMPORTANT: If the user starts describing something but then RETRACTS it within the same transcript ("never mind", "cancel that", "scratch that", "don't record this", "no actually", "forget it"), they changed their mind. Use the ambiguous tool with message "Cancelled" — do NOT execute the action they retracted.
 
 Context:
 - Current task: ${current_task_id ?? 'none'}
 - Current group: ${current_group_id ?? 'none'}
 - Active tasks:\n${taskList || '(none)'}
 - Groups:\n${groupList || '(none)'}
-${intent === 'create_task' ? '\nIMPORTANT: The user clicked the "Create task" button before speaking. They intend to CREATE A NEW TASK. Use create_task unless they explicitly ask for something else (like logging to an existing task). Do NOT log_update to an existing task unless the user clearly references one by name.' : logUpdateContext}`,
+${intent === 'create_task' ? '\nIMPORTANT: The user clicked the "Create task" button before speaking. They intend to CREATE A NEW TASK. Use create_task unless they explicitly ask for something else (like logging to an existing task). Do NOT log_update to an existing task unless the user clearly references one by name.\nHowever, the title MUST describe actionable work. If the transcript is just a sentence fragment, filler words, or trailing thoughts (e.g. "it might be", "I think maybe"), use the ambiguous tool with a message like "Didn\'t catch a task name — try again?"' : logUpdateContext}`,
       messages: [{
         role: 'user',
         content: transcript,

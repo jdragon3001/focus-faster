@@ -125,7 +125,7 @@ export const ipc = {
     return window.electronAPI.submitNewTaskAudio(audioBuffer);
   },
 
-  submitVoiceCommand(audioBuffer: ArrayBuffer, intent?: string): Promise<{ transcript?: string; result?: unknown; error?: string }> {
+  submitVoiceCommand(audioBuffer: ArrayBuffer, intent?: string): Promise<{ transcript?: string; result?: unknown; error?: string; cancelled?: boolean }> {
     return window.electronAPI.submitVoiceCommand(audioBuffer, intent);
   },
 

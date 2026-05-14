@@ -51,7 +51,7 @@ export interface ElectronAPI {
   // Audio
   submitAudio(taskId: string, audioBuffer: ArrayBuffer): Promise<{ transcript: string; logEntry: LogEntry | null }>;
   submitNewTaskAudio(audioBuffer: ArrayBuffer): Promise<{ task?: Task; substeps?: string[]; transcript?: string; error?: string }>;
-  submitVoiceCommand(audioBuffer: ArrayBuffer, intent?: string): Promise<{ transcript?: string; result?: unknown; error?: string }>;
+  submitVoiceCommand(audioBuffer: ArrayBuffer, intent?: string): Promise<{ transcript?: string; result?: unknown; error?: string; cancelled?: boolean }>;
   confirmVoiceCommand(commandId: string, approvedIndices: number[]): Promise<{ operations?: Array<{ op: string; detail: string }>; summary?: string; error?: string }>;
 
   // Voice command events

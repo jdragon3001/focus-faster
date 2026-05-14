@@ -8,7 +8,8 @@ export type VoiceToolName =
   | 'rename_group'
   | 'reorder_group'
   | 'delete_group'
-  | 'quick_complete';
+  | 'quick_complete'
+  | 'ambiguous';
 
 export interface VoiceToolDef {
   name: VoiceToolName;
@@ -140,6 +141,17 @@ export const VOICE_TOOLS: VoiceToolDef[] = [
         group_name: { type: 'string', description: 'Name of the group to file it under (must match an existing group)' },
       },
       required: ['title', 'group_name'],
+    },
+  },
+  {
+    name: 'ambiguous',
+    description: 'Use when you cannot determine a clear action, the transcript is nonsensical, or the user retracted/cancelled what they said (e.g. "never mind", "cancel that", "don\'t record this").',
+    input_schema: {
+      type: 'object',
+      properties: {
+        message: { type: 'string', description: 'Brief explanation of why no action was taken' },
+      },
+      required: ['message'],
     },
   },
 ];

@@ -59,7 +59,7 @@ export function TaskList({ selectedTaskId, onSelectTask }: TaskListProps) {
   const groupDropdownRef = useRef<HTMLDivElement>(null);
 
   // Voice new-task via global voice command
-  const { isRecording: rawIsRecording, duration, phase: rawVoicePhase, error: micError, activeSource, toggle: toggleVoice } = useVoiceCommand();
+  const { isRecording: rawIsRecording, duration, phase: rawVoicePhase, error: micError, activeSource, toggle: toggleVoice, cancel: cancelVoice } = useVoiceCommand();
   const isOwnSource = activeSource === 'create_task';
   const voicePhase = isOwnSource || activeSource === null ? rawVoicePhase : 'idle';
   const isRecording = isOwnSource && rawIsRecording;
@@ -368,6 +368,13 @@ export function TaskList({ selectedTaskId, onSelectTask }: TaskListProps) {
                 <>
                   <span className="w-2 h-2 rounded-sm bg-accent-rose animate-pulse" />
                   <span>{formatRecordingDuration(duration)} — tap to stop</span>
+                  <span
+                    role="button"
+                    onClick={(e) => { e.stopPropagation(); cancelVoice(); }}
+                    className="ml-0.5 text-accent-rose/50 hover:text-accent-rose text-[10px] cursor-pointer"
+                  >
+                    cancel
+                  </span>
                 </>
               ) : voicePhase === 'transcribing' ? (
                 <>

@@ -48,6 +48,10 @@ vi.mock('../../electron/claude', () => ({
   analyzeTranscript: (...args: unknown[]) => mockAnalyzeTranscript(...args),
   parseNewTaskTranscript: (...args: unknown[]) => mockParseNewTaskTranscript(...args),
   generatePeriodSummary: (...args: unknown[]) => mockGeneratePeriodSummary(...args),
+  setAnthropicKey: () => {},
+  isCancelIntent: (text: string) => {
+    return /^cancel|^never\s?mind|^scratch\s+that|don'?t\s+(record|save)/i.test(text.trim());
+  },
 }));
 
 // Mock fs to avoid real I/O in state.ts

@@ -113,6 +113,10 @@ const SYSTEM_PROMPT = `You are the voice command interpreter for a personal task
 
 The user spoke a voice command. Parse it into one or more structured operations.
 
+If the transcript doesn't describe any actionable work — it's just a sentence fragment, filler words, trailing thoughts (e.g. "it might be", "I think maybe", "so yeah"), or background noise — use the "ambiguous" op instead of guessing.
+
+IMPORTANT: If the user starts describing something but then RETRACTS it ("never mind", "cancel that", "scratch that", "don't record this", "no actually", "forget it"), they changed their mind. Use "ambiguous" with a message like "Cancelled" — do NOT execute the action they retracted.
+
 Each operation object MUST have an "op" field. Available op values:
 - "create_task": Fields: op, title (2-8 words), group_name (optional), substeps (optional string array)
 - "log_update": Fields: op, task_id (must be from task list), text (clean past-tense summary)
@@ -174,7 +178,7 @@ function buildUserMessage(
   }
 
   if (intent === 'create_task') {
-    context += '\n\nIMPORTANT: The user clicked the "Create task" button before speaking. They intend to CREATE A NEW TASK. Use create_task unless they explicitly ask for something else (like logging to an existing task). Do NOT log_update to an existing task unless the user clearly references one by name.';
+    context += '\n\nIMPORTANT: The user clicked the "Create task" button before speaking. They intend to CREATE A NEW TASK. Use create_task unless they explicitly ask for something else (like logging to an existing task). Do NOT log_update to an existing task unless the user clearly references one by name.\nHowever, the title MUST describe actionable work — something you\'d write on a to-do list. If the transcript is just a sentence fragment, filler words, trailing thoughts (e.g. "it might be", "I think maybe", "so yeah"), or doesn\'t describe a specific task, use ambiguous with a message like "Didn\'t catch a task name — try again?"';
   } else if (intent === 'log_update' && focusedTask) {
     const substeps = db.getSubsteps(focusedTask.id);
     const substepList = substeps.length > 0
@@ -557,7 +561,7 @@ import { getToolsByName } from '../supabase/functions/_shared/voice-tools';
 const TOOLS = getToolsByName([
   'create_task', 'complete_task', 'move_task', 'rename_task',
   'log_update', 'create_group', 'rename_group', 'delete_group',
-  'quick_complete',
+  'quick_complete', 'ambiguous',
 ]);
 
 function toolUseToVoiceOps(response: Anthropic.Messages.Message): VoiceOp[] {
@@ -596,7 +600,11 @@ export async function executeVoiceCommand(
     max_tokens: 1024,
     tools: TOOLS,
     tool_choice: { type: 'any' },
-    system: `You interpret voice commands for a task-tracking app. The user's speech has been transcribed — interpret it generously. Use the provided tools to execute what the user asked for. You can call multiple tools for multiple requests.`,
+    system: `You interpret voice commands for a task-tracking app. The user's speech has been transcribed — interpret it generously when the intent is clear. Use the provided tools to execute what the user asked for. You can call multiple tools for multiple requests.
+
+However, do NOT create tasks or log entries from sentence fragments, filler words, or speech that doesn't describe actual work. If the transcript is just trailing thoughts ("it might be", "I think maybe"), background noise transcription, or doesn't contain actionable content, use the ambiguous tool instead.
+
+IMPORTANT: If the user starts describing something but then RETRACTS it within the same transcript ("never mind", "cancel that", "scratch that", "don't record this", "no actually", "forget it"), they changed their mind. Use the ambiguous tool with message "Cancelled" — do NOT execute the action they retracted.`,
     messages: [{ role: 'user', content: userMessage }],
   });
 

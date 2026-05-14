@@ -82,6 +82,28 @@ export function validateRecording(result: RecordingResult): string | null {
   return null;
 }
 
+export function cancelRecording(): void {
+  if (!recording) return;
+  if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+    mediaRecorder.onstop = null;
+    mediaRecorder.stop();
+  }
+  if (mediaStream) {
+    mediaStream.getTracks().forEach((track) => track.stop());
+  }
+  if (audioContext) {
+    audioContext.close().catch(() => {});
+  }
+  mediaRecorder = null;
+  audioContext = null;
+  analyserNode = null;
+  mediaStream = null;
+  audioChunks = [];
+  recording = false;
+  peakLevel = 0;
+  recordingStartTime = 0;
+}
+
 export async function stopRecording(): Promise<RecordingResult> {
   if (!recording || !mediaRecorder) {
     throw new Error('Not recording');

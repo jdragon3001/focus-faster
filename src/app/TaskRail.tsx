@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import type { Task, Group } from '../shared/types';
 import { ipc } from '../lib/ipc';
 import { useStore } from '../lib/store';
-import { startRecording, stopRecording } from '../lib/audio';
+import { startRecording, stopRecording, cancelRecording } from '../lib/audio';
 
 interface ContextMenu {
   taskId: string;
@@ -142,6 +142,15 @@ export function TaskRail({ selectedTaskId, onSelectTask, onShowSettings, onShowR
     }
   };
 
+  const handleVoiceCancelRecording = () => {
+    cancelRecording();
+    if (voiceDurationRef.current) clearInterval(voiceDurationRef.current);
+    setIsVoiceRecording(false);
+    setVoiceDuration(0);
+    setVoiceError(null);
+    setVoiceSummary(null);
+  };
+
   const handleVoiceCreate = async () => {
     if (isVoiceRecording) {
       if (voiceDurationRef.current) clearInterval(voiceDurationRef.current);
@@ -155,7 +164,9 @@ export function TaskRail({ selectedTaskId, onSelectTask, onShowSettings, onShowR
           return;
         }
         const res = await ipc.submitVoiceCommand(result.buffer, 'create_task');
-        if (res.error) {
+        if (res.cancelled) {
+          // Voice cancel — silently reset
+        } else if (res.error) {
           setVoiceError(res.error);
         }
       } catch {
@@ -514,6 +525,13 @@ export function TaskRail({ selectedTaskId, onSelectTask, onShowSettings, onShowR
                 <>
                   <span className="w-2 h-2 rounded-sm bg-accent-rose animate-pulse" />
                   <span>{voiceDuration}s — tap to stop</span>
+                  <span
+                    role="button"
+                    onClick={(e) => { e.stopPropagation(); handleVoiceCancelRecording(); }}
+                    className="ml-0.5 text-accent-rose/50 hover:text-accent-rose text-[10px] cursor-pointer"
+                  >
+                    cancel
+                  </span>
                 </>
               ) : isVoiceProcessing ? (
                 <>

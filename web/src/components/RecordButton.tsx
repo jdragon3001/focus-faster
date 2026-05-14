@@ -9,7 +9,7 @@ interface RecordButtonProps {
 }
 
 export function RecordButton({ taskId }: RecordButtonProps) {
-  const { isRecording, duration, error, startRecording, stopRecording } = useAudioRecorder();
+  const { isRecording, duration, error, startRecording, stopRecording, cancelRecording } = useAudioRecorder();
   const [isTranscribing, setIsTranscribing] = useState(false);
   const addToast = useToastStore((s) => s.addToast);
 
@@ -21,7 +21,10 @@ export function RecordButton({ taskId }: RecordButtonProps) {
 
   const handleStop = async () => {
     const blob = await stopRecording();
-    if (blob.size === 0) return;
+    if (blob.size === 0) {
+      addToast('No audio captured — try again', 'error');
+      return;
+    }
 
     setIsTranscribing(true);
     const arrayBuffer = await blob.arrayBuffer();
@@ -57,13 +60,21 @@ export function RecordButton({ taskId }: RecordButtonProps) {
 
   if (isRecording) {
     return (
-      <button
-        onClick={handleStop}
-        className="px-4 py-2 rounded-lg bg-accent-rose/20 text-accent-rose hover:bg-accent-rose/30 text-sm font-medium transition-colors flex items-center gap-2"
-      >
-        <span className="w-2 h-2 rounded-full bg-accent-rose animate-pulse" />
-        {formatDuration(duration)} — Stop
-      </button>
+      <div className="flex items-center gap-2">
+        <button
+          onClick={handleStop}
+          className="px-4 py-2 rounded-lg bg-accent-rose/20 text-accent-rose hover:bg-accent-rose/30 text-sm font-medium transition-colors flex items-center gap-2"
+        >
+          <span className="w-2 h-2 rounded-full bg-accent-rose animate-pulse" />
+          {formatDuration(duration)} — Stop
+        </button>
+        <button
+          onClick={cancelRecording}
+          className="px-2 py-2 text-xs text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition-colors"
+        >
+          Cancel
+        </button>
+      </div>
     );
   }
 

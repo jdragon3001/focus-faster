@@ -8,7 +8,7 @@ function formatDuration(secs: number): string {
 }
 
 export function VoiceCommandButton() {
-  const { phase: rawPhase, transcript, summary, error, duration, activeSource, toggle, reset } = useVoiceCommand();
+  const { phase: rawPhase, transcript, summary, error, duration, activeSource, toggle, cancel, reset } = useVoiceCommand();
   const [isHovered, setIsHovered] = useState(false);
 
   const isOwnSource = activeSource === 'global' || activeSource === null;
@@ -27,6 +27,15 @@ export function VoiceCommandButton() {
         <div className="hidden md:block w-24 h-12" />
       )}
 
+      {/* Cancel hint during recording */}
+      {phase === 'recording' && (
+        <button
+          onClick={cancel}
+          className="mb-1.5 px-2.5 py-1 rounded-full bg-slate-800/80 border border-white/10 text-[10px] text-slate-400 hover:text-slate-200 transition-colors animate-in fade-in duration-300"
+        >
+          cancel
+        </button>
+      )}
       {/* Popover feedback */}
       {(phase === 'transcribing' || phase === 'analyzing') && (
         <div className="mb-2 bg-slate-800 border border-white/10 rounded-lg px-3 py-2 text-xs max-w-[220px] shadow-xl animate-in fade-in slide-in-from-bottom-2 duration-200">
