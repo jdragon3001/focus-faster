@@ -110,7 +110,7 @@ function InlineVoiceMic({ isEmpty }: { isEmpty: boolean }) {
                   ? 'bg-accent-green/15 text-accent-green'
                   : phase === 'error'
                     ? 'bg-accent-rose/10 text-accent-rose'
-                    : 'bg-accent-purple/10 text-accent-purple hover:bg-accent-purple/20 hover:scale-[1.02]'
+                    : 'bg-accent-blue/10 text-accent-blue hover:bg-accent-blue/20 hover:scale-[1.02]'
           }`}
         >
           {phase === 'recording' ? (
@@ -190,7 +190,7 @@ function InlineVoiceMic({ isEmpty }: { isEmpty: boolean }) {
           <span className="truncate max-w-[200px]">{error}</span>
         ) : (
           <svg
-            className="w-5 h-5 text-accent-purple/60 hover:text-accent-purple transition-colors"
+            className="w-5 h-5 text-accent-blue/60 hover:text-accent-blue transition-colors"
             fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}
           >
             <path strokeLinecap="round" strokeLinejoin="round" d="M19 11a7 7 0 01-14 0m7 7v4m-4 0h8M12 1a3 3 0 00-3 3v7a3 3 0 006 0V4a3 3 0 00-3-3z" />
@@ -250,7 +250,7 @@ export function LogTimeline() {
         <div className="flex bg-slate-100 dark:bg-slate-800/50 rounded p-0.5 gap-0.5">
           <button
             onClick={() => setGroupMode('days')}
-            className={`px-1.5 py-0.5 rounded text-[9px] transition-colors ${
+            className={`px-2.5 py-1 md:px-1.5 md:py-0.5 rounded text-xs md:text-[9px] transition-colors ${
               groupMode === 'days'
                 ? 'bg-white text-slate-700 shadow-sm dark:bg-white/10 dark:text-slate-300'
                 : 'text-slate-400 hover:text-slate-600 dark:text-slate-600 dark:hover:text-slate-500'
@@ -260,7 +260,7 @@ export function LogTimeline() {
           </button>
           <button
             onClick={() => setGroupMode('hours')}
-            className={`px-1.5 py-0.5 rounded text-[9px] transition-colors ${
+            className={`px-2.5 py-1 md:px-1.5 md:py-0.5 rounded text-xs md:text-[9px] transition-colors ${
               groupMode === 'hours'
                 ? 'bg-white text-slate-700 shadow-sm dark:bg-white/10 dark:text-slate-300'
                 : 'text-slate-400 hover:text-slate-600 dark:text-slate-600 dark:hover:text-slate-500'
@@ -301,7 +301,7 @@ export function LogTimeline() {
                   >
                     {/* Timeline column */}
                     <div className="flex flex-col items-center w-5 flex-shrink-0 mr-2.5">
-                      <div className="w-1.5 h-1.5 rounded-full bg-accent-purple/40 dark:bg-accent-purple/30 mt-2.5 flex-shrink-0" />
+                      <div className="w-1.5 h-1.5 rounded-full bg-accent-blue/40 dark:bg-accent-blue/30 mt-2.5 flex-shrink-0" />
                       {!isLast && (
                         <div className="w-px flex-1 bg-slate-200 dark:bg-white/8 my-0.5" />
                       )}
@@ -338,7 +338,7 @@ export function LogTimeline() {
                           <div className="flex items-center gap-1 flex-shrink-0 mt-0.5">
                             <button
                               onClick={(e) => { e.stopPropagation(); handleStartEdit(entry); }}
-                              className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition-opacity"
+                              className="opacity-60 md:opacity-0 md:group-hover:opacity-100 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition-opacity p-1"
                               title="Edit"
                             >
                               <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -347,7 +347,7 @@ export function LogTimeline() {
                             </button>
                             <button
                               onClick={(e) => { e.stopPropagation(); deleteLogEntry(entry.id); }}
-                              className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-red-400 transition-opacity"
+                              className="opacity-60 md:opacity-0 md:group-hover:opacity-100 text-slate-400 hover:text-red-400 transition-opacity p-1"
                               title="Delete"
                             >
                               <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>

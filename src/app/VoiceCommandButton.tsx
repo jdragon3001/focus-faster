@@ -185,8 +185,8 @@ export function VoiceCommandButton() {
                 : phase === 'error'
                   ? 'bg-accent-rose/50 hover:bg-accent-rose/70'
                   : showExpanded
-                    ? 'bg-accent-purple/80 hover:bg-accent-purple'
-                    : 'bg-accent-purple/30 hover:bg-accent-purple/50'
+                    ? 'bg-accent-blue/80 hover:bg-accent-blue'
+                    : 'bg-accent-blue/30 hover:bg-accent-blue/50'
         }`}
         style={{
           transitionDuration: showExpanded ? '300ms' : '400ms',

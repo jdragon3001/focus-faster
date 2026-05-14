@@ -104,7 +104,7 @@ export function Settings() {
                   name="theme"
                   checked={currentTheme === option.value}
                   onChange={() => updateSetting('theme', option.value)}
-                  className="accent-accent-purple"
+                  className="accent-accent-blue"
                 />
                 <span className="text-sm text-slate-700 dark:text-slate-300">{option.label}</span>
               </label>
@@ -182,7 +182,7 @@ export function Settings() {
                 )}
                 <button
                   onClick={() => startEditGroup(g.id, g.name)}
-                  className="md:opacity-0 md:group-hover/group:opacity-100 text-slate-400 hover:text-accent-purple text-xs transition-opacity"
+                  className="md:opacity-0 md:group-hover/group:opacity-100 text-slate-400 hover:text-accent-blue text-xs transition-opacity"
                   title="Rename"
                 >
                   <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -205,7 +205,7 @@ export function Settings() {
               onChange={(e) => setNewGroupName(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter') handleCreateGroup(); }}
               placeholder="New group..."
-              className="w-full bg-transparent border border-dashed border-slate-300 dark:border-white/10 text-slate-700 dark:text-slate-300 placeholder:text-slate-400 dark:placeholder:text-slate-600 rounded-md px-2.5 py-1.5 text-xs outline-none focus:border-accent-purple/50 transition-colors"
+              className="w-full bg-transparent border border-dashed border-slate-300 dark:border-white/10 text-slate-700 dark:text-slate-300 placeholder:text-slate-400 dark:placeholder:text-slate-600 rounded-md px-2.5 py-1.5 text-xs outline-none focus:border-accent-blue/50 transition-colors"
             />
           </div>
         </section>
@@ -224,7 +224,7 @@ export function Settings() {
                   name="completionBehavior"
                   checked={taskCompletionBehavior === option.value}
                   onChange={() => updateSetting('taskCompletionBehavior', option.value)}
-                  className="mt-0.5 accent-accent-purple"
+                  className="mt-0.5 accent-accent-blue"
                 />
                 <div>
                   <div className="text-sm text-slate-700 dark:text-slate-300">{option.label}</div>

@@ -207,7 +207,7 @@ export function TaskList({ selectedTaskId, onSelectTask }: TaskListProps) {
                   onClick={() => { setActiveGroup(null); setGroupDropdownOpen(false); }}
                   className={`w-full text-left px-3 py-1.5 text-sm transition-colors ${
                     !activeGroupId
-                      ? 'text-accent-purple bg-accent-purple/10'
+                      ? 'text-accent-blue bg-accent-blue/10'
                       : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10'
                   }`}
                 >
@@ -242,7 +242,7 @@ export function TaskList({ selectedTaskId, onSelectTask }: TaskListProps) {
                       dragGroupId === g.id ? 'opacity-40' : ''
                     } ${
                       activeGroupId === g.id
-                        ? 'bg-accent-purple/10'
+                        ? 'bg-accent-blue/10'
                         : dragGroupId ? 'hover:bg-slate-200 dark:hover:bg-white/15' : 'hover:bg-slate-100 dark:hover:bg-white/10'
                     }`}
                   >
@@ -280,7 +280,7 @@ export function TaskList({ selectedTaskId, onSelectTask }: TaskListProps) {
                         onClick={() => { setActiveGroup(g.id); setGroupDropdownOpen(false); setEditingGroupId(null); }}
                         className={`flex-1 text-left text-sm truncate ${
                           activeGroupId === g.id
-                            ? 'text-accent-purple'
+                            ? 'text-accent-blue'
                             : 'text-slate-700 dark:text-slate-300'
                         }`}
                       >
@@ -289,7 +289,7 @@ export function TaskList({ selectedTaskId, onSelectTask }: TaskListProps) {
                     )}
                     <button
                       onClick={(e) => { e.stopPropagation(); setEditingGroupId(g.id); setEditGroupName(g.name); }}
-                      className="opacity-0 group-hover/gitem:opacity-100 text-slate-400 hover:text-accent-purple text-xs transition-opacity ml-1 flex-shrink-0"
+                      className="opacity-0 group-hover/gitem:opacity-100 text-slate-400 hover:text-accent-blue text-xs transition-opacity ml-1 flex-shrink-0"
                       title="Rename"
                     >
                       <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -327,7 +327,7 @@ export function TaskList({ selectedTaskId, onSelectTask }: TaskListProps) {
               <button
                 key={s}
                 onClick={() => setCompletionFilter(s)}
-                className={`px-1.5 py-0.5 rounded text-[9px] font-medium transition-colors ${
+                className={`px-3 py-1 md:px-1.5 md:py-0.5 rounded text-xs md:text-[9px] font-medium transition-colors ${
                   completionFilter === s
                     ? 'bg-white dark:bg-white/10 text-slate-700 dark:text-slate-300 shadow-sm'
                     : 'text-slate-400 dark:text-slate-600 dark:hover:text-slate-500 hover:text-slate-600'
@@ -345,7 +345,7 @@ export function TaskList({ selectedTaskId, onSelectTask }: TaskListProps) {
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           placeholder="Search tasks..."
-          className="w-full bg-slate-100 dark:bg-slate-800/50 border border-slate-200 dark:border-white/5 text-slate-700 dark:text-slate-300 placeholder:text-slate-400 dark:placeholder:text-slate-600 rounded-md px-2.5 py-1 text-xs outline-none focus:border-slate-400 dark:focus:border-slate-600 transition-colors"
+          className="w-full bg-slate-100 dark:bg-slate-800/50 border border-slate-200 dark:border-white/5 text-slate-700 dark:text-slate-300 placeholder:text-slate-400 dark:placeholder:text-slate-600 rounded-md px-2.5 py-2 md:py-1 text-sm md:text-xs outline-none focus:border-slate-400 dark:focus:border-slate-600 transition-colors"
         />
       </div>
 
@@ -356,12 +356,12 @@ export function TaskList({ selectedTaskId, onSelectTask }: TaskListProps) {
             <button
               onClick={handleVoiceNewTask}
               disabled={voicePhase === 'transcribing'}
-              className={`flex-1 flex items-center justify-center gap-2 py-1.5 rounded-md text-xs font-medium transition-colors ${
+              className={`flex-1 flex items-center justify-center gap-2 py-2.5 md:py-1.5 rounded-md text-xs font-medium transition-colors ${
                 isRecording
                   ? 'bg-accent-rose/15 text-accent-rose hover:bg-accent-rose/25'
                   : voicePhase === 'transcribing'
                     ? 'bg-slate-100 dark:bg-slate-800/50 text-slate-400 cursor-wait'
-                    : 'bg-accent-purple/10 text-accent-purple hover:bg-accent-purple/20'
+                    : 'bg-accent-blue/10 text-accent-blue hover:bg-accent-blue/20'
               }`}
             >
               {isRecording ? (
@@ -398,7 +398,7 @@ export function TaskList({ selectedTaskId, onSelectTask }: TaskListProps) {
           <div className="flex items-center gap-1.5">
             <button
               onClick={() => setCreateMode('voice')}
-              className="flex-shrink-0 p-1.5 text-slate-400 hover:text-accent-purple transition-colors"
+              className="flex-shrink-0 p-1.5 text-slate-400 hover:text-accent-blue transition-colors"
               title="Switch to voice mode"
             >
               <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -419,7 +419,7 @@ export function TaskList({ selectedTaskId, onSelectTask }: TaskListProps) {
               <button
                 onClick={handleCreateTask}
                 disabled={isCreating}
-                className="flex-shrink-0 p-1.5 text-accent-purple hover:text-accent-purple/80 transition-colors disabled:opacity-50"
+                className="flex-shrink-0 p-1.5 text-accent-blue hover:text-accent-blue/80 transition-colors disabled:opacity-50"
               >
                 <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
                   <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
@@ -481,7 +481,7 @@ export function TaskList({ selectedTaskId, onSelectTask }: TaskListProps) {
                 <div
                   key={task.id}
                   onContextMenu={(e) => handleContextMenu(e, task.id)}
-                  className={`group/task w-full text-left px-2.5 py-1.5 rounded-md text-sm flex items-center gap-2 transition-colors cursor-pointer ${
+                  className={`group/task w-full text-left px-3 md:px-2.5 py-2.5 md:py-1.5 rounded-md text-base md:text-sm flex items-center gap-2 transition-colors cursor-pointer ${
                     selectedTaskId === task.id
                       ? 'bg-slate-200 dark:bg-white/10 text-slate-900 dark:text-slate-100'
                       : task.ended_at
@@ -493,18 +493,18 @@ export function TaskList({ selectedTaskId, onSelectTask }: TaskListProps) {
                   {/* Checkbox / status indicator */}
                   <button
                     onClick={(e) => toggleSelect(task.id, e)}
-                    className={`flex-shrink-0 text-xs relative w-4 h-4 flex items-center justify-center cursor-pointer transition-colors ${
+                    className={`flex-shrink-0 text-xs relative w-5 h-5 md:w-4 md:h-4 flex items-center justify-center cursor-pointer transition-colors ${
                       selectedIds.has(task.id)
-                        ? 'bg-accent-purple/20 text-accent-purple border border-accent-purple/40 rounded'
+                        ? 'bg-accent-blue/20 text-accent-blue border border-accent-blue/40 rounded'
                         : task.ended_at
                           ? 'text-accent-green/50'
                           : selectedTaskId === task.id
-                            ? 'text-accent-purple'
+                            ? 'text-accent-blue'
                             : 'text-slate-600'
                     }`}
                   >
                     {selectedIds.has(task.id) ? (
-                      <svg className="w-2.5 h-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
+                      <svg className="w-3 h-3 md:w-2.5 md:h-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
                         <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
                       </svg>
                     ) : task.ended_at ? '\u2713' : selectedTaskId === task.id ? '\u25CF' : '\u25CB'}
@@ -523,7 +523,7 @@ export function TaskList({ selectedTaskId, onSelectTask }: TaskListProps) {
                   {/* Three-dot menu */}
                   <button
                     onClick={(e) => { e.stopPropagation(); setContextMenu({ taskId: task.id, x: e.clientX, y: e.clientY }); }}
-                    className="flex-shrink-0 opacity-0 group-hover/task:opacity-100 transition-opacity text-slate-500 hover:text-slate-300 px-0.5"
+                    className="flex-shrink-0 opacity-60 md:opacity-0 md:group-hover/task:opacity-100 transition-opacity text-slate-500 hover:text-slate-300 px-0.5"
                   >
                     {'\u22EF'}
                   </button>
@@ -560,7 +560,7 @@ export function TaskList({ selectedTaskId, onSelectTask }: TaskListProps) {
       <div className="px-4 py-3 border-t border-slate-200 dark:border-white/5 flex-shrink-0 flex items-center gap-3">
         <Link
           to="/reports"
-          className="text-slate-400 hover:text-slate-600 dark:text-slate-600 dark:hover:text-slate-400 transition-colors"
+          className="p-2 text-slate-400 hover:text-slate-600 dark:text-slate-600 dark:hover:text-slate-400 transition-colors"
           title="Reports"
         >
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -571,7 +571,7 @@ export function TaskList({ selectedTaskId, onSelectTask }: TaskListProps) {
         </Link>
         <Link
           to="/settings"
-          className="text-slate-400 hover:text-slate-600 dark:text-slate-600 dark:hover:text-slate-400 transition-colors"
+          className="p-2 text-slate-400 hover:text-slate-600 dark:text-slate-600 dark:hover:text-slate-400 transition-colors"
           title="Settings"
         >
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">

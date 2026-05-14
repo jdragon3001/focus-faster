@@ -106,7 +106,7 @@ export function ToastContainer() {
             <ToastCard key={toast.id}>
               <p className="text-sm text-slate-700 dark:text-slate-200 mb-3 leading-relaxed">
                 Sounds like this belongs to{' '}
-                <span className="font-medium text-accent-purple">&lsquo;{suggestedTaskTitle}&rsquo;</span>. Switch?
+                <span className="font-medium text-accent-blue">&lsquo;{suggestedTaskTitle}&rsquo;</span>. Switch?
               </p>
               <div className="flex gap-2 justify-end">
                 <button onClick={() => dismiss(toast.id)} className={dismissBtn}>Keep here</button>
@@ -120,7 +120,7 @@ export function ToastContainer() {
           <ToastCard key={toast.id}>
             <p className="text-sm text-slate-700 dark:text-slate-200 mb-3 leading-relaxed">
               &lsquo;{newTaskTitle}&rsquo; sounds like{' '}
-              <span className="font-medium text-accent-purple">&lsquo;{existingTaskTitle}&rsquo;</span>. Use the existing one?
+              <span className="font-medium text-accent-blue">&lsquo;{existingTaskTitle}&rsquo;</span>. Use the existing one?
             </p>
             <div className="flex gap-2 justify-end">
               <button onClick={() => dismiss(toast.id)} className={dismissBtn}>Keep both</button>
@@ -148,4 +148,4 @@ const dismissBtn =
   'px-3 py-1.5 rounded-md text-xs text-slate-500 hover:text-slate-700 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-white/5 transition-colors';
 
 const acceptBtn =
-  'px-3 py-1.5 rounded-md text-xs font-medium bg-accent-purple/15 text-accent-purple hover:bg-accent-purple/25 border border-accent-purple/25 transition-colors';
+  'px-3 py-1.5 rounded-md text-xs font-medium bg-accent-blue/15 text-accent-blue hover:bg-accent-blue/25 border border-accent-blue/25 transition-colors';

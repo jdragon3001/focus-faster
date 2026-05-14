@@ -342,7 +342,7 @@ export function TaskRail({ selectedTaskId, onSelectTask, onShowSettings, onShowR
                   onClick={() => handleSetActiveGroup(null)}
                   className={`w-full text-left px-3 py-1.5 text-sm transition-colors ${
                     !activeGroupId
-                      ? 'text-accent-purple bg-accent-purple/10'
+                      ? 'text-accent-blue bg-accent-blue/10'
                       : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10'
                   }`}
                 >
@@ -376,7 +376,7 @@ export function TaskRail({ selectedTaskId, onSelectTask, onShowSettings, onShowR
                       dragGroupId === g.id ? 'opacity-40' : ''
                     } ${
                       activeGroupId === g.id
-                        ? 'bg-accent-purple/10'
+                        ? 'bg-accent-blue/10'
                         : dragGroupId ? 'hover:bg-slate-200 dark:hover:bg-white/15' : 'hover:bg-slate-100 dark:hover:bg-white/10'
                     }`}
                   >
@@ -413,7 +413,7 @@ export function TaskRail({ selectedTaskId, onSelectTask, onShowSettings, onShowR
                       <button
                         onClick={() => { handleSetActiveGroup(g.id); setGroupDropdownOpen(false); }}
                         className={`flex-1 text-left text-sm truncate ${
-                          activeGroupId === g.id ? 'text-accent-purple' : 'text-slate-700 dark:text-slate-300'
+                          activeGroupId === g.id ? 'text-accent-blue' : 'text-slate-700 dark:text-slate-300'
                         }`}
                       >
                         {g.name}
@@ -421,7 +421,7 @@ export function TaskRail({ selectedTaskId, onSelectTask, onShowSettings, onShowR
                     )}
                     <button
                       onClick={(e) => { e.stopPropagation(); setEditingGroupId(g.id); setEditGroupName(g.name); }}
-                      className="opacity-0 group-hover/gitem:opacity-100 text-slate-400 hover:text-accent-purple text-xs transition-opacity ml-1 flex-shrink-0"
+                      className="opacity-0 group-hover/gitem:opacity-100 text-slate-400 hover:text-accent-blue text-xs transition-opacity ml-1 flex-shrink-0"
                       title="Rename"
                     >
                       <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -500,7 +500,7 @@ export function TaskRail({ selectedTaskId, onSelectTask, onShowSettings, onShowR
                     ? 'bg-accent-rose/15 text-accent-rose hover:bg-accent-rose/25'
                     : isVoiceProcessing
                       ? 'bg-slate-100 dark:bg-slate-800/50 text-slate-400 cursor-wait'
-                      : 'bg-accent-purple/10 text-accent-purple hover:bg-accent-purple/20'
+                      : 'bg-accent-blue/10 text-accent-blue hover:bg-accent-blue/20'
               }`}
             >
               {voiceSummary ? (
@@ -544,7 +544,7 @@ export function TaskRail({ selectedTaskId, onSelectTask, onShowSettings, onShowR
           <div className="flex items-center gap-1.5">
             <button
               onClick={() => setCreateMode('voice')}
-              className="flex-shrink-0 p-1.5 text-slate-400 hover:text-accent-purple transition-colors"
+              className="flex-shrink-0 p-1.5 text-slate-400 hover:text-accent-blue transition-colors"
               title="Switch to voice mode"
             >
               <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -563,7 +563,7 @@ export function TaskRail({ selectedTaskId, onSelectTask, onShowSettings, onShowR
             {newTaskTitle.trim() && (
               <button
                 onClick={handleCreateTaskTyped}
-                className="flex-shrink-0 p-1.5 text-accent-purple hover:text-accent-purple/80 transition-colors"
+                className="flex-shrink-0 p-1.5 text-accent-blue hover:text-accent-blue/80 transition-colors"
               >
                 <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
                   <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />

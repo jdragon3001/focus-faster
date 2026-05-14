@@ -22,7 +22,7 @@ export function EmptyState() {
         </p>
         <button
           onClick={handleCreate}
-          className="px-5 py-2.5 rounded-lg bg-accent-purple/20 text-accent-purple hover:bg-accent-purple/30 transition-colors text-sm font-medium"
+          className="px-5 py-2.5 rounded-lg bg-accent-blue/20 text-accent-blue hover:bg-accent-blue/30 transition-colors text-sm font-medium"
           style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
         >
           + Create a Task

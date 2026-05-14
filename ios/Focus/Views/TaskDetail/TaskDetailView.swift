@@ -200,7 +200,7 @@ struct TaskDetailView: View {
             .foregroundStyle(FocusColor.textOnAccent)
             .padding(.horizontal, FocusSpacing.xl)
             .padding(.vertical, FocusSpacing.md)
-            .background(FocusColor.accentPurple)
+            .background(FocusColor.accentBlue)
             .clipShape(RoundedRectangle(cornerRadius: FocusRadius.md))
         }
         .padding(.bottom, FocusSpacing.xl)

@@ -69,7 +69,7 @@ export function Register() {
           <button
             type="submit"
             disabled={loading}
-            className="w-full px-4 py-2 rounded-lg bg-accent-purple/20 text-accent-purple hover:bg-accent-purple/30 text-sm font-medium transition-colors disabled:opacity-50"
+            className="w-full px-4 py-2 rounded-lg bg-accent-blue/20 text-accent-blue hover:bg-accent-blue/30 text-sm font-medium transition-colors disabled:opacity-50"
           >
             {loading ? 'Creating account...' : 'Create account'}
           </button>
@@ -77,7 +77,7 @@ export function Register() {
 
         <p className="mt-6 text-center text-sm text-text-secondary">
           Already have an account?{' '}
-          <Link to="/login" className="text-accent-purple hover:underline">Sign in</Link>
+          <Link to="/login" className="text-accent-blue hover:underline">Sign in</Link>
         </p>
       </div>
     </div>

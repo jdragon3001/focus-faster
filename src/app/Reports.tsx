@@ -181,7 +181,7 @@ export function Reports({ onClose }: ReportsProps) {
               onClick={() => setPreset(p.key)}
               className={`px-2.5 py-1 rounded text-[11px] transition-colors ${
                 preset === p.key
-                  ? 'bg-accent-purple/15 text-accent-purple font-medium'
+                  ? 'bg-accent-blue/15 text-accent-blue font-medium'
                   : 'text-slate-500 hover:text-slate-700 dark:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5'
               }`}
             >
@@ -208,7 +208,7 @@ export function Reports({ onClose }: ReportsProps) {
               <button
                 onClick={handleGenerateSummary}
                 disabled={isSummarizing}
-                className="text-[11px] text-accent-purple hover:text-accent-purple/80 transition-colors disabled:opacity-50"
+                className="text-[11px] text-accent-blue hover:text-accent-blue/80 transition-colors disabled:opacity-50"
               >
                 {isSummarizing ? 'Generating...' : summary ? 'Regenerate summary' : 'Generate AI summary'}
               </button>
@@ -241,7 +241,7 @@ export function Reports({ onClose }: ReportsProps) {
           <>
             {/* Summary */}
             {summary && (
-              <div className="mb-5 p-4 rounded-lg bg-accent-purple/[0.04] dark:bg-accent-purple/[0.06] border border-accent-purple/10">
+              <div className="mb-5 p-4 rounded-lg bg-accent-blue/[0.04] dark:bg-accent-blue/[0.06] border border-accent-blue/10">
                 <p className="text-[13px] leading-relaxed text-slate-700 dark:text-slate-200">{summary}</p>
               </div>
             )}

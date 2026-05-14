@@ -86,12 +86,12 @@ export function LogComposer({ taskId }: LogComposerProps) {
         disabled={transcribing}
         aria-label={isRecording ? 'Stop recording' : 'Start voice log'}
         aria-pressed={isRecording}
-        className={`relative flex items-center justify-center w-[72px] h-[72px] rounded-full transition-all outline-none focus-visible:ring-2 focus-visible:ring-accent-purple/60 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-slate-900 ${
+        className={`relative flex items-center justify-center w-[72px] h-[72px] rounded-full transition-all outline-none focus-visible:ring-2 focus-visible:ring-accent-blue/60 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-slate-900 ${
           isRecording
             ? 'bg-accent-rose/20 text-accent-rose'
             : transcribing
               ? 'bg-slate-200 dark:bg-slate-800 text-slate-400 cursor-wait'
-              : 'bg-accent-purple/15 hover:bg-accent-purple/25 text-accent-purple active:scale-95 shadow-sm'
+              : 'bg-accent-blue/15 hover:bg-accent-blue/25 text-accent-blue active:scale-95 shadow-sm'
         }`}
       >
         {isRecording ? (
@@ -128,12 +128,12 @@ export function LogComposer({ taskId }: LogComposerProps) {
             onKeyDown={(e) => { if (e.key === 'Enter') handleSend(); if (e.key === 'Escape') { setTypeMode(false); setText(''); } }}
             placeholder="Type a log entry…"
             disabled={sending}
-            className="flex-1 min-w-0 bg-slate-100 dark:bg-slate-800/50 border border-slate-200 dark:border-white/5 text-slate-700 dark:text-slate-300 placeholder:text-slate-400 dark:placeholder:text-slate-600 rounded-lg px-3 py-2 text-sm outline-none focus:border-accent-purple/50 transition-colors disabled:opacity-50"
+            className="flex-1 min-w-0 bg-slate-100 dark:bg-slate-800/50 border border-slate-200 dark:border-white/5 text-slate-700 dark:text-slate-300 placeholder:text-slate-400 dark:placeholder:text-slate-600 rounded-lg px-3 py-2 text-sm outline-none focus:border-accent-blue/50 transition-colors disabled:opacity-50"
           />
           <button
             onClick={handleSend}
             disabled={sending || !text.trim()}
-            className="px-3 py-2 rounded-lg bg-accent-purple/20 text-accent-purple hover:bg-accent-purple/30 text-sm font-medium transition-colors disabled:opacity-40 flex-shrink-0"
+            className="px-3 py-2 rounded-lg bg-accent-blue/20 text-accent-blue hover:bg-accent-blue/30 text-sm font-medium transition-colors disabled:opacity-40 flex-shrink-0"
             aria-label="Send log entry"
           >
             {sending ? '…' : 'Send'}

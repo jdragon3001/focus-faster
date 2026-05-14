@@ -61,15 +61,15 @@ export function Dashboard() {
   return (
     <div className="h-dvh flex overflow-hidden overscroll-none">
       <div
-        className={`${selectedTaskId ? 'hidden md:flex' : 'flex'} flex-shrink-0`}
-        style={{ width: sidebarWidth }}
+        className={`${selectedTaskId ? 'hidden md:flex' : 'flex'} w-full md:w-[var(--sidebar-w)] md:flex-shrink-0`}
+        style={{ '--sidebar-w': `${sidebarWidth}px` } as React.CSSProperties}
       >
         <TaskList selectedTaskId={selectedTaskId} onSelectTask={setSelectedTaskId} />
       </div>
       {/* Drag handle */}
       <div
         onMouseDown={handleMouseDown}
-        className="hidden md:flex w-1 flex-shrink-0 cursor-col-resize hover:bg-accent-purple/20 active:bg-accent-purple/30 transition-colors"
+        className="hidden md:flex w-1 flex-shrink-0 cursor-col-resize hover:bg-accent-blue/20 active:bg-accent-blue/30 transition-colors"
       />
       <div className={`${selectedTaskId ? 'flex' : 'hidden md:flex'} flex-1 min-w-0`}>
         <TaskDetail selectedTaskId={selectedTaskId} onSelectTask={setSelectedTaskId} />

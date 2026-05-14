@@ -98,14 +98,14 @@ struct ReportsView: View {
         if viewModel.isSummaryLoading {
             HStack(spacing: FocusSpacing.md) {
                 ProgressView()
-                    .tint(FocusColor.accentPurple)
+                    .tint(FocusColor.accentBlue)
                 Text("Generating summary...")
                     .font(FocusFont.caption(13))
                     .foregroundStyle(FocusColor.textMuted)
             }
             .frame(maxWidth: .infinity)
             .padding(FocusSpacing.lg)
-            .background(FocusColor.accentPurple.opacity(0.06))
+            .background(FocusColor.accentBlue.opacity(0.06))
             .clipShape(RoundedRectangle(cornerRadius: FocusRadius.md))
             .padding(.horizontal, FocusSpacing.lg)
         } else if let summary = viewModel.summary {
@@ -113,11 +113,11 @@ struct ReportsView: View {
                 HStack(spacing: FocusSpacing.sm) {
                     Image(systemName: "sparkles")
                         .font(.system(size: 12))
-                        .foregroundStyle(FocusColor.accentPurple)
+                        .foregroundStyle(FocusColor.accentBlue)
                     Text("AI Summary")
                         .font(FocusFont.caption(11))
                         .fontWeight(.medium)
-                        .foregroundStyle(FocusColor.accentPurple)
+                        .foregroundStyle(FocusColor.accentBlue)
                 }
 
                 Text(summary)
@@ -128,11 +128,11 @@ struct ReportsView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(FocusSpacing.lg)
-            .background(FocusColor.accentPurple.opacity(0.06))
+            .background(FocusColor.accentBlue.opacity(0.06))
             .clipShape(RoundedRectangle(cornerRadius: FocusRadius.md))
             .overlay(
                 RoundedRectangle(cornerRadius: FocusRadius.md)
-                    .stroke(FocusColor.accentPurple.opacity(0.15), lineWidth: 1)
+                    .stroke(FocusColor.accentBlue.opacity(0.15), lineWidth: 1)
             )
             .padding(.horizontal, FocusSpacing.lg)
         }

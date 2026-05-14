@@ -70,7 +70,7 @@ export function RecordButton({ taskId }: RecordButtonProps) {
   return (
     <button
       onClick={startRecording}
-      className="px-4 py-2 rounded-lg bg-accent-purple/20 text-accent-purple hover:bg-accent-purple/30 text-sm font-medium transition-colors"
+      className="px-4 py-2 rounded-lg bg-accent-blue/20 text-accent-blue hover:bg-accent-blue/30 text-sm font-medium transition-colors"
     >
       Record
     </button>

@@ -137,7 +137,7 @@ export function TaskDetail({ taskId }: TaskDetailProps) {
           {task.ended_at && (
             <button
               onClick={handleResumeTask}
-              className="flex-shrink-0 px-3 py-1 rounded-md bg-accent-purple/15 text-accent-purple hover:bg-accent-purple/25 text-xs font-medium transition-colors"
+              className="flex-shrink-0 px-3 py-1 rounded-md bg-accent-blue/15 text-accent-blue hover:bg-accent-blue/25 text-xs font-medium transition-colors"
               style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
             >
               Reopen

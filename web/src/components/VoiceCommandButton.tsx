@@ -18,13 +18,13 @@ export function VoiceCommandButton() {
 
   return (
     <div
-      className="fixed bottom-0 left-1/2 -translate-x-1/2 z-40 flex flex-col items-center pb-0"
+      className="fixed bottom-0 left-1/2 -translate-x-1/2 z-40 flex flex-col items-center pb-[max(env(safe-area-inset-bottom),0.5rem)] md:pb-0"
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
     >
-      {/* Invisible hover catch area — extends ~48px above the pill */}
+      {/* Invisible hover catch area — desktop only */}
       {!isActive && (
-        <div className="w-24 h-12" />
+        <div className="hidden md:block w-24 h-12" />
       )}
 
       {/* Popover feedback */}
@@ -87,10 +87,10 @@ export function VoiceCommandButton() {
           : phase === 'error' ? 'Command failed'
           : 'Start voice command'
         }
-        className={`relative transition-all ease-out flex items-center justify-center ${
+        className={`relative transition-all ease-out flex items-center justify-center overflow-hidden ${
           showExpanded
             ? 'w-11 h-11 rounded-full mb-2 shadow-lg'
-            : 'w-14 h-2 rounded-t-full mb-0'
+            : 'w-11 h-11 rounded-full mb-2 shadow-lg md:w-14 md:h-2 md:rounded-t-full md:mb-0 md:shadow-none'
         } ${
           phase === 'recording'
             ? 'bg-accent-rose/90 hover:bg-accent-rose'
@@ -101,8 +101,8 @@ export function VoiceCommandButton() {
                 : phase === 'error'
                   ? 'bg-accent-rose/50 hover:bg-accent-rose/70'
                   : showExpanded
-                    ? 'bg-accent-purple/80 hover:bg-accent-purple'
-                    : 'bg-accent-purple/30 hover:bg-accent-purple/50'
+                    ? 'bg-accent-blue/80 hover:bg-accent-blue'
+                    : 'bg-accent-blue/30 hover:bg-accent-blue/50'
         }`}
         style={{
           transitionDuration: showExpanded ? '300ms' : '400ms',
@@ -113,8 +113,8 @@ export function VoiceCommandButton() {
           <span className="absolute inset-0 rounded-full bg-accent-rose/30 animate-ping" />
         )}
 
-        {showExpanded && (
-          phase === 'recording' ? (
+        <span className={showExpanded ? '' : 'md:hidden'}>
+          {phase === 'recording' ? (
             <div className="flex flex-col items-center relative z-10">
               <span className="w-2.5 h-2.5 rounded-sm bg-white" />
               <span className="text-[7px] text-white/80 mt-0.5 font-medium">{formatDuration(duration)}</span>
@@ -135,8 +135,8 @@ export function VoiceCommandButton() {
             <svg className="w-4 h-4 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M19 11a7 7 0 01-14 0m7 7v4m-4 0h8M12 1a3 3 0 00-3 3v7a3 3 0 006 0V4a3 3 0 00-3-3z" />
             </svg>
-          )
-        )}
+          )}
+        </span>
       </button>
     </div>
   );

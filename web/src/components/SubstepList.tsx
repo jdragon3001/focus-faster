@@ -44,19 +44,19 @@ export function SubstepList({ taskId }: { taskId: string }) {
 
   return (
     <div>
-      <div className="text-[10px] uppercase tracking-wider text-slate-500 font-medium mb-2">Sub-steps</div>
+      <div className="text-xs md:text-[10px] uppercase tracking-wider text-slate-500 font-medium mb-2">Sub-steps</div>
       <div className="space-y-0.5">
         {sorted.map((s) => (
-          <div key={s.id} className="group/step flex items-start gap-2.5 px-3 py-1.5 rounded-md hover:bg-slate-50 dark:hover:bg-white/[0.03] transition-colors">
+          <div key={s.id} className="group/step flex items-start gap-2.5 px-3 py-2.5 md:py-1.5 rounded-md hover:bg-slate-50 dark:hover:bg-white/[0.03] transition-colors">
             <button
               onClick={() => updateSubstep(s.id, {
                 completed: !s.completed,
                 completed_at: s.completed ? null : new Date().toISOString(),
               })}
-              className={`mt-0.5 w-4 h-4 rounded border flex-shrink-0 flex items-center justify-center text-[10px] transition-colors ${
+              className={`mt-0.5 w-5 h-5 md:w-4 md:h-4 rounded border flex-shrink-0 flex items-center justify-center text-[10px] transition-colors ${
                 s.completed
                   ? 'bg-accent-green/20 border-accent-green/40 text-accent-green'
-                  : 'border-slate-400 dark:border-slate-600 hover:border-accent-purple/50'
+                  : 'border-slate-400 dark:border-slate-600 hover:border-accent-blue/50'
               }`}
             >
               {s.completed && (
@@ -88,7 +88,7 @@ export function SubstepList({ taskId }: { taskId: string }) {
 
             <button
               onClick={() => deleteSubstep(s.id)}
-              className="opacity-0 group-hover/step:opacity-100 text-slate-400 hover:text-red-400 text-xs transition-opacity flex-shrink-0 mt-0.5"
+              className="opacity-60 md:opacity-0 md:group-hover/step:opacity-100 text-slate-400 hover:text-red-400 text-xs transition-opacity flex-shrink-0 mt-0.5"
             >
               <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
@@ -107,7 +107,7 @@ export function SubstepList({ taskId }: { taskId: string }) {
           onChange={(e) => setNewText(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') handleAdd(); }}
           placeholder="+ Add a step..."
-          className="w-full bg-transparent text-sm text-slate-600 dark:text-slate-300 placeholder:text-slate-400 dark:placeholder:text-slate-600 outline-none py-1"
+          className="w-full bg-slate-50 dark:bg-slate-800/30 md:bg-transparent text-sm text-slate-600 dark:text-slate-300 placeholder:text-slate-400 dark:placeholder:text-slate-600 outline-none py-2 md:py-1 px-3 md:px-2 rounded-lg md:rounded-none"
         />
       </div>
 

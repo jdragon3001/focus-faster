@@ -133,7 +133,7 @@ struct NewTaskSheet: View {
         if viewModel.isTranscribingVoice {
             HStack(spacing: FocusSpacing.sm) {
                 ProgressView()
-                    .tint(FocusColor.accentPurple)
+                    .tint(FocusColor.accentBlue)
                     .scaleEffect(0.8)
 
                 Text("Creating task from voice...")
@@ -142,7 +142,7 @@ struct NewTaskSheet: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, FocusSpacing.md)
-            .background(FocusColor.accentPurple.opacity(0.08))
+            .background(FocusColor.accentBlue.opacity(0.08))
             .clipShape(RoundedRectangle(cornerRadius: FocusRadius.sm))
         } else {
             Button {
@@ -160,7 +160,7 @@ struct NewTaskSheet: View {
                         .foregroundStyle(
                             viewModel.isRecordingVoice
                                 ? FocusColor.accentRose
-                                : FocusColor.accentPurple
+                                : FocusColor.accentBlue
                         )
 
                     if viewModel.isRecordingVoice {
@@ -170,7 +170,7 @@ struct NewTaskSheet: View {
                     } else {
                         Text("Create task with voice")
                             .font(FocusFont.body(14))
-                            .foregroundStyle(FocusColor.accentPurple)
+                            .foregroundStyle(FocusColor.accentBlue)
                     }
                 }
                 .frame(maxWidth: .infinity)

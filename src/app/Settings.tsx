@@ -104,7 +104,7 @@ function ShortcutInput({
       onClick={() => setRecording(true)}
       className={`px-3 py-1.5 rounded-md text-xs font-mono transition-colors ${
         recording
-          ? 'bg-accent-purple/20 text-accent-purple border border-accent-purple/30'
+          ? 'bg-accent-blue/20 text-accent-blue border border-accent-blue/30'
           : 'bg-slate-100 text-slate-700 border border-slate-200 hover:border-slate-400 dark:bg-slate-800 dark:text-slate-300 dark:border-white/5 dark:hover:border-slate-600'
       }`}
       style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
@@ -301,7 +301,7 @@ export function Settings({ onClose }: SettingsProps) {
                 <button
                   onClick={handleSignIn}
                   disabled={authLoading || !authEmail || !authPassword}
-                  className="px-4 py-2 rounded-lg bg-accent-purple/20 hover:bg-accent-purple/30 text-accent-purple text-sm transition-colors disabled:opacity-30"
+                  className="px-4 py-2 rounded-lg bg-accent-blue/20 hover:bg-accent-blue/30 text-accent-blue text-sm transition-colors disabled:opacity-30"
                 >
                   {authLoading ? 'Signing in...' : 'Sign In'}
                 </button>
@@ -330,7 +330,7 @@ export function Settings({ onClose }: SettingsProps) {
                   name="theme"
                   checked={(settings.theme ?? 'dark') === t}
                   onChange={() => updateSetting('theme', t)}
-                  className="accent-accent-purple"
+                  className="accent-accent-blue"
                 />
                 <span className="text-sm text-slate-700 dark:text-slate-300 capitalize">{t === 'dark' ? 'Dark' : 'Light'}</span>
               </label>
@@ -376,7 +376,7 @@ export function Settings({ onClose }: SettingsProps) {
                   name="overlayDismiss"
                   checked={settings.overlayDismiss === opt.value}
                   onChange={() => updateSetting('overlayDismiss', opt.value)}
-                  className="accent-accent-purple"
+                  className="accent-accent-blue"
                 />
                 <span className="text-sm text-slate-700 dark:text-slate-300">{opt.label}</span>
               </label>
@@ -404,7 +404,7 @@ export function Settings({ onClose }: SettingsProps) {
                   name="newTaskDismiss"
                   checked={settings.newTaskDismiss === opt.value}
                   onChange={() => updateSetting('newTaskDismiss', opt.value)}
-                  className="accent-accent-purple"
+                  className="accent-accent-blue"
                 />
                 <span className="text-sm text-slate-700 dark:text-slate-300">{opt.label}</span>
               </label>
@@ -485,7 +485,7 @@ export function Settings({ onClose }: SettingsProps) {
                   <>
                     <button
                       onClick={() => { setEditingGroupId(g.id); setEditGroupName(g.name); }}
-                      className="opacity-0 group-hover/group:opacity-100 text-slate-400 hover:text-accent-purple text-xs transition-opacity"
+                      className="opacity-0 group-hover/group:opacity-100 text-slate-400 hover:text-accent-blue text-xs transition-opacity"
                       title="Rename"
                     >
                       <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -518,7 +518,7 @@ export function Settings({ onClose }: SettingsProps) {
                 }
               }}
               placeholder="New group..."
-              className="w-full bg-transparent border border-dashed border-slate-300 dark:border-white/10 text-slate-700 dark:text-slate-300 placeholder:text-slate-400 dark:placeholder:text-slate-600 rounded-md px-2.5 py-1 text-xs outline-none focus:border-accent-purple/50 transition-colors"
+              className="w-full bg-transparent border border-dashed border-slate-300 dark:border-white/10 text-slate-700 dark:text-slate-300 placeholder:text-slate-400 dark:placeholder:text-slate-600 rounded-md px-2.5 py-1 text-xs outline-none focus:border-accent-blue/50 transition-colors"
             />
           </div>
         </section>
@@ -538,7 +538,7 @@ export function Settings({ onClose }: SettingsProps) {
                 name="completionBehavior"
                 checked={settings.taskCompletionBehavior === 'completed'}
                 onChange={() => updateSetting('taskCompletionBehavior', 'completed')}
-                className="accent-accent-purple"
+                className="accent-accent-blue"
               />
               <span className="text-sm text-slate-700 dark:text-slate-300">Move to completed</span>
             </label>
@@ -551,7 +551,7 @@ export function Settings({ onClose }: SettingsProps) {
                 name="completionBehavior"
                 checked={settings.taskCompletionBehavior === 'delete'}
                 onChange={() => updateSetting('taskCompletionBehavior', 'delete')}
-                className="accent-accent-purple"
+                className="accent-accent-blue"
               />
               <div>
                 <span className="text-sm text-slate-700 dark:text-slate-300">Delete permanently</span>
@@ -576,7 +576,7 @@ export function Settings({ onClose }: SettingsProps) {
               type="checkbox"
               checked={settings.hideMainOnOverlay}
               onChange={() => updateSetting('hideMainOnOverlay', !settings.hideMainOnOverlay)}
-              className="accent-accent-purple"
+              className="accent-accent-blue"
             />
             <div>
               <span className="text-sm text-slate-700 dark:text-slate-300">Hide main window when using shortcuts</span>
@@ -643,7 +643,7 @@ export function Settings({ onClose }: SettingsProps) {
                   setTimeout(() => setKeySaved(false), 2000);
                 }}
                 disabled={!openaiInput && !anthropicInput}
-                className="px-4 py-2 rounded-lg bg-accent-purple/20 hover:bg-accent-purple/30 text-accent-purple text-sm transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+                className="px-4 py-2 rounded-lg bg-accent-blue/20 hover:bg-accent-blue/30 text-accent-blue text-sm transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
                 style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
               >
                 Save Keys

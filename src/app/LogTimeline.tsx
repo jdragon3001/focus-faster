@@ -164,7 +164,7 @@ function InlineVoiceMic({ taskId, isEmpty }: { taskId: string; isEmpty: boolean 
                   ? 'bg-accent-green/15 text-accent-green'
                   : phase === 'error'
                     ? 'bg-accent-rose/10 text-accent-rose'
-                    : 'bg-accent-purple/10 text-accent-purple hover:bg-accent-purple/20 hover:scale-[1.02]'
+                    : 'bg-accent-blue/10 text-accent-blue hover:bg-accent-blue/20 hover:scale-[1.02]'
           }`}
         >
           {phase === 'recording' ? (
@@ -244,7 +244,7 @@ function InlineVoiceMic({ taskId, isEmpty }: { taskId: string; isEmpty: boolean 
           <span className="truncate max-w-[200px]">{error}</span>
         ) : (
           <svg
-            className="w-5 h-5 text-accent-purple/60 hover:text-accent-purple transition-colors"
+            className="w-5 h-5 text-accent-blue/60 hover:text-accent-blue transition-colors"
             fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}
           >
             <path strokeLinecap="round" strokeLinejoin="round" d="M19 11a7 7 0 01-14 0m7 7v4m-4 0h8M12 1a3 3 0 00-3 3v7a3 3 0 006 0V4a3 3 0 00-3-3z" />
@@ -376,7 +376,7 @@ export function LogTimeline({ taskId }: LogTimelineProps) {
                   >
                     {/* Timeline column */}
                     <div className="flex flex-col items-center w-5 flex-shrink-0 mr-2.5">
-                      <div className="w-1.5 h-1.5 rounded-full bg-accent-purple/40 dark:bg-accent-purple/30 mt-2.5 flex-shrink-0" />
+                      <div className="w-1.5 h-1.5 rounded-full bg-accent-blue/40 dark:bg-accent-blue/30 mt-2.5 flex-shrink-0" />
                       {!isLast && (
                         <div className="w-px flex-1 bg-slate-200 dark:bg-white/8 my-0.5" />
                       )}

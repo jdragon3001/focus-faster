@@ -57,7 +57,7 @@ export function Login() {
           <button
             type="submit"
             disabled={loading}
-            className="w-full px-4 py-2 rounded-lg bg-accent-purple/20 text-accent-purple hover:bg-accent-purple/30 text-sm font-medium transition-colors disabled:opacity-50"
+            className="w-full px-4 py-2 rounded-lg bg-accent-blue/20 text-accent-blue hover:bg-accent-blue/30 text-sm font-medium transition-colors disabled:opacity-50"
           >
             {loading ? 'Signing in...' : 'Sign in'}
           </button>
@@ -65,7 +65,7 @@ export function Login() {
 
         <p className="mt-6 text-center text-sm text-text-secondary">
           No account?{' '}
-          <Link to="/register" className="text-accent-purple hover:underline">Create one</Link>
+          <Link to="/register" className="text-accent-blue hover:underline">Create one</Link>
         </p>
       </div>
     </div>

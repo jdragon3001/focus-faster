@@ -37,7 +37,7 @@ export function ToastContainer() {
                     }}
                     className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
                       action.primary
-                        ? 'bg-accent-purple/20 text-accent-purple hover:bg-accent-purple/30'
+                        ? 'bg-accent-blue/20 text-accent-blue hover:bg-accent-blue/30'
                         : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-600'
                     }`}
                   >
