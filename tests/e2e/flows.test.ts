@@ -293,8 +293,7 @@ test('settings: get-settings returns defaults on first launch', async () => {
 
   expect(settings).toBeTruthy();
   expect(settings.taskCompletionBehavior).toBe('completed');
-  expect(settings.shortcuts).toHaveProperty('logUpdate');
-  expect(settings.shortcuts).toHaveProperty('newTask');
+  expect(settings.shortcuts).toHaveProperty('voiceCommand');
   expect(settings.shortcuts).toHaveProperty('viewTask');
   expect(settings.shortcuts).toHaveProperty('mainWindow');
   expect(typeof settings.overlayDismiss).toBe('number');
