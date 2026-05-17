@@ -99,8 +99,8 @@ export function initDatabase(customDbPath?: string): void {
           created_at TEXT NOT NULL,
           updated_at TEXT
         );
-        INSERT OR IGNORE INTO log_entries_new (id, task_id, transcript, cleaned_text, created_at, updated_at)
-          SELECT id, task_id, transcript, cleaned_text, created_at, updated_at FROM log_entries;
+        INSERT OR IGNORE INTO log_entries_new (id, task_id, transcript, cleaned_text, created_at)
+          SELECT id, task_id, transcript, cleaned_text, created_at FROM log_entries;
         DROP TABLE log_entries;
         ALTER TABLE log_entries_new RENAME TO log_entries;
       `);
@@ -118,11 +118,10 @@ export function initDatabase(customDbPath?: string): void {
         title TEXT NOT NULL,
         description TEXT,
         created_at TEXT NOT NULL,
-        ended_at TEXT,
-        updated_at TEXT
+        ended_at TEXT
       );
-      INSERT OR IGNORE INTO tasks_new (id, group_id, title, description, created_at, ended_at, updated_at)
-        SELECT id, group_id, title, description, created_at, ended_at, updated_at FROM tasks;
+      INSERT OR IGNORE INTO tasks_new (id, group_id, title, description, created_at, ended_at)
+        SELECT id, group_id, title, description, created_at, ended_at FROM tasks;
       DROP TABLE tasks;
       ALTER TABLE tasks_new RENAME TO tasks;
     `);
