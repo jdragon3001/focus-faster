@@ -1,8 +1,7 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { startRecording, stopRecording, cancelRecording, validateRecording } from '../lib/audio';
 import { ipc } from '../lib/ipc';
-
-type Phase = 'idle' | 'recording' | 'transcribing' | 'analyzing' | 'done' | 'error';
+import type { VoiceCommandPhase } from '../shared/types';
 
 function formatDuration(secs: number): string {
   const m = Math.floor(secs / 60);
@@ -11,112 +10,85 @@ function formatDuration(secs: number): string {
 }
 
 export function VoiceCommandButton() {
-  const [phase, setPhase] = useState<Phase>('idle');
-  const [duration, setDuration] = useState(0);
+  // Display state — driven entirely by main process broadcasts
+  const [phase, setPhase] = useState<VoiceCommandPhase>('idle');
   const [transcript, setTranscript] = useState<string | null>(null);
   const [summary, setSummary] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  // Local-only state for recording control and UI
+  const [duration, setDuration] = useState(0);
   const [isHovered, setIsHovered] = useState(false);
   const timerRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
-  const autoDismissRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const isActiveSourceRef = useRef(false);
+  const phaseRef = useRef<VoiceCommandPhase>('idle');
 
+  // Subscribe to authoritative phase from main process
   useEffect(() => {
-    const unsub = ipc.onVoiceCommandResult((data) => {
-      if (!isActiveSourceRef.current) return;
-      isActiveSourceRef.current = false;
-      if (data.hasError) {
-        const ambiguous = data.operations.find((op) => op.op === 'ambiguous');
-        setError(ambiguous?.detail ?? 'Could not understand the command');
-        setPhase('error');
-      } else {
-        setSummary(data.summary);
-        setPhase('done');
+    const unsub = ipc.onVoiceCommandState((state) => {
+      const p = state.phase as VoiceCommandPhase;
+      phaseRef.current = p;
+      setPhase(p);
+      setTranscript(state.transcript ?? null);
+      setSummary(state.summary ?? null);
+      setError(state.error ?? null);
+
+      // Stop duration timer when no longer recording
+      if (p !== 'recording' && timerRef.current) {
+        clearInterval(timerRef.current);
+        timerRef.current = undefined;
       }
     });
     return unsub;
   }, []);
 
-  useEffect(() => {
-    if (phase === 'done' || phase === 'error') {
-      autoDismissRef.current = setTimeout(() => {
-        setPhase('idle');
-        setTranscript(null);
-        setSummary(null);
-        setError(null);
-      }, 4000);
+  const doStartRecording = useCallback(async () => {
+    try {
+      setDuration(0);
+      await startRecording();
+      await ipc.setRecording(true, true);
+      timerRef.current = setInterval(() => setDuration((d) => d + 1), 1000);
+    } catch {
+      await ipc.cancelVoiceCommand();
     }
-    return () => {
-      if (autoDismissRef.current) clearTimeout(autoDismissRef.current);
-    };
-  }, [phase]);
+  }, []);
+
+  const doStopRecording = useCallback(async () => {
+    if (timerRef.current) { clearInterval(timerRef.current); timerRef.current = undefined; }
+    const result = await stopRecording();
+    const validationError = validateRecording(result);
+    if (validationError) {
+      await ipc.setRecording(false);
+      await ipc.cancelVoiceCommand();
+      return;
+    }
+    await ipc.setRecording(false);
+    await ipc.submitVoiceCommand(result.buffer);
+  }, []);
 
   const handleCancel = useCallback(async () => {
-    if (phase === 'recording') {
+    if (phaseRef.current === 'recording') {
       cancelRecording();
       await ipc.setRecording(false);
     }
-    setPhase('idle');
-    setTranscript(null);
-    setSummary(null);
-    setError(null);
-    isActiveSourceRef.current = false;
-    if (timerRef.current) clearInterval(timerRef.current);
-    if (autoDismissRef.current) clearTimeout(autoDismissRef.current);
-  }, [phase]);
+    if (timerRef.current) { clearInterval(timerRef.current); timerRef.current = undefined; }
+    await ipc.cancelVoiceCommand();
+  }, []);
 
   const handleToggle = useCallback(async () => {
-    if (phase === 'recording') {
-      if (timerRef.current) clearInterval(timerRef.current);
-      const result = await stopRecording();
-
-      const validationError = validateRecording(result);
-      if (validationError) {
-        setError(validationError);
-        setPhase('error');
-        await ipc.setRecording(false);
-        return;
-      }
-
-      setPhase('transcribing');
-      await ipc.setRecording(false);
-
-      const res = await ipc.submitVoiceCommand(result.buffer);
-
-      if (res.cancelled) {
-        setPhase('idle');
-        return;
-      } else if (res.error) {
-        setError(res.error);
-        setPhase('error');
-      } else if (res.transcript) {
-        setTranscript(res.transcript);
-        setPhase('analyzing');
-      }
-    } else if (phase === 'idle') {
-      setDuration(0);
-      setTranscript(null);
-      setSummary(null);
-      setError(null);
-      isActiveSourceRef.current = true;
-      await startRecording();
-      await ipc.setRecording(true);
-      setPhase('recording');
-      timerRef.current = setInterval(() => setDuration((d) => d + 1), 1000);
-    } else if (phase === 'done' || phase === 'error') {
-      setPhase('idle');
-      setTranscript(null);
-      setSummary(null);
-      setError(null);
+    const p = phaseRef.current;
+    if (p === 'idle' || p === 'done' || p === 'warning' || p === 'error') {
+      await doStartRecording();
+    } else if (p === 'recording') {
+      await doStopRecording();
     }
-  }, [phase]);
+  }, [doStartRecording, doStopRecording]);
 
+  // Listen for shortcut-triggered start/stop from main process
   useEffect(() => {
-    const unsub = ipc.onToggleVoiceCommand(() => {
-      handleToggle();
-    });
-    return unsub;
-  }, [handleToggle]);
+    const unsubStart = ipc.onStartVoiceRecording(() => { doStartRecording(); });
+    const unsubStop = ipc.onStopVoiceRecording(() => { doStopRecording(); });
+    return () => { unsubStart(); unsubStop(); };
+  }, [doStartRecording, doStopRecording]);
 
   const isActive = phase !== 'idle';
   const showExpanded = isHovered || isActive;
@@ -128,11 +100,9 @@ export function VoiceCommandButton() {
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
     >
-      {/* Invisible hover catch area — extends ~48px above the pill */}
       {!isActive && (
         <div className="w-24 h-12" />
       )}
-      {/* Cancel hint during recording */}
       {phase === 'recording' && (
         <button
           onClick={handleCancel}
@@ -141,7 +111,6 @@ export function VoiceCommandButton() {
           cancel
         </button>
       )}
-      {/* Popover feedback */}
       {(phase === 'transcribing' || phase === 'analyzing') && (
         <div className="mb-2 bg-slate-800 border border-white/10 rounded-lg px-3 py-2 text-xs max-w-[220px] shadow-xl animate-in fade-in slide-in-from-bottom-2 duration-200">
           <div className="flex items-start justify-between gap-2">
@@ -181,13 +150,23 @@ export function VoiceCommandButton() {
           <div className="text-slate-300 break-words">{summary}</div>
         </div>
       )}
+      {phase === 'warning' && summary && (
+        <div className="mb-2 bg-slate-800 border border-amber-400/20 rounded-lg px-3 py-2 text-xs max-w-[220px] shadow-xl">
+          <div className="flex items-center gap-1.5 text-amber-400 mb-1">
+            <svg className="w-3 h-3 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z" />
+            </svg>
+            Not recognized
+          </div>
+          <div className="text-slate-300 break-words">{summary}</div>
+        </div>
+      )}
       {phase === 'error' && error && (
         <div className="mb-2 bg-slate-800 border border-accent-rose/20 rounded-lg px-3 py-2 text-xs max-w-[220px] shadow-xl">
           <div className="text-accent-rose break-words">{error}</div>
         </div>
       )}
 
-      {/* The fluid button */}
       <button
         onClick={phase === 'transcribing' || phase === 'analyzing' ? handleCancel : handleToggle}
         className={`relative transition-all ease-out flex items-center justify-center ${
@@ -201,11 +180,13 @@ export function VoiceCommandButton() {
               ? 'bg-slate-700 hover:bg-slate-600'
               : phase === 'done'
                 ? 'bg-accent-green/80 hover:bg-accent-green'
-                : phase === 'error'
-                  ? 'bg-accent-rose/50 hover:bg-accent-rose/70'
-                  : showExpanded
-                    ? 'bg-accent-blue/80 hover:bg-accent-blue'
-                    : 'bg-accent-blue/30 hover:bg-accent-blue/50'
+                : phase === 'warning'
+                  ? 'bg-amber-500/80 hover:bg-amber-500'
+                  : phase === 'error'
+                    ? 'bg-accent-rose/50 hover:bg-accent-rose/70'
+                    : showExpanded
+                      ? 'bg-accent-blue/80 hover:bg-accent-blue'
+                      : 'bg-accent-blue/30 hover:bg-accent-blue/50'
         }`}
         style={{
           transitionDuration: showExpanded ? '300ms' : '400ms',
@@ -215,7 +196,6 @@ export function VoiceCommandButton() {
         {phase === 'recording' && (
           <span className="absolute inset-0 rounded-full bg-accent-rose/30 animate-ping" />
         )}
-
         {showExpanded && (
           phase === 'recording' ? (
             <div className="flex flex-col items-center relative z-10">
@@ -229,6 +209,10 @@ export function VoiceCommandButton() {
           ) : phase === 'done' ? (
             <svg className="w-4 h-4 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+            </svg>
+          ) : phase === 'warning' ? (
+            <svg className="w-4 h-4 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z" />
             </svg>
           ) : phase === 'error' ? (
             <svg className="w-4 h-4 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>

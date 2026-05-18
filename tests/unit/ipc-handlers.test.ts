@@ -77,7 +77,7 @@ vi.mock('fs', async () => {
   };
 });
 
-import { registerIpcHandlers, setShortcutRegistrar, setDismissTimerClearer, setBlurSuppressionSetter } from '../../electron/ipc-handlers';
+import { registerIpcHandlers, setShortcutRegistrar, setDismissTimerClearer, setBlurSuppressionSetter, setVcPhase, getVcPhase, setPillController } from '../../electron/ipc-handlers';
 
 // Helper to invoke a registered IPC handler
 function invoke(channel: string, ...args: unknown[]): unknown {
@@ -582,5 +582,105 @@ describe('IPC: Setter functions', () => {
 
   it('setBlurSuppressionSetter accepts a function', () => {
     expect(() => setBlurSuppressionSetter(() => {})).not.toThrow();
+  });
+});
+
+// ─── Voice Command State Machine ────────────────────────────────
+
+describe('IPC: Voice Command State Machine', () => {
+  it('getVcPhase starts as idle', () => {
+    expect(getVcPhase()).toBe('idle');
+  });
+
+  it('setVcPhase updates phase and getVcPhase reflects it', () => {
+    setVcPhase({ phase: 'recording' });
+    expect(getVcPhase()).toBe('recording');
+    setVcPhase({ phase: 'idle' });
+  });
+
+  it('set-recording with isVoiceCommand=true sets VC phase to recording', () => {
+    invoke('set-recording', true, true);
+    expect(getVcPhase()).toBe('recording');
+    setVcPhase({ phase: 'idle' });
+  });
+
+  it('set-recording with isVoiceCommand=false does not change VC phase', () => {
+    setVcPhase({ phase: 'idle' });
+    invoke('set-recording', true, false);
+    expect(getVcPhase()).toBe('idle');
+  });
+
+  it('set-recording without isVoiceCommand does not change VC phase', () => {
+    setVcPhase({ phase: 'idle' });
+    invoke('set-recording', true);
+    expect(getVcPhase()).toBe('idle');
+  });
+
+  it('cancel-voice-command resets phase to idle', () => {
+    setVcPhase({ phase: 'recording' });
+    expect(getVcPhase()).toBe('recording');
+    invoke('cancel-voice-command');
+    expect(getVcPhase()).toBe('idle');
+  });
+
+  it('cancel-voice-command from transcribing resets to idle', () => {
+    setVcPhase({ phase: 'transcribing' });
+    invoke('cancel-voice-command');
+    expect(getVcPhase()).toBe('idle');
+  });
+
+  it('setVcPhase auto-dismisses done phase after timeout', async () => {
+    vi.useFakeTimers();
+    setVcPhase({ phase: 'done', summary: 'Created task' });
+    expect(getVcPhase()).toBe('done');
+    vi.advanceTimersByTime(4000);
+    expect(getVcPhase()).toBe('idle');
+    vi.useRealTimers();
+  });
+
+  it('setVcPhase auto-dismisses warning phase after timeout', async () => {
+    vi.useFakeTimers();
+    setVcPhase({ phase: 'warning', summary: 'Not recognized' });
+    expect(getVcPhase()).toBe('warning');
+    vi.advanceTimersByTime(4000);
+    expect(getVcPhase()).toBe('idle');
+    vi.useRealTimers();
+  });
+
+  it('setVcPhase auto-dismisses error phase after timeout', async () => {
+    vi.useFakeTimers();
+    setVcPhase({ phase: 'error', error: 'Something failed' });
+    expect(getVcPhase()).toBe('error');
+    vi.advanceTimersByTime(4000);
+    expect(getVcPhase()).toBe('idle');
+    vi.useRealTimers();
+  });
+
+  it('new phase transition cancels pending auto-dismiss', () => {
+    vi.useFakeTimers();
+    setVcPhase({ phase: 'done', summary: 'Task created' });
+    vi.advanceTimersByTime(2000);
+    setVcPhase({ phase: 'recording' });
+    vi.advanceTimersByTime(3000);
+    expect(getVcPhase()).toBe('recording');
+    vi.useRealTimers();
+    setVcPhase({ phase: 'idle' });
+  });
+
+  it('pill controller show/hide called on phase transitions', () => {
+    const mockShow = vi.fn();
+    const mockHide = vi.fn();
+    const mockSendState = vi.fn();
+    const mockSetActive = vi.fn();
+    setPillController({ show: mockShow, hide: mockHide, sendState: mockSendState, setActive: mockSetActive });
+    registerIpcHandlers();
+
+    setVcPhase({ phase: 'recording' });
+    expect(mockShow).toHaveBeenCalled();
+    expect(mockSendState).toHaveBeenCalledWith(expect.objectContaining({ phase: 'recording' }));
+
+    setVcPhase({ phase: 'idle' });
+    expect(mockHide).toHaveBeenCalled();
+    expect(mockSetActive).toHaveBeenCalledWith(false);
   });
 });

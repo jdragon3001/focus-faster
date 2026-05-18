@@ -5,7 +5,7 @@ import started from 'electron-squirrel-startup';
 import { config } from 'dotenv';
 import { initDatabase, closeDatabase, updateTask, getAllTasks, deleteTask, getAllGroups } from './db';
 import { initState, getState, updateState, getSettings } from './state';
-import { registerIpcHandlers, setShortcutRegistrar, setDismissTimerClearer, setBlurSuppressionSetter, setOverlayHider } from './ipc-handlers';
+import { registerIpcHandlers, setShortcutRegistrar, setDismissTimerClearer, setBlurSuppressionSetter, setOverlayHider, setPillController, setVcPhase, getVcPhase } from './ipc-handlers';
 import { initSyncMode, getSyncMode, setTokenStore, initSupabaseClient, refreshSession, handleAuthCallback, tokenStore, pullAll, subscribeToChanges } from './sync';
 
 // Load environment variables — try project .env first, then ~/.focus-faster.env for packaged builds
@@ -19,9 +19,12 @@ if (started) {
 
 let overlayWindow: BrowserWindow | null = null;
 let mainWindow: BrowserWindow | null = null;
+let pillWindow: BrowserWindow | null = null;
+let pillReady = false;
 let tray: Tray | null = null;
 let trayRebuildInterval: ReturnType<typeof setInterval> | null = null;
 let isQuitting = false;
+let voiceCommandActive = false;
 
 const preloadPath = path.join(__dirname, 'preload.js');
 
@@ -145,6 +148,77 @@ function createMainWindow(): BrowserWindow {
   return win;
 }
 
+function createPillWindow(): BrowserWindow {
+  pillReady = false;
+
+  const primaryDisplay = screen.getPrimaryDisplay();
+  const x = Math.round((primaryDisplay.workArea.width - 320) / 2 + primaryDisplay.workArea.x);
+  const y = primaryDisplay.workArea.y + 8;
+
+  const win = new BrowserWindow({
+    width: 320,
+    height: 48,
+    useContentSize: true,
+    x,
+    y,
+    frame: false,
+    transparent: true,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    show: false,
+    resizable: false,
+    focusable: false,
+    hasShadow: false,
+    webPreferences: {
+      preload: preloadPath,
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+
+  win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+
+  if (PILL_WINDOW_VITE_DEV_SERVER_URL) {
+    win.loadURL(PILL_WINDOW_VITE_DEV_SERVER_URL);
+  } else {
+    win.loadFile(path.join(__dirname, `../renderer/${PILL_WINDOW_VITE_NAME}/index.html`));
+  }
+
+  win.webContents.once('did-finish-load', () => {
+    pillReady = true;
+    win.webContents.send('settings-changed', getSettings());
+  });
+
+  win.on('closed', () => {
+    pillWindow = null;
+    pillReady = false;
+  });
+
+  return win;
+}
+
+function showPill(): void {
+  if (!pillWindow || pillWindow.isDestroyed()) {
+    pillWindow = createPillWindow();
+  }
+  if (!pillReady) return;
+  if (!pillWindow.isVisible()) {
+    pillWindow.showInactive();
+  }
+}
+
+function hidePill(): void {
+  if (pillWindow && !pillWindow.isDestroyed() && pillWindow.isVisible()) {
+    pillWindow.hide();
+  }
+}
+
+function sendPillState(state: { phase: string; transcript?: string; summary?: string; error?: string }): void {
+  if (pillWindow && !pillWindow.isDestroyed() && pillReady) {
+    pillWindow.webContents.send('voice-command-pill-state', state);
+  }
+}
+
 function createTrayIcon(): Electron.NativeImage {
   const iconPath = path.join(__dirname, '..', 'assets', 'icons', 'trayIcon.png');
   const icon2xPath = path.join(__dirname, '..', 'assets', 'icons', 'trayIcon@2x.png');
@@ -173,9 +247,13 @@ function rebuildTrayMenu(): void {
   const contextMenu = Menu.buildFromTemplate([
     { label: 'Open Log', accelerator: shortcuts.mainWindow, click: () => showMainWindow() },
     { label: 'Voice Command', accelerator: shortcuts.voiceCommand, click: () => {
-      showMainWindow();
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send('toggle-voice-command');
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      const phase = getVcPhase();
+      if (phase === 'idle' || phase === 'done' || phase === 'warning' || phase === 'error') {
+        voiceCommandActive = true;
+        mainWindow.webContents.send('start-voice-recording');
+      } else if (phase === 'recording') {
+        mainWindow.webContents.send('stop-voice-recording');
       }
     }},
     { label: 'View Task', accelerator: shortcuts.viewTask, click: () => showOverlay('task') },
@@ -340,12 +418,16 @@ function registerGlobalShortcuts(): Record<string, boolean> {
   };
 
   try {
-    status.voiceCommand = globalShortcut.register(shortcuts.voiceCommand, withBlurSuppress(() => {
-      showMainWindow();
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send('toggle-voice-command');
+    status.voiceCommand = globalShortcut.register(shortcuts.voiceCommand, () => {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      const phase = getVcPhase();
+      if (phase === 'idle' || phase === 'done' || phase === 'warning' || phase === 'error') {
+        voiceCommandActive = true;
+        mainWindow.webContents.send('start-voice-recording');
+      } else if (phase === 'recording') {
+        mainWindow.webContents.send('stop-voice-recording');
       }
-    }));
+    });
   } catch (e) {
     console.error(`[shortcuts] Failed to register voiceCommand (${shortcuts.voiceCommand}):`, e);
     status.voiceCommand = false;
@@ -450,10 +532,17 @@ app.on('ready', () => {
     suppressBlurUntil = untilMs;
   });
   setOverlayHider(hideOverlay);
+  setPillController({
+    show: showPill,
+    hide: hidePill,
+    sendState: sendPillState,
+    setActive: (active: boolean) => { voiceCommandActive = active; },
+  });
 
   // Create windows and tray
   overlayWindow = createOverlayWindow();
   mainWindow = createMainWindow();
+  pillWindow = createPillWindow();
   tray = createTray();
 
   // Build initial tray menu and start periodic rebuild
@@ -486,6 +575,10 @@ app.on('ready', () => {
     }
   });
 
+  ipcMain.handle('dismiss-pill', () => {
+    hidePill();
+  });
+
   registerGlobalShortcuts();
 
   console.log('[main] Focus app ready');
@@ -496,6 +589,7 @@ app.on('window-all-closed', () => {
 });
 
 app.on('activate', () => {
+  if (voiceCommandActive) return;
   showMainWindow();
 });
 

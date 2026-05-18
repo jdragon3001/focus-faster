@@ -80,6 +80,17 @@ export function VoiceCommandButton() {
           <div className="text-slate-300 break-words">{summary}</div>
         </div>
       )}
+      {phase === 'warning' && summary && (
+        <div className="mb-2 bg-slate-800 border border-amber-400/20 rounded-lg px-3 py-2 text-xs max-w-[220px] shadow-xl">
+          <div className="flex items-center gap-1.5 text-amber-400 mb-1">
+            <svg className="w-3 h-3 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z" />
+            </svg>
+            Not recognized
+          </div>
+          <div className="text-slate-300 break-words">{summary}</div>
+        </div>
+      )}
       {phase === 'error' && error && (
         <div className="mb-2 bg-slate-800 border border-accent-rose/20 rounded-lg px-3 py-2 text-xs max-w-[220px] shadow-xl">
           <div className="text-accent-rose break-words">{error}</div>
@@ -93,6 +104,7 @@ export function VoiceCommandButton() {
           phase === 'recording' ? 'Stop recording'
           : phase === 'transcribing' || phase === 'analyzing' ? 'Cancel voice command'
           : phase === 'done' ? 'Command complete'
+          : phase === 'warning' ? 'Command not recognized'
           : phase === 'error' ? 'Command failed'
           : 'Start voice command'
         }
@@ -107,11 +119,13 @@ export function VoiceCommandButton() {
               ? 'bg-slate-700 hover:bg-slate-600'
               : phase === 'done'
                 ? 'bg-accent-green/80 hover:bg-accent-green'
-                : phase === 'error'
-                  ? 'bg-accent-rose/50 hover:bg-accent-rose/70'
-                  : showExpanded
-                    ? 'bg-accent-blue/80 hover:bg-accent-blue'
-                    : 'bg-accent-blue/30 hover:bg-accent-blue/50'
+                : phase === 'warning'
+                  ? 'bg-amber-500/80 hover:bg-amber-500'
+                  : phase === 'error'
+                    ? 'bg-accent-rose/50 hover:bg-accent-rose/70'
+                    : showExpanded
+                      ? 'bg-accent-blue/80 hover:bg-accent-blue'
+                      : 'bg-accent-blue/30 hover:bg-accent-blue/50'
         }`}
         style={{
           transitionDuration: showExpanded ? '300ms' : '400ms',
@@ -135,6 +149,10 @@ export function VoiceCommandButton() {
           ) : phase === 'done' ? (
             <svg className="w-4 h-4 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+            </svg>
+          ) : phase === 'warning' ? (
+            <svg className="w-4 h-4 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z" />
             </svg>
           ) : phase === 'error' ? (
             <svg className="w-4 h-4 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>

@@ -50,6 +50,8 @@ final class VoiceCommandExecutor: @unchecked Sendable {
             return try await handleReorderGroup(action)
         case "delete_group":
             return try await handleDeleteGroup(action)
+        case "ambiguous":
+            throw VoiceCommandError.ambiguous(action.message ?? "Could not understand command")
         default:
             return "Unknown action: \(action.action)"
         }
@@ -297,6 +299,7 @@ final class VoiceCommandExecutor: @unchecked Sendable {
 enum VoiceCommandError: LocalizedError {
     case missingField(String, action: String)
     case noGroupAvailable
+    case ambiguous(String)
 
     var errorDescription: String? {
         switch self {
@@ -304,6 +307,13 @@ enum VoiceCommandError: LocalizedError {
             "Voice command \"\(action)\" is missing required field \"\(field)\"."
         case .noGroupAvailable:
             "No task group available. Please create a group first."
+        case .ambiguous(let message):
+            message
         }
+    }
+
+    var isAmbiguous: Bool {
+        if case .ambiguous = self { return true }
+        return false
     }
 }

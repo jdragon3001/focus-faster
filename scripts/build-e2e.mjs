@@ -55,6 +55,8 @@ await build({
     OVERLAY_WINDOW_VITE_NAME: JSON.stringify('overlay_window'),
     APP_WINDOW_VITE_DEV_SERVER_URL: 'undefined',
     APP_WINDOW_VITE_NAME: JSON.stringify('app_window'),
+    PILL_WINDOW_VITE_DEV_SERVER_URL: 'undefined',
+    PILL_WINDOW_VITE_NAME: JSON.stringify('pill_window'),
   },
 });
 
@@ -103,6 +105,25 @@ await build({
   configFile: false,
   build: {
     outDir: path.join(root, '.vite/renderer/app_window'),
+    emptyOutDir: true,
+  },
+  resolve: {
+    alias: {
+      '@shared': path.join(root, 'src/shared'),
+      '@lib': path.join(root, 'src/lib'),
+    },
+  },
+  esbuild: {
+    jsx: 'automatic',
+  },
+});
+
+console.log('[build-e2e] Building pill renderer...');
+await build({
+  root: path.join(root, 'src/pill'),
+  configFile: false,
+  build: {
+    outDir: path.join(root, '.vite/renderer/pill_window'),
     emptyOutDir: true,
   },
   resolve: {

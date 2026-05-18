@@ -95,6 +95,10 @@ const config: ForgeConfig = {
           name: 'app_window',
           config: 'vite.renderer.app.config.ts',
         },
+        {
+          name: 'pill_window',
+          config: 'vite.renderer.pill.config.ts',
+        },
       ],
     }),
     new FusesPlugin({

@@ -56,7 +56,7 @@ export interface ElectronAPI {
 
   // Voice command events
   onVoiceCommandResult(
-    callback: (data: { commandId: string; transcript: string; summary: string; operations: Array<{ op: string; detail: string }>; hasError: boolean }) => void,
+    callback: (data: { commandId: string; transcript: string; summary: string; operations: Array<{ op: string; detail: string }>; hasError: boolean; isWarning?: boolean }) => void,
   ): () => void;
 
   // Log Entries
@@ -75,7 +75,12 @@ export interface ElectronAPI {
   onSubstepSuggestions(callback: (data: { taskId?: string; suggestions: string[] }) => void): () => void;
   onStopRecording(callback: () => void): () => void;
   onAutoRecord(callback: () => void): () => void;
-  onToggleVoiceCommand(callback: () => void): () => void;
+  onStartVoiceRecording(callback: () => void): () => void;
+  onStopVoiceRecording(callback: () => void): () => void;
+  onVoiceCommandState(
+    callback: (state: { phase: string; transcript?: string; summary?: string; error?: string }) => void
+  ): () => void;
+  cancelVoiceCommand(): Promise<void>;
   onDataChanged(callback: (data: { type: string; taskId: string }) => void): () => void;
   onSettingsChanged(callback: (settings: unknown) => void): () => void;
 
@@ -84,7 +89,9 @@ export interface ElectronAPI {
   showMainWindow(): Promise<void>;
 
   // Recording state
-  setRecording(recording: boolean): Promise<void>;
+  setRecording(recording: boolean, isVoiceCommand?: boolean): Promise<void>;
+
+  dismissPill(): Promise<void>;
 
   // Overlay resize
   resizeOverlay(height: number): Promise<void>;

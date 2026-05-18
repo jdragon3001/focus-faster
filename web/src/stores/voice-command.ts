@@ -6,6 +6,7 @@ export type VoiceCommandPhase =
   | 'transcribing'
   | 'analyzing'
   | 'done'
+  | 'warning'
   | 'error';
 
 export type VoiceCommandSource = 'global' | 'create_task' | 'log_update' | null;
@@ -23,6 +24,7 @@ interface VoiceCommandState {
   setTranscribing: (transcript?: string) => void;
   setAnalyzing: (commandId: string, transcript: string) => void;
   setDone: (summary: string) => void;
+  setWarning: (summary: string) => void;
   setError: (error: string) => void;
   reset: () => void;
   handleCommandResult: (data: { commandId: string; summary: string }) => void;
@@ -49,6 +51,8 @@ export const useVoiceCommandStore = create<VoiceCommandState>((set, get) => ({
   }),
 
   setDone: (summary) => set({ phase: 'done', summary }),
+
+  setWarning: (summary) => set({ phase: 'warning', summary }),
 
   setError: (error) => set({ phase: 'error', error }),
 

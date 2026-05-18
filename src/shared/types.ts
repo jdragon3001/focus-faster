@@ -50,6 +50,16 @@ export interface LogEntry {
 
 export type OverlayMode = 'hidden' | 'task' | 'new-task';
 
+export type VoiceCommandPhase = 'idle' | 'recording' | 'transcribing' | 'analyzing' | 'done' | 'warning' | 'error';
+
+export interface VoiceCommandPillState {
+  phase: VoiceCommandPhase;
+  duration?: number;
+  transcript?: string;
+  summary?: string;
+  error?: string;
+}
+
 export type SyncMode = 'local' | 'synced';
 export type SyncStatus = 'idle' | 'syncing' | 'offline' | 'error';
 

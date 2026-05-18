@@ -84,20 +84,25 @@ export function initDatabase(customDbPath?: string): void {
     db.exec('ALTER TABLE tasks ADD COLUMN description TEXT');
   }
 
+  // Table-rebuild migrations need FK checks off (DROP TABLE fails if other tables reference it)
+  db.pragma('foreign_keys = OFF');
+
+  // Clean up leftover temp tables from prior failed migrations
+  db.exec('DROP TABLE IF EXISTS log_entries_new');
+  db.exec('DROP TABLE IF EXISTS tasks_new');
+
   // Migration: drop sessions table and session_id from log_entries (existing DBs)
   const tableList = db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as { name: string }[];
   if (tableList.some(t => t.name === 'sessions')) {
-    // Recreate log_entries without session_id FK
     const logCols = db.prepare("PRAGMA table_info(log_entries)").all() as { name: string }[];
     if (logCols.some(c => c.name === 'session_id')) {
       db.exec(`
-        CREATE TABLE IF NOT EXISTS log_entries_new (
+        CREATE TABLE log_entries_new (
           id TEXT PRIMARY KEY,
           task_id TEXT NOT NULL REFERENCES tasks(id),
           transcript TEXT NOT NULL,
           cleaned_text TEXT,
-          created_at TEXT NOT NULL,
-          updated_at TEXT
+          created_at TEXT NOT NULL
         );
         INSERT OR IGNORE INTO log_entries_new (id, task_id, transcript, cleaned_text, created_at)
           SELECT id, task_id, transcript, cleaned_text, created_at FROM log_entries;
@@ -112,7 +117,7 @@ export function initDatabase(customDbPath?: string): void {
   const taskColsForStatus = db.prepare("PRAGMA table_info(tasks)").all() as { name: string }[];
   if (taskColsForStatus.some(c => c.name === 'status')) {
     db.exec(`
-      CREATE TABLE IF NOT EXISTS tasks_new (
+      CREATE TABLE tasks_new (
         id TEXT PRIMARY KEY,
         group_id TEXT REFERENCES groups(id),
         title TEXT NOT NULL,
@@ -126,6 +131,9 @@ export function initDatabase(customDbPath?: string): void {
       ALTER TABLE tasks_new RENAME TO tasks;
     `);
   }
+
+  // Re-enable FK checks
+  db.pragma('foreign_keys = ON');
 
   // Migration: add updated_at to all data tables for sync tracking
   const dataTables = ['groups', 'tasks', 'substeps', 'log_entries'];

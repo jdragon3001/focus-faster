@@ -134,7 +134,7 @@ export const ipc = {
   },
 
   onVoiceCommandResult(
-    callback: (data: { commandId: string; transcript: string; summary: string; operations: Array<{ op: string; detail: string }>; hasError: boolean }) => void,
+    callback: (data: { commandId: string; transcript: string; summary: string; operations: Array<{ op: string; detail: string }>; hasError: boolean; isWarning?: boolean }) => void,
   ): () => void {
     return window.electronAPI.onVoiceCommandResult(callback);
   },
@@ -180,8 +180,20 @@ export const ipc = {
     return window.electronAPI.onAutoRecord(callback);
   },
 
-  onToggleVoiceCommand(callback: () => void): () => void {
-    return window.electronAPI.onToggleVoiceCommand(callback);
+  onStartVoiceRecording(callback: () => void): () => void {
+    return window.electronAPI.onStartVoiceRecording(callback);
+  },
+
+  onStopVoiceRecording(callback: () => void): () => void {
+    return window.electronAPI.onStopVoiceRecording(callback);
+  },
+
+  onVoiceCommandState(callback: (state: { phase: string; transcript?: string; summary?: string; error?: string }) => void): () => void {
+    return window.electronAPI.onVoiceCommandState(callback);
+  },
+
+  cancelVoiceCommand(): Promise<void> {
+    return window.electronAPI.cancelVoiceCommand();
   },
 
   onDataChanged(callback: (data: { type: string; taskId: string }) => void): () => void {
@@ -200,9 +212,10 @@ export const ipc = {
     return window.electronAPI.showMainWindow();
   },
 
-  setRecording(recording: boolean): Promise<void> {
-    return window.electronAPI.setRecording(recording);
+  setRecording(recording: boolean, isVoiceCommand?: boolean): Promise<void> {
+    return window.electronAPI.setRecording(recording, isVoiceCommand);
   },
+
 
   resizeOverlay(height: number): Promise<void> {
     return window.electronAPI.resizeOverlay(height);

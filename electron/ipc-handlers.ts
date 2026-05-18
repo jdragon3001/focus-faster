@@ -74,6 +74,47 @@ let lastShortcutStatus: Record<string, boolean> = {};
 let clearDismissTimer: (() => void) | null = null;
 let setBlurSuppression: ((untilMs: number) => void) | null = null;
 let hideOverlayFn: (() => void) | null = null;
+let pillController: { show: () => void; hide: () => void; sendState: (state: { phase: string; transcript?: string; summary?: string; error?: string }) => void; setActive: (active: boolean) => void } | null = null;
+
+// ─── Voice Command State Machine (single source of truth) ──────────
+let vcState: { phase: string; transcript?: string; summary?: string; error?: string } = { phase: 'idle' };
+let vcDismissTimer: ReturnType<typeof setTimeout> | null = null;
+
+function broadcastVoiceCommandState(): void {
+  BrowserWindow.getAllWindows().forEach(win => {
+    try {
+      if (!win.isDestroyed() && !win.webContents.isDestroyed()) {
+        win.webContents.send('voice-command-state', vcState);
+      }
+    } catch { /* destroyed */ }
+  });
+}
+
+export function setVcPhase(newState: typeof vcState): void {
+  vcState = newState;
+  broadcastVoiceCommandState();
+
+  if (pillController) {
+    pillController.sendState(vcState);
+    if (vcState.phase === 'idle') {
+      pillController.hide();
+      pillController.setActive(false);
+    } else {
+      pillController.show();
+    }
+  }
+
+  if (vcDismissTimer) { clearTimeout(vcDismissTimer); vcDismissTimer = null; }
+  if (vcState.phase === 'done' || vcState.phase === 'warning' || vcState.phase === 'error') {
+    vcDismissTimer = setTimeout(() => {
+      setVcPhase({ phase: 'idle' });
+    }, 4000);
+  }
+}
+
+export function getVcPhase(): string {
+  return vcState.phase;
+}
 
 export function setShortcutRegistrar(fn: () => Record<string, boolean>): void {
   reregisterShortcuts = fn;
@@ -89,6 +130,10 @@ export function setBlurSuppressionSetter(fn: (untilMs: number) => void): void {
 
 export function setOverlayHider(fn: () => void): void {
   hideOverlayFn = fn;
+}
+
+export function setPillController(fns: { show: () => void; hide: () => void; sendState: (state: { phase: string; transcript?: string; summary?: string; error?: string }) => void; setActive: (active: boolean) => void }): void {
+  pillController = fns;
 }
 
 export function registerIpcHandlers(): void {
@@ -123,19 +168,22 @@ export function registerIpcHandlers(): void {
     updateState({ overlayPosition: position });
   });
 
-  ipcMain.handle('set-recording', (_event, recording: boolean) => {
+  ipcMain.handle('set-recording', (_event, recording: boolean, isVoiceCommand?: boolean) => {
     updateState({ isRecording: recording });
-    // When recording stops, suppress blur for 30s so results stay visible
-    // (the renderer's auto-dismiss timer handles actual dismissal)
     if (!recording && setBlurSuppression) {
       setBlurSuppression(Date.now() + 30000);
     }
-    // When recording starts, clear any auto-dismiss timer so the overlay stays open
     if (recording && clearDismissTimer) {
       clearDismissTimer();
     }
+    if (isVoiceCommand && recording) {
+      setVcPhase({ phase: 'recording' });
+    }
   });
 
+  ipcMain.handle('cancel-voice-command', () => {
+    setVcPhase({ phase: 'idle' });
+  });
 
   // ─── Groups ───────────────────────────────────────────────────────
 
@@ -600,21 +648,25 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('submit-voice-command', async (_event, audioBuffer: ArrayBuffer, intent?: string) => {
     if (!currentOpenAIKey && !process.env.OPENAI_API_KEY) {
-      return { error: 'Add your OpenAI API key in Settings to enable voice.' };
+      setVcPhase({ phase: 'error', error: 'Add your OpenAI API key in Settings to enable voice.' });
+      return;
     }
     const anthropicKey = currentAnthropicKeyForVoice || process.env.ANTHROPIC_API_KEY || '';
     if (!anthropicKey) {
-      return { error: 'Add your Anthropic API key in Settings to enable voice commands.' };
+      setVcPhase({ phase: 'error', error: 'Add your Anthropic API key in Settings to enable voice commands.' });
+      return;
     }
 
-    updateState({ isTranscribing: true });
     const tempFilePath = path.join(os.tmpdir(), `focus-audio-${randomUUID()}.webm`);
 
     try {
       const buffer = Buffer.from(audioBuffer);
       if (buffer.length < 1024) {
-        return { error: 'Recording was too short. Try again.' };
+        setVcPhase({ phase: 'error', error: 'Recording was too short. Try again.' });
+        return;
       }
+
+      setVcPhase({ phase: 'transcribing' });
 
       fs.writeFileSync(tempFilePath, buffer);
       const openai = getOpenAI();
@@ -624,16 +676,19 @@ export function registerIpcHandlers(): void {
       });
 
       if (!transcription.text || transcription.text.trim().length < 3) {
-        return { error: 'No speech detected. Try again.' };
+        setVcPhase({ phase: 'error', error: 'No speech detected. Try again.' });
+        return;
       }
 
       if (isCancelIntent(transcription.text)) {
-        return { cancelled: true };
+        setVcPhase({ phase: 'idle' });
+        return;
       }
 
       const transcript = transcription.text;
-      const state = getState();
+      setVcPhase({ phase: 'analyzing', transcript });
 
+      const state = getState();
       const result = await executeVoiceCommand(anthropicKey, {
         transcript,
         focusedTaskId: null,
@@ -642,34 +697,24 @@ export function registerIpcHandlers(): void {
       });
 
       const hasAmbiguous = result.operations.some((op) => op.op === 'ambiguous');
+      const realOps = result.operations.filter((op) => op.op !== 'ambiguous');
+      const isWarning = hasAmbiguous && realOps.length === 0;
 
       // Refresh state after mutations
       const st = getState();
       updateState({ tasks: db.getAllTasks(st.activeGroupId), groups: db.getAllGroups() });
-
-      // Broadcast data changes so all windows refresh
-      BrowserWindow.getAllWindows().forEach(win => {
-        try {
-          if (!win.isDestroyed() && !win.webContents.isDestroyed()) {
-            win.webContents.send('voice-command-result', {
-              commandId: result.commandId,
-              transcript: result.transcript,
-              summary: result.summary,
-              operations: result.operations,
-              proposed: result.proposed,
-              pendingCommandId: result.pendingCommandId,
-              hasError: hasAmbiguous,
-            });
-          }
-        } catch { /* destroyed */ }
-      });
 
       broadcastDataChanged('tasks', '');
       broadcastDataChanged('groups', '');
       broadcastDataChanged('log-entries', '');
       broadcastDataChanged('substeps', '');
 
-      return { transcript, result };
+      if (isWarning) {
+        const ambiguousOp = result.operations.find((op) => op.op === 'ambiguous');
+        setVcPhase({ phase: 'warning', transcript, summary: ambiguousOp?.detail ?? result.summary ?? 'Could not understand command' });
+      } else {
+        setVcPhase({ phase: 'done', transcript, summary: result.summary });
+      }
     } catch (error) {
       console.error('[voice-command] Failed:', error);
       const message = error instanceof Error && error.message.includes('401')
@@ -677,7 +722,7 @@ export function registerIpcHandlers(): void {
         : error instanceof Error && error.message.includes('fetch')
         ? 'Network error. Check your internet connection.'
         : 'Voice command failed. Please try again.';
-      return { error: message };
+      setVcPhase({ phase: 'error', error: message });
     } finally {
       updateState({ isTranscribing: false });
       try {

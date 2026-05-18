@@ -24,9 +24,10 @@ struct VoiceCommandAction: Codable {
     let description: String?
     let substeps: [String]?
     let tasks: [String]?
+    let message: String?
 
     enum CodingKeys: String, CodingKey {
-        case action, title, text, name, position, color, description, substeps, tasks
+        case action, title, text, name, position, color, description, substeps, tasks, message
         case taskId = "task_id"
         case groupId = "group_id"
         case groupName = "group_name"

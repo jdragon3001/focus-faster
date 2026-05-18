@@ -65,7 +65,7 @@ export function useVoiceCommand() {
   const { isRecording, duration, startRecording, stopRecording, cancelRecording } = useAudioRecorder();
   const {
     phase, transcript, summary, error, activeSource,
-    setPhase, setActiveSource, setDone, setError, reset,
+    setPhase, setActiveSource, setDone, setWarning, setError, reset,
   } = useVoiceCommandStore();
   const addToast = useToastStore((s) => s.addToast);
   const autoDismissRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -78,7 +78,7 @@ export function useVoiceCommand() {
   }, [isRecording, phase, setPhase]);
 
   useEffect(() => {
-    if (phase === 'done' || phase === 'error') {
+    if (phase === 'done' || phase === 'warning' || phase === 'error') {
       autoDismissRef.current = setTimeout(() => reset(), 4000);
     }
     return () => {
@@ -127,7 +127,8 @@ export function useVoiceCommand() {
             const realActions = actions.filter((a) => a.action !== 'ambiguous');
 
             if (hasAmbiguous && realActions.length === 0) {
-              reset();
+              const ambiguousAction = actions.find((a) => a.action === 'ambiguous');
+              setWarning((ambiguousAction?.message as string) ?? 'Could not understand command');
               return;
             }
 
@@ -154,10 +155,10 @@ export function useVoiceCommand() {
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Microphone access denied');
       }
-    } else if (phase === 'done' || phase === 'error') {
+    } else if (phase === 'done' || phase === 'warning' || phase === 'error') {
       reset();
     }
-  }, [phase, isRecording, stopRecording, startRecording, addToast, reset, setPhase, setDone, setError]);
+  }, [phase, isRecording, stopRecording, startRecording, addToast, reset, setPhase, setDone, setWarning, setError]);
 
   const cancel = useCallback(() => {
     if (isRecording) cancelRecording();

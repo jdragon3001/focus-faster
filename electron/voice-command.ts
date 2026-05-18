@@ -579,6 +579,7 @@ function toolUseToVoiceOps(response: Anthropic.Messages.Message): VoiceOp[] {
       case 'rename_group': ops.push({ op: 'rename_group', group_name: input.group_name as string, new_name: input.new_name as string, confidence: 1.0 }); break;
       case 'delete_group': ops.push({ op: 'delete_group', group_name: input.group_name as string, confidence: 1.0 }); break;
       case 'quick_complete': ops.push({ op: 'quick_complete', title: input.title as string, description: (input.description as string) ?? null, group_name: input.group_name as string, confidence: 1.0 }); break;
+      case 'ambiguous': ops.push({ op: 'ambiguous', message: (input.message as string) || 'Could not understand command' }); break;
     }
   }
   return ops;

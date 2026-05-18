@@ -104,7 +104,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.invoke('confirm-voice-command', commandId, approvedIndices),
 
   onVoiceCommandResult: (
-    callback: (data: { commandId: string; transcript: string; summary: string; operations: Array<{ op: string; detail: string }>; hasError: boolean }) => void,
+    callback: (data: { commandId: string; transcript: string; summary: string; operations: Array<{ op: string; detail: string }>; hasError: boolean; isWarning?: boolean }) => void,
   ): (() => void) => {
     const listener = (_e: Electron.IpcRendererEvent, d: Parameters<typeof callback>[0]) => callback(d);
     ipcRenderer.on('voice-command-result', listener);
@@ -198,13 +198,27 @@ contextBridge.exposeInMainWorld('electronAPI', {
     };
   },
 
-  onToggleVoiceCommand: (callback: () => void): (() => void) => {
+  onStartVoiceRecording: (callback: () => void): (() => void) => {
     const handler = () => callback();
-    ipcRenderer.on('toggle-voice-command', handler);
-    return () => {
-      ipcRenderer.removeListener('toggle-voice-command', handler);
-    };
+    ipcRenderer.on('start-voice-recording', handler);
+    return () => { ipcRenderer.removeListener('start-voice-recording', handler); };
   },
+
+  onStopVoiceRecording: (callback: () => void): (() => void) => {
+    const handler = () => callback();
+    ipcRenderer.on('stop-voice-recording', handler);
+    return () => { ipcRenderer.removeListener('stop-voice-recording', handler); };
+  },
+
+  onVoiceCommandState: (
+    callback: (state: { phase: string; transcript?: string; summary?: string; error?: string }) => void
+  ): (() => void) => {
+    const listener = (_e: Electron.IpcRendererEvent, state: Parameters<typeof callback>[0]) => callback(state);
+    ipcRenderer.on('voice-command-state', listener);
+    return () => { ipcRenderer.removeListener('voice-command-state', listener); };
+  },
+
+  cancelVoiceCommand: (): Promise<void> => ipcRenderer.invoke('cancel-voice-command'),
 
   onDataChanged: (callback: (data: { type: string; taskId: string }) => void): (() => void) => {
     const handler = (_event: Electron.IpcRendererEvent, data: { type: string; taskId: string }) => callback(data);
@@ -226,8 +240,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
   showMainWindow: (): Promise<void> =>
     ipcRenderer.invoke('show-main-window'),
 
-  setRecording: (recording: boolean): Promise<void> =>
-    ipcRenderer.invoke('set-recording', recording),
+  setRecording: (recording: boolean, isVoiceCommand?: boolean): Promise<void> =>
+    ipcRenderer.invoke('set-recording', recording, isVoiceCommand),
+
+  dismissPill: (): Promise<void> => ipcRenderer.invoke('dismiss-pill'),
 
   resizeOverlay: (height: number): Promise<void> =>
     ipcRenderer.invoke('resize-overlay', height),

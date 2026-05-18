@@ -40,6 +40,8 @@ struct VoiceCommandButton: View {
             transcribingContent
         case .done:
             doneContent
+        case .warning:
+            warningContent
         case .error:
             errorContent
         }
@@ -102,6 +104,31 @@ struct VoiceCommandButton: View {
     }
 
     @ViewBuilder
+    private var warningContent: some View {
+        HStack(spacing: FocusSpacing.sm) {
+            Image(systemName: "exclamationmark.circle.fill")
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(FocusColor.textOnAccent)
+
+            if !summaryText.isEmpty {
+                Text(summaryText)
+                    .font(FocusFont.caption(12))
+                    .foregroundStyle(FocusColor.textOnAccent)
+                    .lineLimit(1)
+            } else {
+                Text("Not recognized")
+                    .font(FocusFont.caption(12))
+                    .foregroundStyle(FocusColor.textOnAccent)
+                    .lineLimit(1)
+            }
+        }
+        .padding(.horizontal, FocusSpacing.lg)
+        .frame(height: 44)
+        .background(Color.orange)
+        .clipShape(RoundedRectangle(cornerRadius: FocusRadius.lg))
+    }
+
+    @ViewBuilder
     private var errorContent: some View {
         HStack(spacing: FocusSpacing.sm) {
             Image(systemName: "exclamationmark.triangle.fill")
@@ -130,7 +157,7 @@ struct VoiceCommandButton: View {
             startRecording()
         case .recording:
             stopAndProcess()
-        case .done, .error:
+        case .done, .warning, .error:
             phase = .idle
         case .transcribing:
             break
@@ -198,6 +225,11 @@ struct VoiceCommandButton: View {
                 await onDataRefresh()
 
                 scheduleDismiss()
+            } catch let error as VoiceCommandError where error.isAmbiguous {
+                await AudioService.shared.deleteRecording(at: audioURL)
+                summaryText = error.localizedDescription
+                phase = .warning
+                scheduleDismiss()
             } catch {
                 await AudioService.shared.deleteRecording(at: audioURL)
                 errorText = error.localizedDescription
@@ -230,5 +262,6 @@ enum VoiceCommandPhase: Equatable {
     case recording
     case transcribing
     case done
+    case warning
     case error
 }
