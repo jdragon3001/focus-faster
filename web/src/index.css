@@ -25,13 +25,18 @@ html, body {
   color: var(--color-text-primary);
   -webkit-font-smoothing: antialiased;
   height: 100%;
-  overflow: hidden;
   overscroll-behavior: none;
 }
 
 #root {
   height: 100%;
+}
+
+.app-shell {
+  height: 100%;
   overflow: hidden;
+  display: flex;
+  flex-direction: column;
 }
 
 html.dark, html.dark body {

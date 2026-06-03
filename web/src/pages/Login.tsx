@@ -19,7 +19,7 @@ export function Login() {
     if (err) {
       setError(err);
     } else {
-      navigate('/', { replace: true });
+      navigate('/app', { replace: true });
     }
   };
 

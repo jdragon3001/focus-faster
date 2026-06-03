@@ -82,7 +82,7 @@ export function Settings() {
       <div className="px-6 pt-5 pb-4 border-b border-slate-200 dark:border-white/5 flex items-center justify-between bg-white dark:bg-slate-900">
         <h1 className="text-xl font-semibold text-slate-900 dark:text-slate-100">Settings</h1>
         <button
-          onClick={() => navigate('/')}
+          onClick={() => navigate('/app')}
           className="text-sm text-text-secondary hover:text-text-primary transition-colors"
         >
           Back

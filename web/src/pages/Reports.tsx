@@ -217,7 +217,7 @@ export function Reports() {
         <div className="flex items-center justify-between mb-4">
           <h1 className="text-lg font-semibold text-slate-800 dark:text-slate-100">Reports</h1>
           <Link
-            to="/"
+            to="/app"
             className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition-colors text-sm"
           >
             Back to tasks

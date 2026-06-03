@@ -1,14 +1,17 @@
-import { useEffect } from 'react';
+import { useEffect, lazy, Suspense } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { useAuthStore } from './stores/auth';
 import { useSettingsStore } from './stores/settings';
 import { AuthGuard } from './components/AuthGuard';
+import { AppShell } from './components/AppShell';
 import { ToastContainer } from './components/Toast';
 import { Login } from './pages/Login';
 import { Register } from './pages/Register';
-import { Dashboard } from './pages/Dashboard';
-import { Reports } from './pages/Reports';
-import { Settings } from './pages/Settings';
+
+const Landing = lazy(() => import('./pages/Landing').then(m => ({ default: m.Landing })));
+const Dashboard = lazy(() => import('./pages/Dashboard').then(m => ({ default: m.Dashboard })));
+const Reports = lazy(() => import('./pages/Reports').then(m => ({ default: m.Reports })));
+const Settings = lazy(() => import('./pages/Settings').then(m => ({ default: m.Settings })));
 
 function applyTheme(theme: string) {
   if (theme === 'dark') {
@@ -19,7 +22,7 @@ function applyTheme(theme: string) {
 }
 
 export function App() {
-  const { isAuthenticated, isLoading, initialize } = useAuthStore();
+  const { isAuthenticated, initialize } = useAuthStore();
   const theme = useSettingsStore((s) => s.settings.theme as string) || 'dark';
 
   useEffect(() => {
@@ -37,23 +40,18 @@ export function App() {
     localStorage.setItem('focus_theme', theme);
   }, [theme]);
 
-  if (isLoading) {
-    return (
-      <div className="h-screen flex items-center justify-center">
-        <div className="text-text-muted text-sm">Loading...</div>
-      </div>
-    );
-  }
-
   return (
     <>
-      <Routes>
-        <Route path="/login" element={isAuthenticated ? <Navigate to="/" replace /> : <Login />} />
-        <Route path="/register" element={isAuthenticated ? <Navigate to="/" replace /> : <Register />} />
-        <Route path="/settings" element={<AuthGuard><Settings /></AuthGuard>} />
-        <Route path="/reports" element={<AuthGuard><Reports /></AuthGuard>} />
-        <Route path="/" element={<AuthGuard><Dashboard /></AuthGuard>} />
-      </Routes>
+      <Suspense fallback={null}>
+        <Routes>
+          <Route path="/" element={<Landing />} />
+          <Route path="/login" element={isAuthenticated ? <Navigate to="/app" replace /> : <Login />} />
+          <Route path="/register" element={isAuthenticated ? <Navigate to="/app" replace /> : <Register />} />
+          <Route path="/app" element={<AuthGuard><AppShell><Dashboard /></AppShell></AuthGuard>} />
+          <Route path="/app/settings" element={<AuthGuard><AppShell><Settings /></AppShell></AuthGuard>} />
+          <Route path="/app/reports" element={<AuthGuard><AppShell><Reports /></AppShell></AuthGuard>} />
+        </Routes>
+      </Suspense>
       <ToastContainer />
     </>
   );

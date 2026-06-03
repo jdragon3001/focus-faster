@@ -311,7 +311,7 @@ export function TaskList({ selectedTaskId, onSelectTask }: TaskListProps) {
                 ))}
                 <div className="border-t border-slate-200 dark:border-white/5 my-1" />
                 <Link
-                  to="/settings"
+                  to="/app/settings"
                   onClick={() => setGroupDropdownOpen(false)}
                   className="block w-full text-left px-3 py-1.5 text-sm text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors"
                 >
@@ -566,7 +566,7 @@ export function TaskList({ selectedTaskId, onSelectTask }: TaskListProps) {
       {/* Footer: Reports + Settings */}
       <div className="px-4 py-3 border-t border-slate-200 dark:border-white/5 flex-shrink-0 flex items-center gap-3">
         <Link
-          to="/reports"
+          to="/app/reports"
           className="p-2 text-slate-400 hover:text-slate-600 dark:text-slate-600 dark:hover:text-slate-400 transition-colors"
           title="Reports"
         >
@@ -577,7 +577,7 @@ export function TaskList({ selectedTaskId, onSelectTask }: TaskListProps) {
           </svg>
         </Link>
         <Link
-          to="/settings"
+          to="/app/settings"
           className="p-2 text-slate-400 hover:text-slate-600 dark:text-slate-600 dark:hover:text-slate-400 transition-colors"
           title="Settings"
         >
