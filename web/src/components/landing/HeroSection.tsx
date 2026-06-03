@@ -21,7 +21,7 @@ export function HeroSection() {
   }, []);
 
   return (
-    <section className="relative min-h-[85vh] bg-white px-6 md:px-12 pt-28">
+    <section className="relative flex min-h-screen items-center bg-white px-6 md:px-12">
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0"
@@ -30,18 +30,11 @@ export function HeroSection() {
         }}
       />
 
-      <div className="relative mx-auto flex max-w-6xl flex-col items-center md:flex-row md:items-center md:gap-16 lg:gap-20">
+      <div className="relative mx-auto flex w-full max-w-6xl flex-col items-center md:flex-row md:items-center md:gap-16 lg:gap-20">
         <div className="flex-1 max-w-xl text-center md:text-left">
-          <span
-            className="mb-5 inline-block rounded-full bg-slate-100 px-3 py-1 text-[11px] uppercase tracking-wider text-slate-500"
-            style={entryStyle(mounted, 100)}
-          >
-            macOS menu bar app
-          </span>
-
           <h1
             className="text-4xl font-bold tracking-tight text-slate-900 md:text-5xl lg:text-6xl"
-            style={{ lineHeight: 1.08, ...entryStyle(mounted, 200) }}
+            style={{ lineHeight: 1.08, ...entryStyle(mounted, 150) }}
           >
             Log your work with your voice.
           </h1>
@@ -50,7 +43,7 @@ export function HeroSection() {
             className="mt-5 max-w-md text-lg leading-relaxed text-slate-500 mx-auto md:mx-0"
             style={entryStyle(mounted, 300)}
           >
-            A macOS menu bar app that keeps you accountable. Press a shortcut, speak what you did, and AI cleans it up instantly.
+            A menu bar app that keeps you accountable. Press a shortcut, speak what you did, and AI cleans it up instantly.
           </p>
 
           <div

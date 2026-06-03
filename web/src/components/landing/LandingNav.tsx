@@ -29,7 +29,7 @@ export function LandingNav() {
     >
       <Link to="/" className="flex items-center">
         <span className="inline-block w-1.5 h-1.5 rounded-full bg-emerald-500 mr-2" />
-        <span className="text-lg font-semibold text-slate-900">Focus</span>
+        <span className="text-lg font-semibold text-slate-900">Focus Faster</span>
       </Link>
 
       <div>

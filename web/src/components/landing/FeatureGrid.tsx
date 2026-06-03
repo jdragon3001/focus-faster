@@ -6,14 +6,11 @@ interface FeatureCardProps {
   title: string;
   children: ReactNode;
   iconBg: string;
-  className?: string;
 }
 
-function FeatureCard({ icon, title, children, iconBg, className = '' }: FeatureCardProps) {
+function FeatureCard({ icon, title, children, iconBg }: FeatureCardProps) {
   return (
-    <div
-      className={`bg-white border border-slate-200 rounded-xl p-5 hover:shadow-md transition-shadow ${className}`}
-    >
+    <div className="flex h-full flex-col bg-white border border-slate-200 rounded-xl p-5 hover:shadow-md transition-shadow">
       <div className={`w-10 h-10 rounded-lg flex items-center justify-center mb-3 ${iconBg}`}>
         {icon}
       </div>
@@ -61,12 +58,11 @@ function ShortcutIcon() {
   );
 }
 
-function LocalFirstIcon() {
+function CloudSyncIcon() {
   return (
     <svg width="24" height="24" viewBox="0 0 24 24" fill="none" className="text-rose-500">
-      <path d="M12 2v6M7.5 4.5L12 8l4.5-3.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-      <rect x="3" y="10" width="18" height="12" rx="2.5" stroke="currentColor" strokeWidth="1.5" />
-      <circle cx="12" cy="16" r="2" fill="currentColor" />
+      <path d="M6.5 19a4.5 4.5 0 0 1-.42-8.98 7 7 0 0 1 13.84 0A4.5 4.5 0 0 1 17.5 19H6.5Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+      <path d="M12 13v4m0-4l-1.5 1.5M12 13l1.5 1.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
@@ -91,80 +87,55 @@ function Kbd({ children }: { children: string }) {
 
 export function FeatureGrid() {
   return (
-    <section className="py-24 md:py-32 px-6">
-      <div className="max-w-4xl mx-auto">
+    <section className="py-20 md:py-28 px-6">
+      <div className="max-w-5xl mx-auto">
         <SectionReveal>
-          <h2 className="text-2xl md:text-3xl font-bold text-slate-900 tracking-tight text-center">
+          <h2 className="text-2xl md:text-3xl font-bold text-slate-900 tracking-tight text-center mb-12">
             Everything else you'd want to know.
           </h2>
         </SectionReveal>
 
-        <div className="grid sm:grid-cols-2 md:grid-cols-4 gap-3 mt-12">
-          <SectionReveal className="md:col-span-2">
-            <FeatureCard
-              icon={<MenuBarIcon />}
-              title="Menu bar native"
-              iconBg="bg-blue-50"
-            >
-              Lives in your menu bar. No dock icon. No window clutter.
+        <div className="grid sm:grid-cols-2 md:grid-cols-3 gap-4">
+          <SectionReveal>
+            <FeatureCard icon={<MenuBarIcon />} title="Menu bar native" iconBg="bg-blue-50">
+              Lives in your menu bar. No dock icon. No window clutter. Overlays appear and disappear in milliseconds.
             </FeatureCard>
           </SectionReveal>
 
           <SectionReveal>
-            <FeatureCard
-              icon={<AppendLogIcon />}
-              title="Append-only log"
-              iconBg="bg-purple-50"
-            >
-              Your work log can't be deleted. Real accountability.
+            <FeatureCard icon={<AppendLogIcon />} title="Append-only log" iconBg="bg-purple-50">
+              Your work log can't be edited or deleted. An honest record of what you actually did.
             </FeatureCard>
           </SectionReveal>
 
           <SectionReveal>
-            <FeatureCard
-              icon={<SummaryIcon />}
-              title="Session summaries"
-              iconBg="bg-emerald-50"
-            >
-              End a session and get an AI narrative of what you accomplished.
+            <FeatureCard icon={<SummaryIcon />} title="Session summaries" iconBg="bg-emerald-50">
+              End a work session and get an AI-written narrative of what you accomplished and what's next.
             </FeatureCard>
           </SectionReveal>
 
           <SectionReveal>
-            <FeatureCard
-              icon={<ShortcutIcon />}
-              title="Global shortcuts"
-              iconBg="bg-amber-50"
-            >
+            <FeatureCard icon={<ShortcutIcon />} title="Global shortcuts" iconBg="bg-amber-50">
               <div className="flex flex-wrap items-center gap-1.5">
                 <Kbd>&#8984;&#8679;Space</Kbd>
                 <span>to log</span>
-                <Kbd>&#8984;&#8679;&#8997;Space</Kbd>
-                <span>new task</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                <Kbd>&#8984;&#8679;L</Kbd>
+                <span>full window</span>
               </div>
             </FeatureCard>
           </SectionReveal>
 
           <SectionReveal>
-            <FeatureCard
-              icon={<LocalFirstIcon />}
-              title="Local-first"
-              iconBg="bg-rose-50"
-            >
-              Data stays on your machine in SQLite. Cloud sync optional.
+            <FeatureCard icon={<CloudSyncIcon />} title="Cloud synced" iconBg="bg-rose-50">
+              Your data syncs across devices via the cloud. Pick up where you left off, anywhere.
             </FeatureCard>
           </SectionReveal>
 
-          <SectionReveal className="md:col-span-2">
-            <FeatureCard
-              icon={<MobileIcon />}
-              title="iOS with Action Button"
-              iconBg="bg-amber-50"
-            >
-              <p>
-                Press your iPhone's Action Button to instantly start a voice log.
-                Dynamic Island shows your current task.
-              </p>
+          <SectionReveal>
+            <FeatureCard icon={<MobileIcon />} title="iOS with Action Button" iconBg="bg-amber-50">
+              Press your iPhone's Action Button to voice-log instantly. Dynamic Island shows your current task.
               <span className="inline-block mt-2 text-[10px] uppercase tracking-wider text-amber-600 bg-amber-50 rounded-full px-2 py-0.5">
                 Coming soon
               </span>
