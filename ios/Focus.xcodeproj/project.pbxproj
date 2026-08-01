@@ -15,10 +15,13 @@
 		072A447814E19714C49A4E6C /* RecordButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3AC3CF4FE5345698B01F8ADC /* RecordButton.swift */; };
 		0BD5ECF9ECC21F6D8B759C2C /* FocusLiveActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A8FC8369B64EE2AD3E88A3 /* FocusLiveActivity.swift */; };
 		11C09537C572903DD471E578 /* RegisterView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99C37A054F1B4258586F2509 /* RegisterView.swift */; };
+		166158CCA786499317E34240 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 91CE508BD8DBD65F66C5ED0E /* PrivacyInfo.xcprivacy */; };
+		19A48F91EE8F12C9F3DFDBE4 /* Fakes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03DC14CE3F2D08E1C92BE19F /* Fakes.swift */; };
 		1CED03EF3F2BA226F9066563 /* LogEntryRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400DB7299EF3D39D32982A2C /* LogEntryRepository.swift */; };
 		1E65ECEF6FECF1A1215DAAD7 /* GroupPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = F386C8246129E50EBDFD678D /* GroupPicker.swift */; };
 		233312438FEB15FC31CD7998 /* ReportsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35327E1E475B5A72A3B73C55 /* ReportsView.swift */; };
 		2877253B9E7F150840DCF63F /* TaskDetailViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DAB262EE91AF37D9B5806DB /* TaskDetailViewModel.swift */; };
+		29CEBB884B19ABCB81BF3A4E /* HandlerRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 997B9C4A384FEFE7702545B4 /* HandlerRegistry.swift */; };
 		2A1C273B9155798B262344E3 /* QuickStatusIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = B21C69780E38B63E3198DBBA /* QuickStatusIntent.swift */; };
 		2A6D310FEB72F8D29C1063B7 /* LogUpdateIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C8CDF18D64C0DBD112E7A5A /* LogUpdateIntent.swift */; };
 		33249873EDDA66AEF532AF78 /* SubStep.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0D4FCEE19B216FD23479E9C /* SubStep.swift */; };
@@ -26,11 +29,13 @@
 		3A55C9532CB97597C0BA7BB4 /* AuthViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 355A68C6266D988935D895CC /* AuthViewModel.swift */; };
 		4357D527E21F185C107CC036 /* SubStepListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D52985B24507F7EC8AB0319E /* SubStepListView.swift */; };
 		45E898742F8BCF55A589DAF9 /* SharedDefaults.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3A37859C55B3EECF0B75EAF /* SharedDefaults.swift */; };
+		46C9BC21B8079DD443C12FEC /* SettingsViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D730EB504E62E727068E194 /* SettingsViewModelTests.swift */; };
 		4AB6A2980F9DC8BEB4654CBA /* TaskDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72526666B3E458A3203F7290 /* TaskDetailView.swift */; };
 		4C6E63D5D4F816BA0ABEA608 /* FocusTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B64F69638E52C7609D9BB7C /* FocusTests.swift */; };
 		4ECCB0694DC2F8A2E3E94686 /* SharedModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 244C91399B40F9DEA9D68014 /* SharedModels.swift */; };
 		50FDEDF6859B7AA58EA90576 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73F9D2B57488F06B6DE32461 /* ContentView.swift */; };
 		54966FBBB5034336B5E9B758 /* SubStepRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEC25EFD0E1AFAE4CF3EDFD7 /* SubStepRepository.swift */; };
+		54AC3D8551DF27651E5D643C /* VoiceLogViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3697F0CEDBB29A4F165635D0 /* VoiceLogViewModelTests.swift */; };
 		56F2D08A7854FE86B5F22C8C /* Supabase in Frameworks */ = {isa = PBXBuildFile; productRef = DAD245DDA006D995709F63F2 /* Supabase */; };
 		583A534AF9255503C2F40804 /* DashboardViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14BF7F6DA681CAA3EF5026AB /* DashboardViewModel.swift */; };
 		5A11135B4A6E423269599139 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01A084DFA9BFEBA00EA6E1BC /* Theme.swift */; };
@@ -56,6 +61,7 @@
 		997FF028171C46A17919D64B /* EdgeFunctionResponses.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7D4D3D5B09044950818B322 /* EdgeFunctionResponses.swift */; };
 		9B436F1110C57798AA5270EB /* FocusApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A388CE6ABAEDA053B3E3C23A /* FocusApp.swift */; };
 		9B7DD1ECD9E036974ACC3759 /* FocusNavigationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6EEDFD4F42EF775E614E0F8F /* FocusNavigationManager.swift */; };
+		A051D7E9A90CE8C660487378 /* HandlerRegistryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B01823AEA483A9E81CCD4DEE /* HandlerRegistryTests.swift */; };
 		A4235B60683E13DB2979C137 /* FocusWidgetBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = C302594E217E936C7E11D1EB /* FocusWidgetBundle.swift */; };
 		A773E1115DBC23B12477F9F1 /* SettingsViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6B21FF54A084E2DF0E841FF /* SettingsViewModel.swift */; };
 		A8775B93DB30808B64921310 /* FocusTask.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76817452003BC969F2A36654 /* FocusTask.swift */; };
@@ -73,8 +79,11 @@
 		D5610EC2E15249EA56D4F554 /* FocusGroup.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD6C5A56743C44EAA20BD235 /* FocusGroup.swift */; };
 		D6762AF5A38C6CC2B05E35A4 /* EmptyStateView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9AA036E013AEB94251A85F9 /* EmptyStateView.swift */; };
 		D6B30D4D2E65836447EEA3BA /* DashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E382697C5687C68194B0F570 /* DashboardView.swift */; };
+		DBE63C66FE067A632E67FA3C /* RealtimeManagerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9293D343B952BFCEDEA4FAE /* RealtimeManagerTests.swift */; };
+		DEE1A00AD9BFA70D9BF09D3F /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 1AA4D1325F7D647F065045D6 /* PrivacyInfo.xcprivacy */; };
 		DF11D88005D7C02E2E3B4CA7 /* SupabaseService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F40DB23977AEE16A337F7C5 /* SupabaseService.swift */; };
 		E1C8483D00FEB67367EC8DD3 /* SharedModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 244C91399B40F9DEA9D68014 /* SharedModels.swift */; };
+		E5DFBD3729F939188253A08B /* LogEntryRepositoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C840E4977A6ED1F02BED153D /* LogEntryRepositoryTests.swift */; };
 		EA2AD1031BD4DF6DFE18EF94 /* LoginView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEBCC99500AFAD05CDB248ED /* LoginView.swift */; };
 		EC240CE21894E26EB20FE48F /* GroupRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = CED50CEC54FFA97A33EFCEC9 /* GroupRepository.swift */; };
 		F3808B4F873569661E1AB6E0 /* WaveformView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F516DEF10EA9159F5A0F4554 /* WaveformView.swift */; };
@@ -116,9 +125,11 @@
 
 /* Begin PBXFileReference section */
 		01A084DFA9BFEBA00EA6E1BC /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		03DC14CE3F2D08E1C92BE19F /* Fakes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Fakes.swift; sourceTree = "<group>"; };
 		0E5CE97CF6DAE45E3EDC621B /* ReportService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReportService.swift; sourceTree = "<group>"; };
-		0F492C64093A88D6C50CB44D /* FocusWidgetExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = FocusWidgetExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		0F492C64093A88D6C50CB44D /* FocusWidgetExtension.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = FocusWidgetExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		14BF7F6DA681CAA3EF5026AB /* DashboardViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardViewModel.swift; sourceTree = "<group>"; };
+		1AA4D1325F7D647F065045D6 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		1B64F69638E52C7609D9BB7C /* FocusTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusTests.swift; sourceTree = "<group>"; };
 		1C8CDF18D64C0DBD112E7A5A /* LogUpdateIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LogUpdateIntent.swift; sourceTree = "<group>"; };
 		244C91399B40F9DEA9D68014 /* SharedModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedModels.swift; sourceTree = "<group>"; };
@@ -129,6 +140,7 @@
 		2F980EF4E7677F28E6261BF2 /* NewTaskIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewTaskIntent.swift; sourceTree = "<group>"; };
 		35327E1E475B5A72A3B73C55 /* ReportsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReportsView.swift; sourceTree = "<group>"; };
 		355A68C6266D988935D895CC /* AuthViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthViewModel.swift; sourceTree = "<group>"; };
+		3697F0CEDBB29A4F165635D0 /* VoiceLogViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceLogViewModelTests.swift; sourceTree = "<group>"; };
 		3AC3CF4FE5345698B01F8ADC /* RecordButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordButton.swift; sourceTree = "<group>"; };
 		3CDE45D0D5D2BBA7C6B712F0 /* UserSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserSettings.swift; sourceTree = "<group>"; };
 		3DC4A08298D18DF06281D228 /* VoiceCommandButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceCommandButton.swift; sourceTree = "<group>"; };
@@ -137,7 +149,7 @@
 		4181037B4559FFD09D3F4D6F /* FocusWidget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = FocusWidget.entitlements; sourceTree = "<group>"; };
 		42D73AF144DAFCE20FBBB51A /* LogEntry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LogEntry.swift; sourceTree = "<group>"; };
 		50D93AC6A0DF877977F168E7 /* TaskRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskRepository.swift; sourceTree = "<group>"; };
-		518695297D7BAE60F854EF81 /* Focus.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Focus.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		518695297D7BAE60F854EF81 /* Focus.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Focus.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		560E20E394F66EEE1551477D /* AppGroupConstants.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppGroupConstants.swift; sourceTree = "<group>"; };
 		562408E462A6CD09F79CFA17 /* ToastView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToastView.swift; sourceTree = "<group>"; };
 		5AEE762E828FA241E3149AFA /* LogTimelineView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LogTimelineView.swift; sourceTree = "<group>"; };
@@ -151,10 +163,13 @@
 		750BAF0B28C63F26A8089F69 /* RealtimeManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RealtimeManager.swift; sourceTree = "<group>"; };
 		76817452003BC969F2A36654 /* FocusTask.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusTask.swift; sourceTree = "<group>"; };
 		7A3807E6102C2ABD2713F10B /* AudioService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioService.swift; sourceTree = "<group>"; };
+		7D730EB504E62E727068E194 /* SettingsViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsViewModelTests.swift; sourceTree = "<group>"; };
 		878EEE84406136A7AA4E1D08 /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Release.xcconfig; sourceTree = "<group>"; };
 		8A97862B9B447D0458B593DB /* VoiceLogSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceLogSheet.swift; sourceTree = "<group>"; };
 		8F40DB23977AEE16A337F7C5 /* SupabaseService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SupabaseService.swift; sourceTree = "<group>"; };
+		91CE508BD8DBD65F66C5ED0E /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		96412F3D17D2EE9033EECD8B /* GlobalVoiceIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalVoiceIntent.swift; sourceTree = "<group>"; };
+		997B9C4A384FEFE7702545B4 /* HandlerRegistry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HandlerRegistry.swift; sourceTree = "<group>"; };
 		99C37A054F1B4258586F2509 /* RegisterView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RegisterView.swift; sourceTree = "<group>"; };
 		A2D4CE9688F47C2B45EEF20A /* SupabaseService+Auth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SupabaseService+Auth.swift"; sourceTree = "<group>"; };
 		A2F225E527B7B15379362CDC /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
@@ -163,6 +178,7 @@
 		A5BE97958AEC2A0CC9C5FED8 /* NewTaskViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewTaskViewModel.swift; sourceTree = "<group>"; };
 		A7D4D3D5B09044950818B322 /* EdgeFunctionResponses.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EdgeFunctionResponses.swift; sourceTree = "<group>"; };
 		AB740E04AE5CAB0F6976FDED /* TranscriptionService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranscriptionService.swift; sourceTree = "<group>"; };
+		B01823AEA483A9E81CCD4DEE /* HandlerRegistryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HandlerRegistryTests.swift; sourceTree = "<group>"; };
 		B21C69780E38B63E3198DBBA /* QuickStatusIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickStatusIntent.swift; sourceTree = "<group>"; };
 		B37B78A08E0BC4A2058C4339 /* TaskListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskListView.swift; sourceTree = "<group>"; };
 		BB2A983B5ED1B5C2220F9F39 /* CurrentTaskWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CurrentTaskWidget.swift; sourceTree = "<group>"; };
@@ -174,12 +190,14 @@
 		C2AA5C88967A417FFCE40215 /* TaskRowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskRowView.swift; sourceTree = "<group>"; };
 		C302594E217E936C7E11D1EB /* FocusWidgetBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusWidgetBundle.swift; sourceTree = "<group>"; };
 		C6FE3538D49D2EB616C34A91 /* ReportsViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReportsViewModel.swift; sourceTree = "<group>"; };
+		C840E4977A6ED1F02BED153D /* LogEntryRepositoryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LogEntryRepositoryTests.swift; sourceTree = "<group>"; };
 		C9AA036E013AEB94251A85F9 /* EmptyStateView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmptyStateView.swift; sourceTree = "<group>"; };
 		CED50CEC54FFA97A33EFCEC9 /* GroupRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupRepository.swift; sourceTree = "<group>"; };
 		D0D4FCEE19B216FD23479E9C /* SubStep.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubStep.swift; sourceTree = "<group>"; };
-		D34F79E25C5476CDAE91322E /* FocusTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = FocusTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		D34F79E25C5476CDAE91322E /* FocusTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = FocusTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		D52985B24507F7EC8AB0319E /* SubStepListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubStepListView.swift; sourceTree = "<group>"; };
 		D728DF9EA8CFAA76DA68535B /* BackgroundRecordingManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundRecordingManager.swift; sourceTree = "<group>"; };
+		D9293D343B952BFCEDEA4FAE /* RealtimeManagerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RealtimeManagerTests.swift; sourceTree = "<group>"; };
 		DD6C5A56743C44EAA20BD235 /* FocusGroup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusGroup.swift; sourceTree = "<group>"; };
 		DEBCC99500AFAD05CDB248ED /* LoginView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginView.swift; sourceTree = "<group>"; };
 		E1CB4425060F871FCB64DB16 /* ActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityAttributes.swift; sourceTree = "<group>"; };
@@ -221,6 +239,7 @@
 		0E3CFD3F115A92F9EE6F8FB7 /* Repositories */ = {
 			isa = PBXGroup;
 			children = (
+				C840E4977A6ED1F02BED153D /* LogEntryRepositoryTests.swift */,
 			);
 			path = Repositories;
 			sourceTree = "<group>";
@@ -307,6 +326,7 @@
 		8ADA23466A3B7B57B2743826 /* FocusTests */ = {
 			isa = PBXGroup;
 			children = (
+				03DC14CE3F2D08E1C92BE19F /* Fakes.swift */,
 				1B64F69638E52C7609D9BB7C /* FocusTests.swift */,
 				C0BB5911308E79C509DD1587 /* Intents */,
 				0E3CFD3F115A92F9EE6F8FB7 /* Repositories */,
@@ -319,6 +339,8 @@
 		8C5177E636ED503790A5F0D2 /* ViewModels */ = {
 			isa = PBXGroup;
 			children = (
+				7D730EB504E62E727068E194 /* SettingsViewModelTests.swift */,
+				3697F0CEDBB29A4F165635D0 /* VoiceLogViewModelTests.swift */,
 			);
 			path = ViewModels;
 			sourceTree = "<group>";
@@ -351,6 +373,7 @@
 				4181037B4559FFD09D3F4D6F /* FocusWidget.entitlements */,
 				C302594E217E936C7E11D1EB /* FocusWidgetBundle.swift */,
 				6495AF46AC3F4610C60D1A85 /* Info.plist */,
+				1AA4D1325F7D647F065045D6 /* PrivacyInfo.xcprivacy */,
 				299948D03B8F3354725AE43F /* QuickLogWidget.swift */,
 			);
 			path = FocusWidget;
@@ -372,6 +395,7 @@
 				7A3807E6102C2ABD2713F10B /* AudioService.swift */,
 				D728DF9EA8CFAA76DA68535B /* BackgroundRecordingManager.swift */,
 				6EEDFD4F42EF775E614E0F8F /* FocusNavigationManager.swift */,
+				997B9C4A384FEFE7702545B4 /* HandlerRegistry.swift */,
 				F14A2B23F9EBB04832B70DA1 /* LiveActivityManager.swift */,
 				750BAF0B28C63F26A8089F69 /* RealtimeManager.swift */,
 				0E5CE97CF6DAE45E3EDC621B /* ReportService.swift */,
@@ -409,6 +433,7 @@
 				BE7F0711C9E6AE96BD4B0CE8 /* Focus.entitlements */,
 				A388CE6ABAEDA053B3E3C23A /* FocusApp.swift */,
 				C0D0E427E151847034C00339 /* Info.plist */,
+				91CE508BD8DBD65F66C5ED0E /* PrivacyInfo.xcprivacy */,
 				4BA888DEFEE142F793CE7167 /* DesignSystem */,
 				0BF0F706C8AF340AED416741 /* Intents */,
 				3407D554E3367533B2ED3E1E /* Models */,
@@ -431,6 +456,8 @@
 		DE5D2817BD9AD948B4C84EE8 /* Services */ = {
 			isa = PBXGroup;
 			children = (
+				B01823AEA483A9E81CCD4DEE /* HandlerRegistryTests.swift */,
+				D9293D343B952BFCEDEA4FAE /* RealtimeManagerTests.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -558,6 +585,8 @@
 			attributes = {
 				BuildIndependentTargetsInParallel = YES;
 				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+				};
 			};
 			buildConfigurationList = 226E5551565773B903BCC2B3 /* Build configuration list for PBXProject "Focus" */;
 			developmentRegion = en;
@@ -590,6 +619,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				06B414586E8CCE6828F16973 /* Assets.xcassets in Resources */,
+				166158CCA786499317E34240 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -598,6 +628,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				B30B8BFE9B30DEFC86137B5D /* Assets.xcassets in Resources */,
+				DEE1A00AD9BFA70D9BF09D3F /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -626,6 +657,7 @@
 				BD11B00EF3D5691626F384C2 /* GlobalVoiceIntent.swift in Sources */,
 				1E65ECEF6FECF1A1215DAAD7 /* GroupPicker.swift in Sources */,
 				EC240CE21894E26EB20FE48F /* GroupRepository.swift in Sources */,
+				29CEBB884B19ABCB81BF3A4E /* HandlerRegistry.swift in Sources */,
 				779580336515795CB5282150 /* LiveActivityManager.swift in Sources */,
 				891D8AB0219ED16EDEB5132A /* LogEntry.swift in Sources */,
 				1CED03EF3F2BA226F9066563 /* LogEntryRepository.swift in Sources */,
@@ -690,7 +722,13 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				19A48F91EE8F12C9F3DFDBE4 /* Fakes.swift in Sources */,
 				4C6E63D5D4F816BA0ABEA608 /* FocusTests.swift in Sources */,
+				A051D7E9A90CE8C660487378 /* HandlerRegistryTests.swift in Sources */,
+				E5DFBD3729F939188253A08B /* LogEntryRepositoryTests.swift in Sources */,
+				DBE63C66FE067A632E67FA3C /* RealtimeManagerTests.swift in Sources */,
+				46C9BC21B8079DD443C12FEC /* SettingsViewModelTests.swift in Sources */,
+				54AC3D8551DF27651E5D643C /* VoiceLogViewModelTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -714,7 +752,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
-				DEVELOPMENT_TEAM = YOUR_TEAM_ID;
+				GENERATE_INFOPLIST_FILE = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -732,7 +770,6 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = FocusWidget/FocusWidget.entitlements;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = YOUR_TEAM_ID;
 				INFOPLIST_FILE = FocusWidget/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -756,7 +793,6 @@
 				CODE_SIGN_ENTITLEMENTS = Focus/Focus.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = YOUR_TEAM_ID;
 				INFOPLIST_FILE = Focus/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -779,7 +815,6 @@
 				CODE_SIGN_ENTITLEMENTS = Focus/Focus.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = YOUR_TEAM_ID;
 				INFOPLIST_FILE = Focus/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -799,7 +834,6 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = FocusWidget/FocusWidget.entitlements;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = YOUR_TEAM_ID;
 				INFOPLIST_FILE = FocusWidget/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -875,7 +909,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
-				DEVELOPMENT_TEAM = YOUR_TEAM_ID;
+				GENERATE_INFOPLIST_FILE = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",

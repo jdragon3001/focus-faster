@@ -11,6 +11,14 @@ final class SettingsViewModel: @unchecked Sendable {
     var isLoading = false
     var errorMessage: String?
     var showSignOutConfirmation = false
+    var showDeleteAccountConfirmation = false
+    var isDeletingAccount = false
+    /// Typed-confirmation guard: account deletion is irreversible, so a single
+    /// tap is not enough.
+    var deleteAccountConfirmationText = ""
+    var canConfirmAccountDeletion: Bool {
+        deleteAccountConfirmationText.trimmingCharacters(in: .whitespaces).uppercased() == "DELETE"
+    }
 
     // Group management
     var groups: [FocusGroup] = []
@@ -20,10 +28,19 @@ final class SettingsViewModel: @unchecked Sendable {
     var showDeleteGroupConfirmation = false
     var pendingDeleteGroupId: UUID?
     var pendingDeleteGroupTaskCount: Int = 0
+    var pendingDeleteGroupLogCount: Int = 0
 
     private let supabase = SupabaseService.shared
-    private let groupRepo = GroupRepository.shared
+    private let groupRepo: GroupRepositoryProtocol
     private let taskRepo = TaskRepository.shared
+
+    init(groupRepo: GroupRepositoryProtocol = GroupRepository.shared) {
+        self.groupRepo = groupRepo
+    }
+
+    /// Last-known full settings blob, so saving this app's keys doesn't drop
+    /// keys written by another surface.
+    private var rawSettings: JSONObject = [:]
 
     func loadSettings() {
         userEmail = supabase.currentUser?.email ?? "Unknown"
@@ -44,6 +61,25 @@ final class SettingsViewModel: @unchecked Sendable {
             errorMessage = error.localizedDescription
         }
         isLoading = false
+    }
+
+    /// Permanently deletes the account and everything in it.
+    func deleteAccount() async {
+        // Re-checked here because `.disabled` on an alert button doesn't always
+        // track the TextField binding reliably.
+        guard canConfirmAccountDeletion else {
+            errorMessage = "Type DELETE to confirm account deletion."
+            deleteAccountConfirmationText = ""
+            return
+        }
+        isDeletingAccount = true
+        do {
+            try await supabase.deleteAccount()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        isDeletingAccount = false
+        deleteAccountConfirmationText = ""
     }
 
     // MARK: - Theme
@@ -75,7 +111,7 @@ final class SettingsViewModel: @unchecked Sendable {
         let name = newGroupName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return }
         do {
-            let group = try await groupRepo.createGroup(name: name)
+            let group = try await groupRepo.createGroup(name: name, color: nil)
             groups.append(group)
             newGroupName = ""
         } catch {
@@ -87,7 +123,7 @@ final class SettingsViewModel: @unchecked Sendable {
         let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return }
         do {
-            let updated = try await groupRepo.updateGroup(id: id, name: name)
+            let updated = try await groupRepo.updateGroup(id: id, name: name, color: nil)
             if let idx = groups.firstIndex(where: { $0.id == id }) {
                 groups[idx] = updated
             }
@@ -101,12 +137,20 @@ final class SettingsViewModel: @unchecked Sendable {
     func prepareDeleteGroup(id: UUID) async {
         pendingDeleteGroupId = id
 
-        // Count tasks in this group
+        // Both counts: deleting a group cascades into its tasks and their voice
+        // log entries, and the log entries are the part that cannot be recreated.
         do {
-            let tasks = try await taskRepo.fetchTasks(groupId: id, activeOnly: nil)
-            pendingDeleteGroupTaskCount = tasks.count
+            let impact = try await groupRepo.deleteImpact(groupId: id)
+            pendingDeleteGroupTaskCount = impact.tasks
+            pendingDeleteGroupLogCount = impact.logs
         } catch {
-            pendingDeleteGroupTaskCount = 0
+            // Never open the confirmation on a failed count. Zeroes render as
+            // "This group is empty. It will be permanently deleted." — which
+            // invites a one-tap cascade delete of tasks and voice recordings
+            // that cannot be recovered, on the say-so of a dropped request.
+            pendingDeleteGroupId = nil
+            errorMessage = error.localizedDescription
+            return
         }
         showDeleteGroupConfirmation = true
     }
@@ -128,21 +172,23 @@ final class SettingsViewModel: @unchecked Sendable {
         do {
             guard let userId = supabase.currentUser?.id else { return }
 
-            let settings: [UserSettings] = try await supabase.client
+            let rows: [UserSettingsRow] = try await supabase.client
                 .from("user_settings")
-                .select()
+                .select("settings")
                 .eq("user_id", value: userId)
                 .limit(1)
                 .execute()
                 .value
 
-            if let userSettings = settings.first {
-                theme = userSettings.theme
-                taskCompletionBehavior = userSettings.taskCompletionBehavior
-                await MainActor.run {
-                    if let mode = AppearanceMode(rawValue: userSettings.theme) {
-                        AppearanceManager.shared.mode = mode
-                    }
+            let blob = rows.first?.settings ?? [:]
+            rawSettings = blob
+
+            let userSettings = UserSettings(blob: blob)
+            theme = userSettings.theme
+            taskCompletionBehavior = userSettings.taskCompletionBehavior
+            await MainActor.run {
+                if let mode = AppearanceMode(rawValue: userSettings.theme) {
+                    AppearanceManager.shared.mode = mode
                 }
             }
         } catch {
@@ -154,16 +200,20 @@ final class SettingsViewModel: @unchecked Sendable {
         do {
             guard let userId = supabase.currentUser?.id else { return }
 
+            let settings = UserSettings(theme: theme, taskCompletionBehavior: taskCompletionBehavior)
+            let blob = settings.merged(into: rawSettings)
+
             let payload: [String: AnyJSON] = [
                 "user_id": .string(userId.uuidString),
-                "theme": .string(theme),
-                "taskCompletionBehavior": .string(taskCompletionBehavior),
+                "settings": .object(blob),
             ]
 
             try await supabase.client
                 .from("user_settings")
                 .upsert(payload)
                 .execute()
+
+            rawSettings = blob
         } catch {
             errorMessage = error.localizedDescription
         }

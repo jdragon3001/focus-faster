@@ -124,6 +124,11 @@ struct NewTaskSheet: View {
             }
             isTitleFocused = true
         }
+        // Cancel and swipe-to-dismiss both land here; without it a recording
+        // started in this sheet keeps running after the sheet is gone.
+        .onDisappear {
+            viewModel.reset()
+        }
     }
 
     // MARK: - Voice Input

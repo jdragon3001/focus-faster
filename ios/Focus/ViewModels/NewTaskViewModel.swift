@@ -201,6 +201,11 @@ final class NewTaskViewModel: @unchecked Sendable {
         selectedGroupId = groups.first(where: { $0.isDefault })?.id ?? groups.first?.id
         errorMessage = nil
         createdTask = nil
+        // Dismissing mid-recording must tear down the recorder, or AudioService
+        // stays flagged as recording and every later attempt throws.
+        if isRecordingVoice {
+            Task { await AudioService.shared.cancelRecording() }
+        }
         isRecordingVoice = false
         isTranscribingVoice = false
         voiceRecordingDuration = 0

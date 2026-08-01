@@ -10,6 +10,7 @@ struct LogTimelineView: View {
     @State private var editingEntryId: UUID?
     @State private var editingText: String = ""
     @State private var isSending = false
+    @State private var pendingDeleteEntryId: UUID?
     @FocusState private var isInputFocused: Bool
 
     var body: some View {
@@ -32,6 +33,22 @@ struct LogTimelineView: View {
         .padding(FocusSpacing.lg)
         .background(FocusColor.bgPrimary)
         .clipShape(RoundedRectangle(cornerRadius: FocusRadius.md))
+        .alert(
+            "Delete this log entry?",
+            isPresented: Binding(
+                get: { pendingDeleteEntryId != nil },
+                set: { if !$0 { pendingDeleteEntryId = nil } }
+            ),
+            presenting: pendingDeleteEntryId
+        ) { entryId in
+            Button("Cancel", role: .cancel) { pendingDeleteEntryId = nil }
+            Button("Delete", role: .destructive) {
+                Task { await onDeleteEntry(entryId) }
+                pendingDeleteEntryId = nil
+            }
+        } message: { _ in
+            Text("Voice log entries cannot be recovered once deleted.")
+        }
     }
 
     @ViewBuilder
@@ -75,7 +92,7 @@ struct LogTimelineView: View {
             }
 
             Button(role: .destructive) {
-                Task { await onDeleteEntry(entry.id) }
+                pendingDeleteEntryId = entry.id
             } label: {
                 Label("Delete", systemImage: "trash")
             }

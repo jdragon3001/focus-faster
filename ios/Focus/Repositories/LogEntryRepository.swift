@@ -10,20 +10,27 @@ protocol LogEntryRepositoryProtocol: Sendable {
 
 final class LogEntryRepository: LogEntryRepositoryProtocol, @unchecked Sendable {
     static let shared = LogEntryRepository()
+    static let pageSize = 200
+
     private let supabase = SupabaseService.shared
     private init() {}
 
     private var client: SupabaseClient { supabase.client }
 
+    /// One row is appended per voice note, forever, so this must be bounded.
+    /// Fetched newest-first and reversed for display: fetching oldest-first with a
+    /// limit would hide the *newest* entries once a task passes the cap.
+    /// Matches the web client's behaviour.
     func fetchLogEntries(taskId: UUID) async throws -> [LogEntry] {
         let entries: [LogEntry] = try await client.from("log_entries")
             .select()
             .eq("task_id", value: taskId)
-            .order("created_at", ascending: true)
+            .order("created_at", ascending: false)
+            .limit(LogEntryRepository.pageSize)
             .execute()
             .value
 
-        return entries
+        return entries.reversed()
     }
 
     func createLogEntry(taskId: UUID, transcript: String) async throws -> LogEntry {

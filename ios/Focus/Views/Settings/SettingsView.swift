@@ -45,10 +45,31 @@ struct SettingsView: View {
                 }
             } message: {
                 if viewModel.pendingDeleteGroupTaskCount > 0 {
-                    Text("This group has \(viewModel.pendingDeleteGroupTaskCount) task(s). They will be unassigned. Are you sure?")
+                    if viewModel.pendingDeleteGroupLogCount > 0 {
+                        Text("This permanently deletes \(viewModel.pendingDeleteGroupTaskCount) task(s) and \(viewModel.pendingDeleteGroupLogCount) voice log entr\(viewModel.pendingDeleteGroupLogCount == 1 ? "y" : "ies"). This cannot be undone.")
+                    } else {
+                        Text("This permanently deletes \(viewModel.pendingDeleteGroupTaskCount) task(s). This cannot be undone.")
+                    }
                 } else {
-                    Text("Are you sure you want to delete this group?")
+                    Text("This group is empty. It will be permanently deleted.")
                 }
+            }
+            .alert(
+                "Delete Account",
+                isPresented: $viewModel.showDeleteAccountConfirmation
+            ) {
+                TextField("Type DELETE", text: $viewModel.deleteAccountConfirmationText)
+                    .textInputAutocapitalization(.characters)
+                    .autocorrectionDisabled()
+                Button("Cancel", role: .cancel) {
+                    viewModel.deleteAccountConfirmationText = ""
+                }
+                Button("Delete Account", role: .destructive) {
+                    Task { await viewModel.deleteAccount() }
+                }
+                .disabled(!viewModel.canConfirmAccountDeletion)
+            } message: {
+                Text("This permanently deletes your account, tasks, sub-steps and voice log entries. This cannot be undone.\n\nType DELETE to confirm.")
             }
         }
     }
@@ -340,8 +361,36 @@ struct SettingsView: View {
             }
             .listRowBackground(FocusColor.bgPrimary)
             .accessibilityLabel("Sign out of your account")
+
+            Button {
+                viewModel.deleteAccountConfirmationText = ""
+                viewModel.showDeleteAccountConfirmation = true
+            } label: {
+                HStack(spacing: FocusSpacing.md) {
+                    Image(systemName: "trash")
+                        .font(.system(size: 14))
+                        .foregroundStyle(FocusColor.accentRose)
+
+                    Text("Delete Account")
+                        .font(FocusFont.body(14))
+                        .foregroundStyle(FocusColor.accentRose)
+
+                    Spacer()
+
+                    if viewModel.isDeletingAccount {
+                        ProgressView().scaleEffect(0.7)
+                    }
+                }
+            }
+            .disabled(viewModel.isDeletingAccount)
+            .listRowBackground(FocusColor.bgPrimary)
+            .accessibilityLabel("Permanently delete your account and all of your data")
         } header: {
             Text("")
+        } footer: {
+            Text("Deleting your account permanently removes your tasks, sub-steps and voice log entries. This cannot be undone.")
+                .font(FocusFont.caption(11))
+                .foregroundStyle(FocusColor.textMuted)
         }
     }
 

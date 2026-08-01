@@ -5,6 +5,7 @@ struct SubStepListView: View {
     @State private var newStepText: String = ""
     @State private var editingStepId: UUID?
     @State private var editingStepText: String = ""
+    @State private var pendingDeleteStepId: UUID?
     @FocusState private var isNewStepFocused: Bool
 
     var body: some View {
@@ -46,6 +47,22 @@ struct SubStepListView: View {
         .padding(FocusSpacing.lg)
         .background(FocusColor.bgPrimary)
         .clipShape(RoundedRectangle(cornerRadius: FocusRadius.md))
+        .alert(
+            "Delete this sub-step?",
+            isPresented: Binding(
+                get: { pendingDeleteStepId != nil },
+                set: { if !$0 { pendingDeleteStepId = nil } }
+            ),
+            presenting: pendingDeleteStepId
+        ) { stepId in
+            Button("Cancel", role: .cancel) { pendingDeleteStepId = nil }
+            Button("Delete", role: .destructive) {
+                Task { await viewModel.deleteSubStep(id: stepId) }
+                pendingDeleteStepId = nil
+            }
+        } message: { _ in
+            Text("This cannot be undone.")
+        }
     }
 
     @ViewBuilder
@@ -119,7 +136,7 @@ struct SubStepListView: View {
 
             // Delete
             Button {
-                Task { await viewModel.deleteSubStep(id: step.id) }
+                pendingDeleteStepId = step.id
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 10, weight: .medium))

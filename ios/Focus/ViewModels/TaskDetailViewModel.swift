@@ -14,19 +14,19 @@ final class TaskDetailViewModel {
     var isEditingTitle = false
     var editingTitle: String = ""
 
-    private let taskRepo: TaskRepository
-    private let subStepRepo: SubStepRepository
-    private let logEntryRepo: LogEntryRepository
-    private let groupRepo: GroupRepository
+    private let taskRepo: any TaskRepositoryProtocol
+    private let subStepRepo: any SubStepRepositoryProtocol
+    private let logEntryRepo: any LogEntryRepositoryProtocol
+    private let groupRepo: any GroupRepositoryProtocol
     private let realtimeManager: RealtimeManager
     private var subStepHandlerId: UUID?
     private var logEntryHandlerId: UUID?
 
     init(
-        taskRepo: TaskRepository = .shared,
-        subStepRepo: SubStepRepository = .shared,
-        logEntryRepo: LogEntryRepository = .shared,
-        groupRepo: GroupRepository = .shared,
+        taskRepo: any TaskRepositoryProtocol = TaskRepository.shared,
+        subStepRepo: any SubStepRepositoryProtocol = SubStepRepository.shared,
+        logEntryRepo: any LogEntryRepositoryProtocol = LogEntryRepository.shared,
+        groupRepo: any GroupRepositoryProtocol = GroupRepository.shared,
         realtimeManager: RealtimeManager = .shared
     ) {
         self.taskRepo = taskRepo
@@ -87,7 +87,9 @@ final class TaskDetailViewModel {
     func updateTitle(newTitle: String) async {
         guard let taskId = task?.id, !newTitle.isEmpty else { return }
         do {
-            let updated = try await taskRepo.updateTask(id: taskId, title: newTitle)
+            let updated = try await taskRepo.updateTask(
+                id: taskId, title: newTitle, endedAt: nil, groupId: nil
+            )
             task = updated
             editingTitle = updated.title
             isEditingTitle = false
@@ -99,7 +101,9 @@ final class TaskDetailViewModel {
     func changeGroup(to newGroupId: UUID) async {
         guard let taskId = task?.id else { return }
         do {
-            let updated = try await taskRepo.updateTask(id: taskId, groupId: newGroupId)
+            let updated = try await taskRepo.updateTask(
+                id: taskId, title: nil, endedAt: nil, groupId: newGroupId
+            )
             task = updated
             group = allGroups.first { $0.id == newGroupId }
             updateSharedTaskState()
@@ -119,8 +123,7 @@ final class TaskDetailViewModel {
                 task = nil
             } else {
                 let updated = try await taskRepo.updateTask(
-                    id: taskId,
-                    endedAt: Date()
+                    id: taskId, title: nil, endedAt: Date(), groupId: nil
                 )
                 task = updated
             }
@@ -135,15 +138,16 @@ final class TaskDetailViewModel {
             guard let userId = SupabaseService.shared.currentUser?.id else {
                 return "completed"
             }
-            let settings: [UserSettings] = try await SupabaseService.shared.client
+            let rows: [UserSettingsRow] = try await SupabaseService.shared.client
                 .from("user_settings")
-                .select()
+                .select("settings")
                 .eq("user_id", value: userId)
                 .limit(1)
                 .execute()
                 .value
 
-            return settings.first?.taskCompletionBehavior ?? "completed"
+            guard let blob = rows.first?.settings else { return "completed" }
+            return UserSettings(blob: blob).taskCompletionBehavior
         } catch {
             return "completed"
         }
@@ -177,8 +181,7 @@ final class TaskDetailViewModel {
         guard let step = subSteps.first(where: { $0.id == id }) else { return }
         do {
             let updated = try await subStepRepo.updateSubStep(
-                id: id,
-                completed: !step.completed
+                id: id, text: nil, completed: !step.completed
             )
             if let idx = subSteps.firstIndex(where: { $0.id == id }) {
                 subSteps[idx] = updated
@@ -319,6 +322,11 @@ final class TaskDetailViewModel {
                 } catch {}
             }
         }
+    }
+
+    /// Called when the detail screen goes away.
+    func releaseRealtime() {
+        unwireRealtimeCallbacks()
     }
 
     private func unwireRealtimeCallbacks() {

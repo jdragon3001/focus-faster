@@ -67,7 +67,7 @@ actor AudioService {
 
         let session = AVAudioSession.sharedInstance()
         do {
-            try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth])
+            try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothHFP])
             try session.setActive(true)
         } catch {
             throw AudioServiceError.sessionConfigurationFailed(error)
@@ -136,6 +136,17 @@ actor AudioService {
 
     func deleteRecording(at url: URL) {
         try? FileManager.default.removeItem(at: url)
+    }
+
+    /// Stops any in-flight recording and discards its file.
+    /// Dismissing a recording sheet must call this: `isCurrentlyRecording` is the
+    /// only gate on `startRecording()`, so leaving it set wedges every later
+    /// recording attempt app-wide (and leaves the mic live).
+    func cancelRecording() async {
+        autoStopHandler = nil
+        if let url = await stopRecording() {
+            deleteRecording(at: url)
+        }
     }
 
     func setOnAutoStop(_ handler: (@Sendable (URL) async -> Void)?) {

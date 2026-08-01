@@ -80,6 +80,10 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.focusfaster.app.tests
+        # Test bundles get signed too, and signing needs a plist. Without this the
+        # generated project fails to build at all — the checked-in .xcodeproj had
+        # it, project.yml did not, so any regenerate broke the test target.
+        GENERATE_INFOPLIST_FILE: YES
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Focus.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Focus"
         BUNDLE_LOADER: "$(TEST_HOST)"
 

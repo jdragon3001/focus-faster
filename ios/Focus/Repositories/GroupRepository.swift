@@ -6,6 +6,7 @@ protocol GroupRepositoryProtocol: Sendable {
     func createGroup(name: String, color: String?) async throws -> FocusGroup
     func updateGroup(id: UUID, name: String?, color: String?) async throws -> FocusGroup
     func deleteGroup(id: UUID) async throws
+    func deleteImpact(groupId: UUID) async throws -> (tasks: Int, logs: Int)
 }
 
 final class GroupRepository: GroupRepositoryProtocol, @unchecked Sendable {
@@ -74,10 +75,35 @@ final class GroupRepository: GroupRepositoryProtocol, @unchecked Sendable {
         return updated
     }
 
+    /// Deleting a group deletes everything in it: the server FK on
+    /// tasks.group_id is ON DELETE CASCADE, which carries on into sub-steps and
+    /// log entries. Callers must confirm first — this destroys voice recordings
+    /// and cannot be undone.
     func deleteGroup(id: UUID) async throws {
         try await client.from("groups")
             .delete()
             .eq("id", value: id)
             .execute()
+    }
+
+    /// What a group delete would destroy, for the confirmation alert.
+    /// Counts only — head requests never transfer rows, and the log count joins
+    /// server-side rather than round-tripping every task id back as an `in(...)`
+    /// filter, which lives in the query string and blows the URL length limit on
+    /// a large group (silently, as a 414).
+    func deleteImpact(groupId: UUID) async throws -> (tasks: Int, logs: Int) {
+        let taskCount = try await client.from("tasks")
+            .select("id", head: true, count: .exact)
+            .eq("group_id", value: groupId)
+            .execute()
+            .count ?? 0
+
+        let logCount = try await client.from("log_entries")
+            .select("id, tasks!inner(group_id)", head: true, count: .exact)
+            .eq("tasks.group_id", value: groupId)
+            .execute()
+            .count ?? 0
+
+        return (taskCount, logCount)
     }
 }

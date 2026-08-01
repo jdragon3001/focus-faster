@@ -59,8 +59,11 @@ final class AuthViewModel {
             errorMessage = "Email and password required"
             return
         }
-        guard password.count >= 6 else {
-            errorMessage = "Password must be at least 6 characters"
+        // Must match web (web/src/pages/Register.tsx minLength={8}) -- both hit the
+        // same Supabase Auth backend, so a weaker client rule here just means iOS
+        // users can create accounts web would have rejected.
+        guard password.count >= 8 else {
+            errorMessage = "Password must be at least 8 characters"
             return
         }
         errorMessage = nil

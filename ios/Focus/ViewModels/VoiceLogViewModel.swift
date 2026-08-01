@@ -14,6 +14,7 @@ final class VoiceLogViewModel {
     var taskTitle: String = ""
 
     private var recordingURL: URL?
+    private var activeTaskId: UUID?
     private var durationTimer: Timer?
     private var levelTimer: Timer?
     private var recordingStartDate: Date?
@@ -24,6 +25,7 @@ final class VoiceLogViewModel {
     func toggleRecording(taskId: UUID) async {
         switch phase {
         case .idle:
+            activeTaskId = taskId
             await startRecording()
         case .recording:
             await stopRecording()
@@ -42,6 +44,13 @@ final class VoiceLogViewModel {
             recordingURL = url
             recordingStartDate = Date()
             phase = .recording
+
+            // An interruption (call, Siri, alarm) or the max-duration cap stops the
+            // recorder inside AudioService. Without this the UI would keep showing a
+            // live timer over a dead recorder and then discard the captured audio.
+            await audioService.setOnAutoStop { [weak self] url in
+                await self?.handleAutoStop(url: url)
+            }
 
             startDurationTimer()
             startLevelTimer()
@@ -83,8 +92,26 @@ final class VoiceLogViewModel {
         await AudioService.shared.deleteRecording(at: url)
     }
 
+    /// Auto-stop already captured audio; transcribe it rather than dropping it.
+    private func handleAutoStop(url: URL) async {
+        guard phase == .recording else { return }
+        stopTimers()
+        recordingURL = url
+        if let taskId = activeTaskId {
+            await transcribe(taskId: taskId)
+        } else {
+            phase = .idle
+            await audioService.deleteRecording(at: url)
+        }
+    }
+
     func reset() {
         stopTimers()
+        // Dismissing mid-recording must tear down the recorder, or AudioService
+        // stays flagged as recording and every later attempt throws.
+        if phase == .recording {
+            Task { await AudioService.shared.cancelRecording() }
+        }
         phase = .idle
         recordingDuration = 0
         audioLevel = 0
@@ -92,6 +119,7 @@ final class VoiceLogViewModel {
         errorMessage = nil
         recordingURL = nil
         recordingStartDate = nil
+        activeTaskId = nil
     }
 
     // MARK: - Timers

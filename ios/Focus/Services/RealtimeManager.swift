@@ -10,11 +10,12 @@ final class RealtimeManager: @unchecked Sendable {
     private var subscriptionTask: Task<Void, Never>?
     private(set) var isSubscribed = false
 
-    // Multi-subscriber handler registries -- use add/remove methods below
-    private var taskChangeHandlers: [UUID: @Sendable (AnyAction) -> Void] = [:]
-    private var groupChangeHandlers: [UUID: @Sendable (AnyAction) -> Void] = [:]
-    private var subStepChangeHandlers: [UUID: @Sendable (AnyAction) -> Void] = [:]
-    private var logEntryChangeHandlers: [UUID: @Sendable (AnyAction) -> Void] = [:]
+    // Multi-subscriber handler registries. HandlerRegistry owns the locking; see
+    // its docs for why dispatch snapshots before invoking.
+    let taskChangeHandlers = HandlerRegistry<AnyAction>()
+    let groupChangeHandlers = HandlerRegistry<AnyAction>()
+    let subStepChangeHandlers = HandlerRegistry<AnyAction>()
+    let logEntryChangeHandlers = HandlerRegistry<AnyAction>()
 
     private init() {}
 
@@ -27,19 +28,19 @@ final class RealtimeManager: @unchecked Sendable {
 
         // Register all postgres change listeners BEFORE subscribing
         let taskSub = ch.onPostgresChange(AnyAction.self, table: "tasks") { [weak self] action in
-            self?.taskChangeHandlers.values.forEach { $0(action) }
+            self?.taskChangeHandlers.dispatch(action)
         }
 
         let groupSub = ch.onPostgresChange(AnyAction.self, table: "groups") { [weak self] action in
-            self?.groupChangeHandlers.values.forEach { $0(action) }
+            self?.groupChangeHandlers.dispatch(action)
         }
 
         let subStepSub = ch.onPostgresChange(AnyAction.self, table: "substeps") { [weak self] action in
-            self?.subStepChangeHandlers.values.forEach { $0(action) }
+            self?.subStepChangeHandlers.dispatch(action)
         }
 
         let logEntrySub = ch.onPostgresChange(AnyAction.self, table: "log_entries") { [weak self] action in
-            self?.logEntryChangeHandlers.values.forEach { $0(action) }
+            self?.logEntryChangeHandlers.dispatch(action)
         }
 
         subscriptions = [taskSub, groupSub, subStepSub, logEntrySub]
@@ -86,45 +87,37 @@ final class RealtimeManager: @unchecked Sendable {
 
     @discardableResult
     func addTaskChangeHandler(_ handler: @escaping @Sendable (AnyAction) -> Void) -> UUID {
-        let id = UUID()
-        taskChangeHandlers[id] = handler
-        return id
+        taskChangeHandlers.add(handler)
     }
 
     func removeTaskChangeHandler(_ id: UUID) {
-        taskChangeHandlers[id] = nil
+        taskChangeHandlers.remove(id)
     }
 
     @discardableResult
     func addGroupChangeHandler(_ handler: @escaping @Sendable (AnyAction) -> Void) -> UUID {
-        let id = UUID()
-        groupChangeHandlers[id] = handler
-        return id
+        groupChangeHandlers.add(handler)
     }
 
     func removeGroupChangeHandler(_ id: UUID) {
-        groupChangeHandlers[id] = nil
+        groupChangeHandlers.remove(id)
     }
 
     @discardableResult
     func addSubStepChangeHandler(_ handler: @escaping @Sendable (AnyAction) -> Void) -> UUID {
-        let id = UUID()
-        subStepChangeHandlers[id] = handler
-        return id
+        subStepChangeHandlers.add(handler)
     }
 
     func removeSubStepChangeHandler(_ id: UUID) {
-        subStepChangeHandlers[id] = nil
+        subStepChangeHandlers.remove(id)
     }
 
     @discardableResult
     func addLogEntryChangeHandler(_ handler: @escaping @Sendable (AnyAction) -> Void) -> UUID {
-        let id = UUID()
-        logEntryChangeHandlers[id] = handler
-        return id
+        logEntryChangeHandlers.add(handler)
     }
 
     func removeLogEntryChangeHandler(_ id: UUID) {
-        logEntryChangeHandlers[id] = nil
+        logEntryChangeHandlers.remove(id)
     }
 }

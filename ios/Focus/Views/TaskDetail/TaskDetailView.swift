@@ -33,6 +33,11 @@ struct TaskDetailView: View {
         .onChange(of: taskId) { _, newId in
             Task { await viewModel.loadTaskDetail(id: newId) }
         }
+        // Each visit registers new realtime handlers; without this they
+        // accumulate in RealtimeManager for the life of the process.
+        .onDisappear {
+            viewModel.releaseRealtime()
+        }
         .sheet(isPresented: $showVoiceLog) {
             VoiceLogSheet(
                 viewModel: voiceLogVM,

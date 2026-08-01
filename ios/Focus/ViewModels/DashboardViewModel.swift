@@ -13,8 +13,8 @@ final class DashboardViewModel {
     var isLoading = false
     var errorMessage: String?
 
-    private let taskRepo: TaskRepository
-    private let groupRepo: GroupRepository
+    private let taskRepo: any TaskRepositoryProtocol
+    private let groupRepo: any GroupRepositoryProtocol
     private let realtimeManager: RealtimeManager
     private var taskHandlerId: UUID?
     private var groupHandlerId: UUID?
@@ -22,8 +22,8 @@ final class DashboardViewModel {
     private var didSetup = false
 
     init(
-        taskRepo: TaskRepository = .shared,
-        groupRepo: GroupRepository = .shared,
+        taskRepo: any TaskRepositoryProtocol = TaskRepository.shared,
+        groupRepo: any GroupRepositoryProtocol = GroupRepository.shared,
         realtimeManager: RealtimeManager = .shared
     ) {
         self.taskRepo = taskRepo
@@ -99,9 +99,13 @@ final class DashboardViewModel {
         }
 
         do {
+            // nil means "leave unchanged"; the protocol requirement carries no
+            // default arguments, so every parameter is passed explicitly.
             _ = try await taskRepo.updateTask(
                 id: id,
-                endedAt: Date()
+                title: nil,
+                endedAt: Date(),
+                groupId: nil
             )
             await loadTasks()
         } catch {

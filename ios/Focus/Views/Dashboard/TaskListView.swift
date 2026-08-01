@@ -4,6 +4,8 @@ struct TaskListView: View {
     @Bindable var viewModel: DashboardViewModel
     let onTaskTap: (UUID) -> Void
 
+    @State private var pendingDeleteTask: FocusTask?
+
     var body: some View {
         List {
             if viewModel.filteredTasks.isEmpty {
@@ -33,7 +35,7 @@ struct TaskListView: View {
                             }
                             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                                 Button(role: .destructive) {
-                                    Task { await viewModel.deleteTask(id: task.id) }
+                                    pendingDeleteTask = task
                                 } label: {
                                     Label("Delete", systemImage: "trash")
                                 }
@@ -66,6 +68,22 @@ struct TaskListView: View {
         .background(FocusColor.bgApp)
         .refreshable {
             await viewModel.loadTasks()
+        }
+        .alert(
+            "Delete task?",
+            isPresented: Binding(
+                get: { pendingDeleteTask != nil },
+                set: { if !$0 { pendingDeleteTask = nil } }
+            ),
+            presenting: pendingDeleteTask
+        ) { task in
+            Button("Cancel", role: .cancel) { pendingDeleteTask = nil }
+            Button("Delete", role: .destructive) {
+                Task { await viewModel.deleteTask(id: task.id) }
+                pendingDeleteTask = nil
+            }
+        } message: { task in
+            Text("\"\(task.title)\" and its sub-steps and voice log entries will be deleted. This cannot be undone.")
         }
     }
 

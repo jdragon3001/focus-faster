@@ -81,7 +81,7 @@ struct RegisterView: View {
                                     Task { await authVM.signUp() }
                                 }
 
-                            Text("Must be at least 6 characters")
+                            Text("Must be at least 8 characters")
                                 .font(FocusFont.caption(11))
                                 .foregroundStyle(FocusColor.textMuted)
                         }
