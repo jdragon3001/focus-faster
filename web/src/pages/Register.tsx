@@ -32,9 +32,11 @@ export function Register() {
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-[10px] uppercase tracking-wider text-slate-500 font-medium mb-1">Display Name</label>
+            <label htmlFor="register-name" className="block text-[10px] uppercase tracking-wider text-slate-500 font-medium mb-1">Display Name</label>
             <input
+              id="register-name"
               type="text"
+              autoComplete="name"
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
               placeholder="Optional"
@@ -42,9 +44,11 @@ export function Register() {
             />
           </div>
           <div>
-            <label className="block text-[10px] uppercase tracking-wider text-slate-500 font-medium mb-1">Email</label>
+            <label htmlFor="register-email" className="block text-[10px] uppercase tracking-wider text-slate-500 font-medium mb-1">Email</label>
             <input
+              id="register-email"
               type="email"
+              autoComplete="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required
@@ -52,19 +56,26 @@ export function Register() {
             />
           </div>
           <div>
-            <label className="block text-[10px] uppercase tracking-wider text-slate-500 font-medium mb-1">Password</label>
+            <label htmlFor="register-password" className="block text-[10px] uppercase tracking-wider text-slate-500 font-medium mb-1">Password</label>
             <input
+              id="register-password"
               type="password"
+              autoComplete="new-password"
+              aria-describedby="register-password-hint"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
               minLength={8}
               className="w-full bg-slate-100 dark:bg-slate-800/50 border border-slate-200 dark:border-white/5 text-slate-700 dark:text-slate-300 placeholder:text-slate-400 dark:placeholder:text-slate-600 rounded-md px-3 py-2 text-sm outline-none focus:border-slate-400 dark:focus:border-slate-600 transition-colors"
             />
-            <p className="text-[11px] text-text-muted mt-1">At least 8 characters</p>
+            <p id="register-password-hint" className="text-[11px] text-text-muted mt-1">At least 8 characters</p>
           </div>
 
-          {error && <div className="text-accent-rose text-sm">{error}</div>}
+          {error && (
+            <div role="alert" className="text-accent-rose text-sm">
+              {error}
+            </div>
+          )}
 
           <button
             type="submit"

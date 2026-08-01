@@ -1,5 +1,6 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useTaskDetailStore } from '../stores/task-detail';
+import { ConfirmDialog } from './ConfirmDialog';
 import { useVoiceCommand } from '../hooks/useVoiceCommand';
 import { supabase } from '../lib/supabase';
 import type { LogEntry } from '../types';
@@ -95,6 +96,19 @@ function InlineVoiceMic({ isEmpty }: { isEmpty: boolean }) {
     }
   };
 
+  // Recording state was previously conveyed only by colour and a pulsing dot,
+  // so screen-reader users got no feedback at any stage.
+  const statusAnnouncement =
+    phase === 'recording'
+      ? 'Recording'
+      : phase === 'transcribing' || phase === 'analyzing'
+        ? 'Processing your recording'
+        : phase === 'done' && summary
+          ? `Saved. ${summary}`
+          : phase === 'error' && error
+            ? `Recording failed. ${error}`
+            : '';
+
   if (isEmpty) {
     return (
       <div className="px-4 py-8 flex flex-col items-center gap-3 select-none">
@@ -117,13 +131,6 @@ function InlineVoiceMic({ isEmpty }: { isEmpty: boolean }) {
             <>
               <span className="w-2.5 h-2.5 rounded-sm bg-accent-rose animate-pulse" />
               {duration}s — tap to stop
-              <span
-                role="button"
-                onClick={(e) => { e.stopPropagation(); cancel(); }}
-                className="ml-1 text-accent-rose/50 hover:text-accent-rose text-xs cursor-pointer"
-              >
-                cancel
-              </span>
             </>
           ) : phase === 'transcribing' || phase === 'analyzing' ? (
             <>
@@ -151,12 +158,28 @@ function InlineVoiceMic({ isEmpty }: { isEmpty: boolean }) {
             </>
           )}
         </button>
+
+        {/* Sibling, not nested: a button inside a button is invalid HTML, which
+            is why this was a click-only <span> that keyboard users couldn't reach. */}
+        {phase === 'recording' && (
+          <button
+            type="button"
+            onClick={cancel}
+            className="text-accent-rose/60 hover:text-accent-rose text-xs underline underline-offset-2"
+          >
+            Cancel recording
+          </button>
+        )}
+
+        <span className="sr-only" role="status" aria-live="polite">
+          {statusAnnouncement}
+        </span>
       </div>
     );
   }
 
   return (
-    <div className="flex justify-center py-3">
+    <div className="flex items-center justify-center gap-2 py-3">
       <button
         onClick={handleClick}
         disabled={phase === 'transcribing' || phase === 'analyzing'}
@@ -177,13 +200,6 @@ function InlineVoiceMic({ isEmpty }: { isEmpty: boolean }) {
           <>
             <span className="w-2 h-2 rounded-sm bg-accent-rose animate-pulse" />
             {duration}s — tap to stop
-            <span
-              role="button"
-              onClick={(e) => { e.stopPropagation(); cancel(); }}
-              className="ml-1 text-accent-rose/50 hover:text-accent-rose text-xs cursor-pointer"
-            >
-              cancel
-            </span>
           </>
         ) : phase === 'transcribing' || phase === 'analyzing' ? (
           <>
@@ -211,6 +227,20 @@ function InlineVoiceMic({ isEmpty }: { isEmpty: boolean }) {
           </svg>
         )}
       </button>
+
+      {phase === 'recording' && (
+        <button
+          type="button"
+          onClick={cancel}
+          className="text-accent-rose/60 hover:text-accent-rose text-xs underline underline-offset-2"
+        >
+          Cancel
+        </button>
+      )}
+
+      <span className="sr-only" role="status" aria-live="polite">
+        {statusAnnouncement}
+      </span>
     </div>
   );
 }
@@ -218,7 +248,11 @@ function InlineVoiceMic({ isEmpty }: { isEmpty: boolean }) {
 // ─── Main LogTimeline ─────────────────────────────────────────────
 
 export function LogTimeline() {
-  const { logEntries, fetchTaskDetail, deleteLogEntry, currentDetailTaskId } = useTaskDetailStore();
+  const logEntries = useTaskDetailStore((s) => s.logEntries);
+  const fetchTaskDetail = useTaskDetailStore((s) => s.fetchTaskDetail);
+  const deleteLogEntry = useTaskDetailStore((s) => s.deleteLogEntry);
+  const currentDetailTaskId = useTaskDetailStore((s) => s.currentDetailTaskId);
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editText, setEditText] = useState('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -251,11 +285,16 @@ export function LogTimeline() {
     if (currentDetailTaskId) fetchTaskDetail(currentDetailTaskId);
   }, [editText, currentDetailTaskId, fetchTaskDetail]);
 
+  // Full sort + Map rebuild; without memoisation it re-ran on every unrelated render.
+  // Must stay above the empty-list early return: logEntries starts empty and is
+  // filled asynchronously, so returning before this hook changed the hook count
+  // between renders and crashed the component ("rendered more hooks than during
+  // the previous render") the moment a task's entries loaded.
+  const groups = useMemo(() => groupEntries(logEntries, groupMode), [logEntries, groupMode]);
+
   if (logEntries.length === 0) {
     return <InlineVoiceMic isEmpty />;
   }
-
-  const groups = groupEntries(logEntries, groupMode);
 
   return (
     <div className="flex-1 flex flex-col min-h-0">
@@ -360,7 +399,7 @@ export function LogTimeline() {
                               </svg>
                             </button>
                             <button
-                              onClick={(e) => { e.stopPropagation(); deleteLogEntry(entry.id); }}
+                              onClick={(e) => { e.stopPropagation(); setPendingDeleteId(entry.id); }}
                               className="opacity-60 md:opacity-0 md:group-hover:opacity-100 text-slate-400 hover:text-red-400 transition-opacity p-1"
                               title="Delete"
                             >
@@ -389,6 +428,18 @@ export function LogTimeline() {
         ))}
         <InlineVoiceMic isEmpty={false} />
       </div>
+
+      {pendingDeleteId && (
+        <ConfirmDialog
+          title="Delete this log entry?"
+          message="Voice log entries cannot be recovered once deleted."
+          onConfirm={async () => {
+            await deleteLogEntry(pendingDeleteId);
+            setPendingDeleteId(null);
+          }}
+          onCancel={() => setPendingDeleteId(null)}
+        />
+      )}
     </div>
   );
 }

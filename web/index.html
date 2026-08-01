@@ -5,7 +5,38 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
-    <title>Focus</title>
+    <meta name="theme-color" content="#0a0a0c" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+
+    <title>Focus — Voice-logged work accountability</title>
+    <meta
+      name="description"
+      content="Say what you worked on. Focus transcribes it and keeps a clean, searchable record of your progress."
+    />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+
+    <!-- og:url and og:image must be absolute: link scrapers fetch this document
+         off-host and do not resolve relative paths. %SITE_URL% is filled in at
+         build time from Vercel's VITE_VERCEL_PROJECT_PRODUCTION_URL (or a manual
+         VITE_SITE_URL override) — see vite.config.ts. No domain in source, and
+         everything else on this page stays relative. -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Focus" />
+    <meta property="og:title" content="Focus — Voice-logged work accountability" />
+    <meta
+      property="og:description"
+      content="Say what you worked on. Focus transcribes it and keeps a clean, searchable record of your progress."
+    />
+    <meta property="og:url" content="%SITE_URL%" />
+    <meta property="og:image" content="%SITE_URL%/og-image.png" />
+
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Focus — Voice-logged work accountability" />
+    <meta
+      name="twitter:description"
+      content="Say what you worked on. Focus transcribes it and keeps a clean, searchable record of your progress."
+    />
+    <meta name="twitter:image" content="%SITE_URL%/og-image.png" />
   </head>
   <body class="bg-neutral-950 text-neutral-100 antialiased">
     <div id="root"></div>

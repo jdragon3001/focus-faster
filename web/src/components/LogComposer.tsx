@@ -67,7 +67,9 @@ export function LogComposer({ taskId }: LogComposerProps) {
         addToast(fnError.message ?? 'Transcription failed', 'error');
       }
     } else {
-      startRecording();
+      // The hook already surfaces the reason via its `error` field; catching
+      // only stops an unhandled rejection.
+      startRecording().catch(() => {});
     }
   };
 

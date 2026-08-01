@@ -31,9 +31,11 @@ export function Login() {
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-[10px] uppercase tracking-wider text-slate-500 font-medium mb-1">Email</label>
+            <label htmlFor="login-email" className="block text-[10px] uppercase tracking-wider text-slate-500 font-medium mb-1">Email</label>
             <input
+              id="login-email"
               type="email"
+              autoComplete="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required
@@ -41,9 +43,11 @@ export function Login() {
             />
           </div>
           <div>
-            <label className="block text-[10px] uppercase tracking-wider text-slate-500 font-medium mb-1">Password</label>
+            <label htmlFor="login-password" className="block text-[10px] uppercase tracking-wider text-slate-500 font-medium mb-1">Password</label>
             <input
+              id="login-password"
               type="password"
+              autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
@@ -52,7 +56,11 @@ export function Login() {
             />
           </div>
 
-          {error && <div className="text-accent-rose text-sm">{error}</div>}
+          {error && (
+            <div role="alert" className="text-accent-rose text-sm">
+              {error}
+            </div>
+          )}
 
           <button
             type="submit"

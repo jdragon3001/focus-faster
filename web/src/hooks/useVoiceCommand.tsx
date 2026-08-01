@@ -1,4 +1,4 @@
-import { useCallback, useRef, useEffect } from 'react';
+import { useCallback, useRef, useEffect, createContext, useContext, type ReactNode } from 'react';
 import { useAudioRecorder } from './useAudioRecorder';
 import { useVoiceCommandStore } from '../stores/voice-command';
 import { useTasksStore } from '../stores/tasks';
@@ -61,7 +61,16 @@ async function executeActions(actions: Record<string, unknown>[]): Promise<void>
   store.fetchGroups();
 }
 
-export function useVoiceCommand() {
+// One recorder for the whole app.
+//
+// This used to be a plain hook, so every component that called it got its OWN
+// useAudioRecorder while the phase lived in a global zustand store. Whichever
+// component started the recording owned the only live MediaRecorder, so `cancel`
+// called from anywhere else reset the store but left the microphone running —
+// and the isRecording effect below then bounced the phase straight back to
+// 'recording'. Sharing one instance through context is what makes the global
+// status pill able to cancel a recording it did not start.
+function useVoiceCommandState() {
   const { isRecording, duration, startRecording, stopRecording, cancelRecording } = useAudioRecorder();
   const {
     phase, transcript, summary, error, activeSource,
@@ -158,7 +167,7 @@ export function useVoiceCommand() {
     } else if (phase === 'done' || phase === 'warning' || phase === 'error') {
       reset();
     }
-  }, [phase, isRecording, stopRecording, startRecording, addToast, reset, setPhase, setDone, setWarning, setError]);
+  }, [phase, isRecording, stopRecording, startRecording, addToast, reset, setPhase, setActiveSource, setDone, setWarning, setError]);
 
   const cancel = useCallback(() => {
     if (isRecording) cancelRecording();
@@ -177,4 +186,17 @@ export function useVoiceCommand() {
     cancel,
     reset,
   };
+}
+
+const VoiceCommandContext = createContext<ReturnType<typeof useVoiceCommandState> | null>(null);
+
+export function VoiceCommandProvider({ children }: { children: ReactNode }) {
+  const value = useVoiceCommandState();
+  return <VoiceCommandContext.Provider value={value}>{children}</VoiceCommandContext.Provider>;
+}
+
+export function useVoiceCommand() {
+  const ctx = useContext(VoiceCommandContext);
+  if (!ctx) throw new Error('useVoiceCommand must be used within a VoiceCommandProvider');
+  return ctx;
 }

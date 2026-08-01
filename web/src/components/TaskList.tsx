@@ -1,8 +1,9 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { useTasksStore } from '../stores/tasks';
 import { useToastStore } from '../stores/toast';
 import { useVoiceCommand } from '../hooks/useVoiceCommand';
+import { ConfirmDialog } from './ConfirmDialog';
 import type { Task } from '../types';
 
 function formatDate(iso: string): string {
@@ -40,11 +41,36 @@ interface TaskListProps {
   onSelectTask: (id: string | null) => void;
 }
 
+type PendingDelete =
+  | { kind: 'task'; id: string; title: string }
+  | { kind: 'bulk'; ids: string[] }
+  | { kind: 'group'; id: string; name: string };
+
 export function TaskList({ selectedTaskId, onSelectTask }: TaskListProps) {
-  const { tasks, completionFilter, searchQuery, groups, activeGroupId, loading } = useTasksStore();
-  const { setCompletionFilter, setActiveGroup, setSearchQuery, fetchTasks, fetchGroups, createTask, updateGroup, deleteGroup, updateTask, deleteTask } = useTasksStore();
+  // Per-field selectors: subscribing to the whole store re-rendered this tree
+  // (and TaskDetail/LogTimeline/SubstepList) on every keystroke in the search box.
+  const tasks = useTasksStore((s) => s.tasks);
+  const completionFilter = useTasksStore((s) => s.completionFilter);
+  const searchQuery = useTasksStore((s) => s.searchQuery);
+  const groups = useTasksStore((s) => s.groups);
+  const activeGroupId = useTasksStore((s) => s.activeGroupId);
+  const loading = useTasksStore((s) => s.loading);
+  const totalCount = useTasksStore((s) => s.totalCount);
+  const setCompletionFilter = useTasksStore((s) => s.setCompletionFilter);
+  const setActiveGroup = useTasksStore((s) => s.setActiveGroup);
+  const setSearchQuery = useTasksStore((s) => s.setSearchQuery);
+  const fetchTasks = useTasksStore((s) => s.fetchTasks);
+  const loadMore = useTasksStore((s) => s.loadMore);
+  const fetchGroups = useTasksStore((s) => s.fetchGroups);
+  const createTask = useTasksStore((s) => s.createTask);
+  const updateGroup = useTasksStore((s) => s.updateGroup);
+  const deleteGroup = useTasksStore((s) => s.deleteGroup);
+  const updateTask = useTasksStore((s) => s.updateTask);
+  const deleteTask = useTasksStore((s) => s.deleteTask);
   const addToast = useToastStore((s) => s.addToast);
 
+  const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [newTaskTitle, setNewTaskTitle] = useState('');
   const [isCreating, setIsCreating] = useState(false);
   const [createMode, setCreateMode] = useState<'voice' | 'type'>('voice');
@@ -142,10 +168,32 @@ export function TaskList({ selectedTaskId, onSelectTask }: TaskListProps) {
     setContextMenu(null);
   };
 
-  const handleDeleteTask = async (taskId: string) => {
-    await deleteTask(taskId);
+  const handleDeleteTask = (taskId: string) => {
+    const task = tasks.find((t) => t.id === taskId);
     setContextMenu(null);
+    setPendingDelete({ kind: 'task', id: taskId, title: task?.title ?? 'this task' });
   };
+
+  const confirmDelete = useCallback(async () => {
+    if (!pendingDelete) return;
+    setDeleting(true);
+    try {
+      if (pendingDelete.kind === 'task') {
+        await deleteTask(pendingDelete.id);
+      } else if (pendingDelete.kind === 'bulk') {
+        const { ids } = pendingDelete;
+        await Promise.all(ids.map((id) => deleteTask(id)));
+        setSelectedIds(new Set());
+        addToast(`Deleted ${ids.length} task${ids.length > 1 ? 's' : ''}`, 'success');
+      } else {
+        await deleteGroup(pendingDelete.id);
+        if (activeGroupId === pendingDelete.id) setActiveGroup(null);
+      }
+    } finally {
+      setDeleting(false);
+      setPendingDelete(null);
+    }
+  }, [pendingDelete, deleteTask, deleteGroup, addToast, activeGroupId, setActiveGroup]);
 
   const toggleSelect = (taskId: string, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -172,14 +220,11 @@ export function TaskList({ selectedTaskId, onSelectTask }: TaskListProps) {
     addToast(`Marked ${ids.length} task${ids.length > 1 ? 's' : ''} as done`, 'success');
   }, [selectedIds, updateTask, addToast]);
 
-  const handleBulkDelete = useCallback(async () => {
-    const ids = Array.from(selectedIds);
-    await Promise.all(ids.map((id) => deleteTask(id)));
-    setSelectedIds(new Set());
-    addToast(`Deleted ${ids.length} task${ids.length > 1 ? 's' : ''}`, 'success');
-  }, [selectedIds, deleteTask, addToast]);
+  const handleBulkDelete = useCallback(() => {
+    setPendingDelete({ kind: 'bulk', ids: Array.from(selectedIds) });
+  }, [selectedIds]);
 
-  const grouped = groupTasksByDate(tasks);
+  const grouped = useMemo(() => groupTasksByDate(tasks), [tasks]);
   const contextTask = contextMenu ? tasks.find((t) => t.id === contextMenu.taskId) : null;
   const activeGroup = groups.find((g) => g.id === activeGroupId);
 
@@ -297,10 +342,9 @@ export function TaskList({ selectedTaskId, onSelectTask }: TaskListProps) {
                       </svg>
                     </button>
                     <button
-                      onClick={async (e) => {
+                      onClick={(e) => {
                         e.stopPropagation();
-                        await deleteGroup(g.id);
-                        if (activeGroupId === g.id) setActiveGroup(null);
+                        setPendingDelete({ kind: 'group', id: g.id, name: g.name });
                       }}
                       className="opacity-0 group-hover/gitem:opacity-100 text-slate-400 hover:text-red-400 text-xs transition-opacity ml-1 flex-shrink-0"
                       title="Delete group"
@@ -539,7 +583,36 @@ export function TaskList({ selectedTaskId, onSelectTask }: TaskListProps) {
             </div>
           </div>
         ))}
+        {tasks.length > 0 && tasks.length < totalCount && (
+          <button
+            onClick={() => loadMore()}
+            disabled={loading}
+            className="w-full mt-2 py-2 text-xs text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-colors disabled:opacity-50"
+          >
+            {loading ? 'Loading…' : `Load more (${totalCount - tasks.length} remaining)`}
+          </button>
+        )}
       </div>
+
+      {pendingDelete && (
+        <ConfirmDialog
+          title={
+            pendingDelete.kind === 'task'
+              ? `Delete "${pendingDelete.title}"?`
+              : pendingDelete.kind === 'bulk'
+                ? `Delete ${pendingDelete.ids.length} task${pendingDelete.ids.length === 1 ? '' : 's'}?`
+                : `Delete "${pendingDelete.name}"?`
+          }
+          message={
+            pendingDelete.kind === 'group'
+              ? 'This permanently deletes the group and every task in it, including their voice log entries. This cannot be undone.'
+              : 'This also deletes its sub-steps and voice log entries. This cannot be undone.'
+          }
+          busy={deleting}
+          onConfirm={confirmDelete}
+          onCancel={() => setPendingDelete(null)}
+        />
+      )}
 
       {/* Context menu */}
       {contextMenu && contextTask && (

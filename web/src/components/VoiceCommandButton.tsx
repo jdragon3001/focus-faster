@@ -8,11 +8,13 @@ function formatDuration(secs: number): string {
 }
 
 export function VoiceCommandButton() {
-  const { phase: rawPhase, transcript, summary, error, duration, activeSource, toggle, cancel, reset } = useVoiceCommand();
+  const { phase, transcript, summary, error, duration, toggle, cancel, reset } = useVoiceCommand();
   const [isHovered, setIsHovered] = useState(false);
 
-  const isOwnSource = activeSource === 'global' || activeSource === null;
-  const phase = isOwnSource ? rawPhase : 'idle';
+  // This pill is the app-wide status surface: it reports voice activity no
+  // matter which control started it — the button here, the new-task mic, or the
+  // log-timeline mic. It used to filter on activeSource === 'global', so
+  // recording from anywhere else produced no visible feedback at all.
   const isActive = phase !== 'idle';
   const showExpanded = isHovered || isActive;
 
@@ -27,47 +29,54 @@ export function VoiceCommandButton() {
         <div className="hidden md:block w-24 h-12" />
       )}
 
-      {/* Cancel hint during recording */}
+      {/* Listening — confirms the mic is actually live, and doubles as a cancel
+          target so you never have to hunt for a way out of a recording. */}
       {phase === 'recording' && (
         <button
           onClick={cancel}
-          className="mb-1.5 px-2.5 py-1 rounded-full bg-slate-800/80 border border-white/10 text-[10px] text-slate-400 hover:text-slate-200 transition-colors animate-in fade-in duration-300"
+          aria-label="Voice status, click to cancel"
+          className="group mb-2 bg-slate-800 border border-accent-rose/25 rounded-lg px-3 py-2 text-xs max-w-[220px] shadow-xl animate-in fade-in slide-in-from-bottom-2 duration-200 text-left"
         >
-          cancel
+          <div className="flex items-center gap-2">
+            <span className="relative flex h-2 w-2 flex-shrink-0">
+              <span className="absolute inline-flex h-full w-full rounded-full bg-accent-rose opacity-75 animate-ping" />
+              <span className="relative inline-flex h-2 w-2 rounded-full bg-accent-rose" />
+            </span>
+            <span className="text-slate-300 font-medium">Listening</span>
+            <span className="text-slate-500 tabular-nums">{formatDuration(duration)}</span>
+          </div>
+          <div className="mt-1 text-[10px] text-slate-500 group-hover:text-slate-300 transition-colors">
+            click to cancel
+          </div>
         </button>
       )}
-      {/* Popover feedback */}
+
+      {/* Transcribing / thinking — shows the transcript the moment it exists. */}
       {(phase === 'transcribing' || phase === 'analyzing') && (
-        <div className="mb-2 bg-slate-800 border border-white/10 rounded-lg px-3 py-2 text-xs max-w-[220px] shadow-xl animate-in fade-in slide-in-from-bottom-2 duration-200">
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex-1 min-w-0">
-              {transcript ? (
-                <>
-                  <div className="text-slate-500 text-[10px] mb-1">Heard:</div>
-                  <div className="text-slate-300 italic break-words">&ldquo;{transcript}&rdquo;</div>
-                </>
-              ) : (
-                <div className="text-slate-300">Transcribing...</div>
-              )}
-              <div className="flex items-center gap-1.5 mt-1.5 text-slate-500">
-                <svg className="w-3 h-3 animate-spin flex-shrink-0" fill="none" viewBox="0 0 24 24">
-                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-                </svg>
-                {transcript ? 'Thinking...' : 'Transcribing...'}
-              </div>
-            </div>
-            <button
-              onClick={reset}
-              className="flex-shrink-0 p-1 -mr-1 -mt-0.5 text-slate-600 hover:text-slate-300 transition-colors rounded"
-              aria-label="Cancel voice command"
-            >
-              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            </button>
+        <button
+          onClick={reset}
+          aria-label="Voice status, click to cancel"
+          className="group mb-2 bg-slate-800 border border-white/10 rounded-lg px-3 py-2 text-xs max-w-[220px] shadow-xl animate-in fade-in slide-in-from-bottom-2 duration-200 text-left"
+        >
+          {transcript ? (
+            <>
+              <div className="text-slate-500 text-[10px] mb-1">Heard:</div>
+              <div className="text-slate-300 italic break-words">&ldquo;{transcript}&rdquo;</div>
+            </>
+          ) : (
+            <div className="text-slate-300">Transcribing...</div>
+          )}
+          <div className="flex items-center gap-1.5 mt-1.5 text-slate-500">
+            <svg className="w-3 h-3 animate-spin flex-shrink-0" fill="none" viewBox="0 0 24 24">
+              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+            </svg>
+            {transcript ? 'Thinking...' : 'Transcribing...'}
           </div>
-        </div>
+          <div className="mt-1 text-[10px] text-slate-600 group-hover:text-slate-300 transition-colors">
+            click to cancel
+          </div>
+        </button>
       )}
       {phase === 'done' && summary && (
         <div className="mb-2 bg-slate-800 border border-accent-green/20 rounded-lg px-3 py-2 text-xs max-w-[220px] shadow-xl">

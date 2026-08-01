@@ -78,8 +78,9 @@ export function WaveformVisual({ className }: { className?: string }) {
     }
 
     const wrapperEl = canvas.parentElement;
+    let obs: IntersectionObserver | undefined;
     if (wrapperEl) {
-      const obs = new IntersectionObserver(([entry]) => {
+      obs = new IntersectionObserver(([entry]) => {
         isVisibleRef.current = entry.isIntersecting;
       }, { threshold: 0.05 });
       obs.observe(wrapperEl);
@@ -94,7 +95,12 @@ export function WaveformVisual({ className }: { className?: string }) {
     };
     rafRef.current = requestAnimationFrame(animate);
 
-    return () => cancelAnimationFrame(rafRef.current);
+    return () => {
+      cancelAnimationFrame(rafRef.current);
+      // Without this the observer stays registered against a detached node on
+      // every remount of this component.
+      obs?.disconnect();
+    };
   }, [draw, totalWidth, reducedMotion]);
 
   return (

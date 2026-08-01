@@ -1,15 +1,18 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { useAuthStore } from '../stores/auth';
 import { useTasksStore } from '../stores/tasks';
 import { useSettingsStore } from '../stores/settings';
+import { useToastStore } from '../stores/toast';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import type { Group } from '../types';
 
 export function Settings() {
   const { user, logout } = useAuthStore();
   const { groups, fetchGroups, createGroup, updateGroup, deleteGroup } = useTasksStore();
   const { settings, fetchSettings, updateSetting } = useSettingsStore();
+  const addToast = useToastStore((s) => s.addToast);
   const navigate = useNavigate();
 
   const [newGroupName, setNewGroupName] = useState('');
@@ -17,17 +20,48 @@ export function Settings() {
   const [editGroupName, setEditGroupName] = useState('');
   const [dragGroupId, setDragGroupId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Group | null>(null);
-  const [deleteCount, setDeleteCount] = useState<number | null>(null);
+  const [deleteCounts, setDeleteCounts] = useState<{ tasks: number; logs: number } | null>(null);
+  // Which group the in-flight count belongs to, so a slow response for a group
+  // the user already moved on from can't be shown next to another group's name.
+  const countTargetRef = useRef<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [showDeleteAccount, setShowDeleteAccount] = useState(false);
+  const [deleteAccountText, setDeleteAccountText] = useState('');
+  const [deletingAccount, setDeletingAccount] = useState(false);
 
   const requestDeleteGroup = async (g: Group) => {
     setDeleteTarget(g);
-    setDeleteCount(null);
-    const { count } = await supabase
-      .from('tasks')
-      .select('id', { count: 'exact', head: true })
-      .eq('group_id', g.id);
-    setDeleteCount(count ?? 0);
+    setDeleteCounts(null);
+    countTargetRef.current = g.id;
+
+    // Counted server-side via count+head rather than by fetching every task id
+    // and passing them back in an `in.(...)` filter: PostgREST puts filters in
+    // the query string, so a few hundred UUIDs is a multi-KB URL that gateways
+    // reject — and that failure used to surface as "this group is empty".
+    const [tasksRes, logsRes] = await Promise.all([
+      supabase
+        .from('tasks')
+        .select('id', { count: 'exact', head: true })
+        .eq('group_id', g.id),
+      supabase
+        .from('log_entries')
+        .select('id, tasks!inner(group_id)', { count: 'exact', head: true })
+        .eq('tasks.group_id', g.id),
+    ]);
+
+    if (countTargetRef.current !== g.id) return;
+
+    // Never fall back to zero. A failed count rendering as "this group is empty"
+    // invites the user to confirm an irreversible cascade delete believing there
+    // is nothing to lose.
+    if (tasksRes.error || logsRes.error) {
+      setDeleteTarget(null);
+      setDeleteCounts(null);
+      addToast("Couldn't check what's in this group. Please try again.", 'error');
+      return;
+    }
+
+    setDeleteCounts({ tasks: tasksRes.count ?? 0, logs: logsRes.count ?? 0 });
   };
 
   const confirmDeleteGroup = async () => {
@@ -36,7 +70,8 @@ export function Settings() {
     await deleteGroup(deleteTarget.id);
     setDeleting(false);
     setDeleteTarget(null);
-    setDeleteCount(null);
+    setDeleteCounts(null);
+    countTargetRef.current = null;
   };
 
   useEffect(() => {
@@ -49,6 +84,23 @@ export function Settings() {
   const handleLogout = async () => {
     await logout();
     navigate('/login', { replace: true });
+  };
+
+  const handleDeleteAccount = async () => {
+    if (deleteAccountText.trim().toUpperCase() !== 'DELETE') return;
+    setDeletingAccount(true);
+    const { data, error } = await supabase.functions.invoke<{ success: boolean; error?: string }>(
+      'delete-account',
+    );
+    setDeletingAccount(false);
+
+    if (error || !data?.success) {
+      addToast(data?.error ?? 'Could not delete your account. Please try again.', 'error');
+      return;
+    }
+
+    await logout();
+    navigate('/', { replace: true });
   };
 
   const handleResetSettings = async () => {
@@ -251,56 +303,79 @@ export function Settings() {
             >
               Sign Out
             </button>
+            <button
+              onClick={() => { setDeleteAccountText(''); setShowDeleteAccount(true); }}
+              className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-sm font-medium transition-colors"
+            >
+              Delete Account
+            </button>
           </div>
+          <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">
+            Deleting your account permanently removes your tasks, sub-steps and voice log
+            entries. This cannot be undone.
+          </p>
         </section>
       </div>
 
-      {/* Delete group confirmation modal */}
+      {showDeleteAccount && (
+        <ConfirmDialog
+          title="Delete your account?"
+          confirmLabel="Delete Account"
+          busy={deletingAccount}
+          message={
+            <>
+              <p className="mb-3">
+                This permanently deletes your account, tasks, sub-steps and voice log
+                entries. This cannot be undone.
+              </p>
+              <label htmlFor="delete-account-confirm" className="block mb-1">
+                Type <span className="font-semibold">DELETE</span> to confirm:
+              </label>
+              <input
+                id="delete-account-confirm"
+                type="text"
+                value={deleteAccountText}
+                onChange={(e) => setDeleteAccountText(e.target.value)}
+                autoComplete="off"
+                className="w-full bg-slate-100 dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-md px-2 py-1.5 text-sm text-slate-900 dark:text-slate-100 outline-none focus:border-red-500"
+              />
+            </>
+          }
+          onConfirm={handleDeleteAccount}
+          onCancel={() => { setShowDeleteAccount(false); setDeleteAccountText(''); }}
+        />
+      )}
+
       {deleteTarget && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4"
-          onClick={() => !deleting && setDeleteTarget(null)}
-        >
-          <div
-            className="w-full max-w-sm bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shadow-xl p-5"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100 mb-2">
-              Delete &quot;{deleteTarget.name}&quot;?
-            </h3>
-            <p className="text-sm text-slate-600 dark:text-slate-400 mb-4">
-              {deleteCount === null ? (
-                <>Loading task count&hellip;</>
-              ) : deleteCount === 0 ? (
-                <>This group is empty. It will be permanently deleted.</>
-              ) : (
-                <>
-                  This will permanently delete this group and{' '}
-                  <span className="font-semibold text-red-500">
-                    {deleteCount} task{deleteCount === 1 ? '' : 's'}
-                  </span>{' '}
-                  inside it. This cannot be undone.
-                </>
-              )}
-            </p>
-            <div className="flex justify-end gap-2">
-              <button
-                onClick={() => setDeleteTarget(null)}
-                disabled={deleting}
-                className="px-3 py-1.5 rounded-md text-sm text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors disabled:opacity-50"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={confirmDeleteGroup}
-                disabled={deleting || deleteCount === null}
-                className="px-3 py-1.5 rounded-md text-sm bg-red-600 hover:bg-red-700 text-white font-medium transition-colors disabled:opacity-50"
-              >
-                {deleting ? 'Deleting…' : 'Delete'}
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDialog
+          title={`Delete "${deleteTarget.name}"?`}
+          busy={deleting || deleteCounts === null}
+          message={
+            deleteCounts === null ? (
+              <>Loading&hellip;</>
+            ) : deleteCounts.tasks === 0 ? (
+              <>This group is empty. It will be permanently deleted.</>
+            ) : (
+              <>
+                This permanently deletes{' '}
+                <span className="font-semibold text-slate-900 dark:text-slate-100">
+                  {deleteCounts.tasks} task{deleteCounts.tasks === 1 ? '' : 's'}
+                </span>
+                {deleteCounts.logs > 0 && (
+                  <>
+                    {' '}and{' '}
+                    <span className="font-semibold text-slate-900 dark:text-slate-100">
+                      {deleteCounts.logs} voice log entr{deleteCounts.logs === 1 ? 'y' : 'ies'}
+                    </span>
+                  </>
+                )}
+                . This cannot be undone.
+              </>
+            )
+          }
+          onConfirm={confirmDeleteGroup}
+          onCancel={() => { setDeleteTarget(null); countTargetRef.current = null; }}
+        />
       )}
     </div>
   );

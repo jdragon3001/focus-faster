@@ -1,3 +1,5 @@
+import { Link } from 'react-router-dom';
+
 export function LandingFooter() {
   const year = new Date().getFullYear();
 
@@ -8,9 +10,15 @@ export function LandingFooter() {
         Focus Faster
       </span>
 
-      <span className="text-[13px] text-slate-300">
-        &copy; {year}
-      </span>
+      <div className="flex items-center gap-5 text-[13px] text-slate-400">
+        <Link to="/privacy" className="hover:text-slate-600 transition-colors">
+          Privacy
+        </Link>
+        <Link to="/terms" className="hover:text-slate-600 transition-colors">
+          Terms
+        </Link>
+        <span className="text-slate-300">&copy; {year}</span>
+      </div>
     </footer>
   );
 }

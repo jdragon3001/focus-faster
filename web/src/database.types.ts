@@ -85,6 +85,27 @@ export type Database = {
           },
         ]
       }
+      rate_limit_events: {
+        Row: {
+          created_at: string
+          fn_name: string
+          id: number
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          fn_name: string
+          id?: never
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          fn_name?: string
+          id?: never
+          user_id?: string
+        }
+        Relationships: []
+      }
       substeps: {
         Row: {
           completed: boolean

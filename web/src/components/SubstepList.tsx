@@ -1,22 +1,26 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useRef, useMemo } from 'react';
 import { useTaskDetailStore } from '../stores/task-detail';
+import { ConfirmDialog } from './ConfirmDialog';
 
 export function SubstepList({ taskId }: { taskId: string }) {
-  const { substeps, createSubstep, updateSubstep, deleteSubstep } = useTaskDetailStore();
+  const substeps = useTaskDetailStore((s) => s.substeps);
+  const createSubstep = useTaskDetailStore((s) => s.createSubstep);
+  const updateSubstep = useTaskDetailStore((s) => s.updateSubstep);
+  const deleteSubstep = useTaskDetailStore((s) => s.deleteSubstep);
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [newText, setNewText] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editText, setEditText] = useState('');
-  const [suggestions, setSuggestions] = useState<string[]>([]);
   const newInputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    setSuggestions([]);
-  }, [taskId]);
-
-  const sorted = [...substeps].sort((a, b) => {
-    if (a.completed !== b.completed) return a.completed ? 1 : -1;
-    return a.sort_order - b.sort_order;
-  });
+  const sorted = useMemo(
+    () =>
+      [...substeps].sort((a, b) => {
+        if (a.completed !== b.completed) return a.completed ? 1 : -1;
+        return a.sort_order - b.sort_order;
+      }),
+    [substeps],
+  );
 
   const handleAdd = async () => {
     const text = newText.trim();
@@ -24,11 +28,6 @@ export function SubstepList({ taskId }: { taskId: string }) {
     await createSubstep(taskId, text);
     setNewText('');
     newInputRef.current?.focus();
-  };
-
-  const handleAcceptSuggestion = async (text: string) => {
-    await createSubstep(taskId, text);
-    setSuggestions((prev) => prev.filter((s) => s !== text));
   };
 
   const startEdit = (id: string, text: string) => {
@@ -87,7 +86,8 @@ export function SubstepList({ taskId }: { taskId: string }) {
             )}
 
             <button
-              onClick={() => deleteSubstep(s.id)}
+              onClick={() => setPendingDeleteId(s.id)}
+              aria-label={`Delete sub-step: ${s.text}`}
               className="opacity-60 md:opacity-0 md:group-hover/step:opacity-100 text-slate-400 hover:text-red-400 text-xs transition-opacity flex-shrink-0 mt-0.5"
             >
               <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -111,27 +111,16 @@ export function SubstepList({ taskId }: { taskId: string }) {
         />
       </div>
 
-      {/* Claude suggestions */}
-      {suggestions.length > 0 && (
-        <div className="mt-2 space-y-0.5">
-          {suggestions.map((text, idx) => (
-            <div
-              key={idx}
-              className="group flex items-start gap-2.5 px-3 py-1.5 rounded-md border border-dashed border-slate-300 bg-slate-50 dark:border-white/10 dark:bg-white/[0.01]"
-            >
-              <button
-                onClick={() => handleAcceptSuggestion(text)}
-                className="mt-0.5 w-4 h-4 rounded border flex-shrink-0 flex items-center justify-center transition-colors border-slate-600 hover:border-accent-green hover:text-accent-green text-slate-600"
-                title="Accept suggestion"
-              >
-                <svg className="w-2.5 h-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
-                </svg>
-              </button>
-              <span className="flex-1 text-sm text-slate-500 italic">{text}</span>
-            </div>
-          ))}
-        </div>
+      {pendingDeleteId && (
+        <ConfirmDialog
+          title="Delete this sub-step?"
+          message="This cannot be undone."
+          onConfirm={async () => {
+            await deleteSubstep(pendingDeleteId);
+            setPendingDeleteId(null);
+          }}
+          onCancel={() => setPendingDeleteId(null)}
+        />
       )}
     </div>
   );

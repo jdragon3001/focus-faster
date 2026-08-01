@@ -5,6 +5,7 @@ import { useSettingsStore } from '../stores/settings';
 import { TaskList } from '../components/TaskList';
 import { TaskDetail } from '../components/TaskDetail';
 import { VoiceCommandButton } from '../components/VoiceCommandButton';
+import { VoiceCommandProvider } from '../hooks/useVoiceCommand';
 
 const MIN_SIDEBAR = 280;
 const MAX_SIDEBAR = 600;
@@ -34,6 +35,11 @@ export function Dashboard() {
     return unsubscribe;
   }, [selectedTaskId]);
 
+  // Tracked so an unmount mid-drag (e.g. logout) still detaches the listeners,
+  // which otherwise survive until some later mouseup anywhere on the page.
+  const detachDragRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => detachDragRef.current?.(), []);
+
   const handleMouseDown = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
     dragging.current = true;
@@ -52,13 +58,16 @@ export function Dashboard() {
       document.body.style.userSelect = '';
       window.removeEventListener('mousemove', onMouseMove);
       window.removeEventListener('mouseup', onMouseUp);
+      detachDragRef.current = null;
     };
 
     window.addEventListener('mousemove', onMouseMove);
     window.addEventListener('mouseup', onMouseUp);
+    detachDragRef.current = onMouseUp;
   }, []);
 
   return (
+    <VoiceCommandProvider>
     <div className="h-dvh flex overflow-hidden overscroll-none">
       <div
         className={`${selectedTaskId ? 'hidden md:flex' : 'flex'} w-full md:w-[var(--sidebar-w)] md:flex-shrink-0`}
@@ -76,5 +85,6 @@ export function Dashboard() {
       </div>
       <VoiceCommandButton />
     </div>
+    </VoiceCommandProvider>
   );
 }

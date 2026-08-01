@@ -80,7 +80,7 @@ export function RecordButton({ taskId }: RecordButtonProps) {
 
   return (
     <button
-      onClick={startRecording}
+      onClick={() => { startRecording().catch(() => {}); }}
       className="px-4 py-2 rounded-lg bg-accent-blue/20 text-accent-blue hover:bg-accent-blue/30 text-sm font-medium transition-colors"
     >
       Record

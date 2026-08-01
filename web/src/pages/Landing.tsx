@@ -17,7 +17,10 @@ export function Landing() {
     return () => {
       document.body.style.overflow = '';
       document.body.style.backgroundColor = '';
-      document.documentElement.classList.add('dark');
+      // Restore the user's actual theme. Hardcoding 'dark' here left anyone whose
+      // saved theme is light stuck in dark mode after leaving the landing page.
+      const stored = localStorage.getItem('focus_theme') ?? 'dark';
+      document.documentElement.classList.toggle('dark', stored === 'dark');
     };
   }, []);
 

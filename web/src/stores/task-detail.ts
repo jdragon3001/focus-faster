@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { supabase } from '../lib/supabase';
+import { reportError } from './report-error';
 import type { SubStep, LogEntry } from '../types';
 import type { RealtimePostgresChangesPayload } from '@supabase/supabase-js';
 
@@ -33,11 +34,17 @@ export const useTaskDetailStore = create<TaskDetailState>((set, get) => ({
 
     const [substepsRes, logsRes] = await Promise.all([
       supabase.from('substeps').select('*').eq('task_id', taskId).order('sort_order', { ascending: true }).limit(200),
-      supabase.from('log_entries').select('*').eq('task_id', taskId).order('created_at', { ascending: true }).limit(200),
+      // Newest-first + limit, reversed below. Fetching ascending with a limit
+      // silently hid the *newest* entries once a task passed 200 voice logs.
+      supabase.from('log_entries').select('*').eq('task_id', taskId).order('created_at', { ascending: false }).limit(200),
     ]);
 
+    // Clicking task A then B before A resolves would otherwise let A's response
+    // overwrite B's, leaving the header and the timeline showing different tasks.
+    if (get().currentDetailTaskId !== taskId) return;
+
     const substeps = substepsRes.data ?? [];
-    const logEntries = logsRes.data ?? [];
+    const logEntries = (logsRes.data ?? []).slice().reverse();
 
     set({ substeps, logEntries, loading: false });
   },
@@ -57,7 +64,8 @@ export const useTaskDetailStore = create<TaskDetailState>((set, get) => ({
       .select()
       .single();
 
-    if (!error && data) {
+    if (reportError(error, 'add the sub-step')) return;
+    if (data) {
       set((s) => ({ substeps: [...s.substeps, data] }));
     }
   },
@@ -70,14 +78,16 @@ export const useTaskDetailStore = create<TaskDetailState>((set, get) => ({
       .select()
       .single();
 
-    if (!error && data) {
+    if (reportError(error, 'update the sub-step')) return;
+    if (data) {
       set((s) => ({ substeps: s.substeps.map((ss) => ss.id === id ? data : ss) }));
     }
   },
 
   deleteSubstep: async (id) => {
     const { error } = await supabase.from('substeps').delete().eq('id', id);
-    if (!error) {
+    if (reportError(error, 'delete the sub-step')) return;
+    {
       set((s) => ({ substeps: s.substeps.filter((ss) => ss.id !== id) }));
     }
   },
@@ -99,7 +109,8 @@ export const useTaskDetailStore = create<TaskDetailState>((set, get) => ({
       .select()
       .single();
 
-    if (!error && data) {
+    if (reportError(error, 'save the log entry')) return null;
+    if (data) {
       set((s) => ({ logEntries: [...s.logEntries, data] }));
       return data;
     }
@@ -108,7 +119,8 @@ export const useTaskDetailStore = create<TaskDetailState>((set, get) => ({
 
   deleteLogEntry: async (id) => {
     const { error } = await supabase.from('log_entries').delete().eq('id', id);
-    if (!error) {
+    if (reportError(error, 'delete the log entry')) return;
+    {
       set((s) => ({ logEntries: s.logEntries.filter((le) => le.id !== id) }));
     }
   },

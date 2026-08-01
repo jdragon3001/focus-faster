@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { supabase } from '../lib/supabase';
+import { reportError } from './report-error';
 import type { Task, Group } from '../types';
 import type { RealtimePostgresChangesPayload } from '@supabase/supabase-js';
 
@@ -10,6 +11,7 @@ interface TasksState {
   completionFilter: 'incomplete' | 'completed';
   searchQuery: string;
   totalCount: number;
+  page: number;
   loading: boolean;
 
   setActiveGroup: (id: string | null) => void;
@@ -17,6 +19,7 @@ interface TasksState {
   setSearchQuery: (query: string) => void;
 
   fetchTasks: (page?: number) => Promise<void>;
+  loadMore: () => Promise<void>;
   fetchGroups: () => Promise<void>;
   createTask: (title: string, groupId?: string) => Promise<Task | null>;
   updateTask: (id: string, updates: Partial<Pick<Task, 'title' | 'ended_at' | 'group_id'>>) => Promise<void>;
@@ -37,6 +40,7 @@ export const useTasksStore = create<TasksState>((set, get) => ({
   completionFilter: 'incomplete',
   searchQuery: '',
   totalCount: 0,
+  page: 1,
   loading: false,
 
   setActiveGroup: (id) => {
@@ -78,11 +82,42 @@ export const useTasksStore = create<TasksState>((set, get) => ({
     }
 
     const { data, count, error } = await query;
-    if (!error && data) {
-      set({ tasks: data, totalCount: count ?? 0, loading: false });
+
+    // Rapid group/filter/search switching can land responses out of order; drop
+    // any whose filters no longer match current state.
+    const current = get();
+    if (
+      current.activeGroupId !== activeGroupId ||
+      current.completionFilter !== completionFilter ||
+      current.searchQuery !== searchQuery
+    ) {
+      // Still clear the spinner: if this stale response is the last one in
+      // flight, leaving it set would hang the list on "Loading..." forever.
+      set({ loading: false });
+      return;
+    }
+
+    if (reportError(error, 'load your tasks')) {
+      set({ loading: false });
+      return;
+    }
+
+    if (data) {
+      set({
+        tasks: page === 1 ? data : [...current.tasks, ...data],
+        totalCount: count ?? 0,
+        page,
+        loading: false,
+      });
     } else {
       set({ loading: false });
     }
+  },
+
+  loadMore: async () => {
+    const { page, tasks, totalCount, loading } = get();
+    if (loading || tasks.length >= totalCount) return;
+    await get().fetchTasks(page + 1);
   },
 
   fetchGroups: async () => {
@@ -91,7 +126,8 @@ export const useTasksStore = create<TasksState>((set, get) => ({
       .select('*')
       .order('sort_order', { ascending: true });
 
-    if (!error && data) {
+    if (reportError(error, 'load your groups')) return;
+    if (data) {
       set({ groups: data });
     }
   },
@@ -113,7 +149,8 @@ export const useTasksStore = create<TasksState>((set, get) => ({
       .select()
       .single();
 
-    if (!error && data) {
+    if (reportError(error, 'create the task')) return null;
+    if (data) {
       set((s) => ({ tasks: [data, ...s.tasks] }));
       return data;
     }
@@ -128,14 +165,15 @@ export const useTasksStore = create<TasksState>((set, get) => ({
       .select()
       .single();
 
-    if (!error && data) {
+    if (reportError(error, 'update the task')) return;
+    if (data) {
       set((s) => ({ tasks: s.tasks.map((t) => t.id === id ? data : t) }));
     }
   },
 
   deleteTask: async (id) => {
     const { error } = await supabase.from('tasks').delete().eq('id', id);
-    if (error) return false;
+    if (reportError(error, 'delete the task')) return false;
     set((s) => ({
       tasks: s.tasks.filter((t) => t.id !== id),
     }));
@@ -155,7 +193,8 @@ export const useTasksStore = create<TasksState>((set, get) => ({
       .select()
       .single();
 
-    if (!error && data) {
+    if (reportError(error, 'create the group')) return null;
+    if (data) {
       set((s) => ({ groups: [...s.groups, data] }));
       return data;
     }
@@ -170,7 +209,8 @@ export const useTasksStore = create<TasksState>((set, get) => ({
       .select()
       .single();
 
-    if (!error && data) {
+    if (reportError(error, 'update the group')) return;
+    if (data) {
       set((s) => ({ groups: s.groups.map((g) => g.id === id ? data : g) }));
     }
   },
@@ -179,18 +219,18 @@ export const useTasksStore = create<TasksState>((set, get) => ({
     const group = get().groups.find((g) => g.id === id);
     if (!group || group.is_default) return;
 
-    const defaultGroup = get().groups.find((g) => g.is_default);
-    if (!defaultGroup) return;
-
-    await supabase.from('tasks').update({ group_id: defaultGroup.id }).eq('group_id', id);
+    // Deleting a group deletes everything in it: the FK on tasks.group_id is
+    // ON DELETE CASCADE, which carries on through sub-steps and log entries.
+    // Callers must confirm first — this destroys voice recordings and cannot be
+    // undone.
     const { error } = await supabase.from('groups').delete().eq('id', id);
-    if (!error) {
-      set((s) => ({
-        groups: s.groups.filter((g) => g.id !== id),
-        activeGroupId: s.activeGroupId === id ? null : s.activeGroupId,
-      }));
-      get().fetchTasks();
-    }
+    if (reportError(error, 'delete the group')) return;
+
+    set((s) => ({
+      groups: s.groups.filter((g) => g.id !== id),
+      activeGroupId: s.activeGroupId === id ? null : s.activeGroupId,
+    }));
+    get().fetchTasks();
   },
 
   subscribeRealtime: () => {
