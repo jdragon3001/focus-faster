@@ -1,9 +1,12 @@
-import { corsHeaders } from '../_shared/cors.ts';
+import { getCorsHeaders } from '../_shared/cors.ts';
 import { getUser } from '../_shared/supabase.ts';
 import { getToolsByName } from '../_shared/voice-tools.ts';
 import { isCancelIntent } from '../_shared/cancel-detect.ts';
+import { checkRateLimit, rateLimitResponse } from '../_shared/rate-limit.ts';
+import { MAX_AUDIO_BASE64_LENGTH } from '../_shared/audio-limits.ts';
 import OpenAI from 'npm:openai@4';
 import Anthropic from 'npm:@anthropic-ai/sdk@0.39';
+import { CLAUDE_MODEL } from '../_shared/model.ts';
 
 const tools = getToolsByName([
   'create_task', 'complete_task', 'move_task', 'rename_task',
@@ -23,17 +26,28 @@ function resolveGroupId(name: string, groups: Array<{ id: string; name: string }
 }
 
 Deno.serve(async (req) => {
+  const corsHeaders = getCorsHeaders(req.headers.get('origin'));
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
   }
 
   try {
-    const { client } = await getUser(req);
+    const { user, client } = await getUser(req);
     const { audio, mimeType, current_task_id, current_group_id, intent } = await req.json();
 
     if (!audio) {
       return new Response(JSON.stringify({ error: 'audio required' }), {
         status: 400,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    const rateLimit = await checkRateLimit(user.id, 'voice-command', 20);
+    if (!rateLimit.allowed) return rateLimitResponse(req, rateLimit.retryAfter);
+
+    if (audio.length > MAX_AUDIO_BASE64_LENGTH) {
+      return new Response(JSON.stringify({ error: 'Recording too large' }), {
+        status: 413,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }
@@ -108,7 +122,7 @@ Deno.serve(async (req) => {
 
     const anthropic = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY')! });
     const response = await anthropic.messages.create({
-      model: 'claude-sonnet-4-20250514',
+      model: CLAUDE_MODEL,
       max_tokens: 1024,
       tools,
       tool_choice: { type: 'any' },

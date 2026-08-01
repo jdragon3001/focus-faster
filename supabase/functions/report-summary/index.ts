@@ -1,14 +1,21 @@
-import { corsHeaders } from '../_shared/cors.ts';
+import { getCorsHeaders } from '../_shared/cors.ts';
 import { getUser } from '../_shared/supabase.ts';
+import { checkRateLimit, rateLimitResponse } from '../_shared/rate-limit.ts';
 import Anthropic from 'npm:@anthropic-ai/sdk@0.39';
+import { CLAUDE_MODEL } from '../_shared/model.ts';
 
 Deno.serve(async (req) => {
+  const corsHeaders = getCorsHeaders(req.headers.get('origin'));
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
   }
 
   try {
-    const { client } = await getUser(req);
+    const { user, client } = await getUser(req);
+
+    const rateLimit = await checkRateLimit(user.id, 'report-summary', 10);
+    if (!rateLimit.allowed) return rateLimitResponse(req, rateLimit.retryAfter);
+
     const { start_date, end_date, group_id } = await req.json();
 
     let taskQuery = client
@@ -62,7 +69,7 @@ Deno.serve(async (req) => {
 
     const anthropic = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY')! });
     const response = await anthropic.messages.create({
-      model: 'claude-sonnet-4-20250514',
+      model: CLAUDE_MODEL,
       max_tokens: 512,
       system: 'Summarize what was accomplished during this work period. Be concise and specific — focus on outcomes, not process. 2-4 sentences max. No headers, bullet points, or labels. Just clean prose.',
       messages: [{

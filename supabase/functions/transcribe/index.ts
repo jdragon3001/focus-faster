@@ -1,10 +1,18 @@
-import { corsHeaders } from '../_shared/cors.ts';
+import { getCorsHeaders } from '../_shared/cors.ts';
 import { getUser } from '../_shared/supabase.ts';
 import { isCancelIntent } from '../_shared/cancel-detect.ts';
+import { checkRateLimit, rateLimitResponse } from '../_shared/rate-limit.ts';
+import { MAX_AUDIO_BASE64_LENGTH } from '../_shared/audio-limits.ts';
 import OpenAI from 'npm:openai@4';
 import Anthropic from 'npm:@anthropic-ai/sdk@0.39';
+import { CLAUDE_MODEL } from '../_shared/model.ts';
+
+// EdgeRuntime is a Deno Deploy / Supabase Edge Functions global — not in Deno's own
+// type lib, so it's declared ambiently here for `deno check`.
+declare const EdgeRuntime: { waitUntil: (promise: Promise<unknown>) => void } | undefined;
 
 Deno.serve(async (req) => {
+  const corsHeaders = getCorsHeaders(req.headers.get('origin'));
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
   }
@@ -16,6 +24,16 @@ Deno.serve(async (req) => {
     if (!audio || !taskId) {
       return new Response(JSON.stringify({ error: 'audio and taskId required' }), {
         status: 400,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    const rateLimit = await checkRateLimit(user.id, 'transcribe', 20);
+    if (!rateLimit.allowed) return rateLimitResponse(req, rateLimit.retryAfter);
+
+    if (audio.length > MAX_AUDIO_BASE64_LENGTH) {
+      return new Response(JSON.stringify({ error: 'Recording too large' }), {
+        status: 413,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }
@@ -64,7 +82,8 @@ Deno.serve(async (req) => {
       .select()
       .single();
 
-    // Fire Claude analysis asynchronously (don't block response)
+    // Run Claude analysis in the background — the transcript is already returned to
+    // the client below, this just enriches the log entry after the fact.
     const analyzeAsync = async () => {
       try {
         const { data: substeps } = await client
@@ -102,7 +121,7 @@ Deno.serve(async (req) => {
 
         const anthropic = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY')! });
         const response = await anthropic.messages.create({
-          model: 'claude-sonnet-4-20250514',
+          model: CLAUDE_MODEL,
           max_tokens: 1024,
           system: `You are analyzing a voice-transcribed work log for a task-tracking app.
 
@@ -198,7 +217,17 @@ New transcript:
       }
     };
 
-    await analyzeAsync();
+    // analyzeAsync() catches all its own errors internally and never rejects, so it's
+    // always safe to fire without awaiting. waitUntil keeps the isolate alive until it
+    // finishes even though the response below has already gone out; without it (or on
+    // a runtime where it's unavailable) the isolate could be recycled mid-flight, so
+    // fall back to awaiting rather than firing an unsupervised floating promise.
+    const analysis = analyzeAsync();
+    if (typeof EdgeRuntime !== 'undefined' && typeof EdgeRuntime.waitUntil === 'function') {
+      EdgeRuntime.waitUntil(analysis);
+    } else {
+      await analysis;
+    }
 
     return new Response(JSON.stringify({ transcript, logEntry }), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },

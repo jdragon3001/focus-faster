@@ -1,10 +1,14 @@
-import { corsHeaders } from '../_shared/cors.ts';
+import { getCorsHeaders } from '../_shared/cors.ts';
 import { getUser } from '../_shared/supabase.ts';
 import { isCancelIntent } from '../_shared/cancel-detect.ts';
+import { checkRateLimit, rateLimitResponse } from '../_shared/rate-limit.ts';
+import { MAX_AUDIO_BASE64_LENGTH } from '../_shared/audio-limits.ts';
 import OpenAI from 'npm:openai@4';
 import Anthropic from 'npm:@anthropic-ai/sdk@0.39';
+import { CLAUDE_MODEL } from '../_shared/model.ts';
 
 Deno.serve(async (req) => {
+  const corsHeaders = getCorsHeaders(req.headers.get('origin'));
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
   }
@@ -16,6 +20,16 @@ Deno.serve(async (req) => {
     if (!audio) {
       return new Response(JSON.stringify({ error: 'audio required' }), {
         status: 400,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    const rateLimit = await checkRateLimit(user.id, 'new-task', 20);
+    if (!rateLimit.allowed) return rateLimitResponse(req, rateLimit.retryAfter);
+
+    if (audio.length > MAX_AUDIO_BASE64_LENGTH) {
+      return new Response(JSON.stringify({ error: 'Recording too large' }), {
+        status: 413,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }
@@ -61,7 +75,7 @@ Deno.serve(async (req) => {
     // Parse with Claude
     const anthropic = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY')! });
     const response = await anthropic.messages.create({
-      model: 'claude-sonnet-4-20250514',
+      model: CLAUDE_MODEL,
       max_tokens: 512,
       system: `You are parsing a voice transcript where someone describes a new task.
 
@@ -99,8 +113,18 @@ Return ONLY valid JSON.`,
       ? parsed.substeps.filter((s: unknown): s is string => typeof s === 'string').slice(0, 5)
       : [];
 
-    // Resolve group
+    // Resolve group — never trust a client-supplied group_id without confirming it's
+    // actually the caller's; fall back to their default group otherwise.
     let resolvedGroupId = group_id;
+    if (resolvedGroupId) {
+      const { data: ownedGroup } = await client
+        .from('groups')
+        .select('id')
+        .eq('id', resolvedGroupId)
+        .eq('user_id', user.id)
+        .maybeSingle();
+      resolvedGroupId = ownedGroup?.id;
+    }
     if (!resolvedGroupId) {
       const { data: defaultGroup } = await client
         .from('groups')
