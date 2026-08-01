@@ -1,5 +1,18 @@
 import Anthropic from '@anthropic-ai/sdk';
 
+// Single source of truth for the Claude model used by the main process.
+//
+// Pinned to a dated version deliberately: undated aliases (claude-sonnet-5)
+// float onto new releases, which silently changes behaviour of prompts tuned for
+// structured JSON extraction. Dated IDs are eventually retired, though — the
+// previous pin, claude-sonnet-4-20250514, started returning 404 not_found_error
+// once it was withdrawn, taking voice logging down with no code change on our
+// side. If you see that error, list the current models with:
+//
+//   curl https://api.anthropic.com/v1/models \
+//     -H "x-api-key: $ANTHROPIC_API_KEY" -H "anthropic-version: 2023-06-01"
+export const CLAUDE_MODEL = 'claude-sonnet-4-5-20250929';
+
 let client: Anthropic | null = null;
 let currentAnthropicKey = '';
 
@@ -106,7 +119,7 @@ export async function analyzeTranscript(context: AnalyzeContext): Promise<Transc
       .join('\n');
 
     const response = await anthropic.messages.create({
-      model: 'claude-sonnet-4-20250514',
+      model: CLAUDE_MODEL,
       max_tokens: 1024,
       system: `You are analyzing a voice-transcribed work log for a task-tracking app.
 
@@ -236,7 +249,7 @@ export async function parseNewTaskTranscript(
       .join('\n');
 
     const response = await anthropic.messages.create({
-      model: 'claude-sonnet-4-20250514',
+      model: CLAUDE_MODEL,
       max_tokens: 512,
       system: `You are parsing a voice transcript where someone describes a new task they're about to work on.
 
@@ -319,7 +332,7 @@ export async function generatePeriodSummary(context: PeriodSummaryContext): Prom
     }).join('\n\n');
 
     const response = await anthropic.messages.create({
-      model: 'claude-sonnet-4-20250514',
+      model: CLAUDE_MODEL,
       max_tokens: 512,
       system: `Summarize what was accomplished during this work period. Be concise and specific — focus on outcomes, not process. Group insights by project area when helpful. 2-4 sentences max. No headers, bullet points, or labels. Just clean prose.`,
       messages: [{

@@ -137,7 +137,6 @@ function SortableSubstep({
 
 export function SubstepList({ taskId }: SubstepListProps) {
   const [substeps, setSubsteps] = useState<SubStep[]>([]);
-  const [suggestions, setSuggestions] = useState<string[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editText, setEditText] = useState('');
   const [newText, setNewText] = useState('');
@@ -149,33 +148,12 @@ export function SubstepList({ taskId }: SubstepListProps) {
   );
 
   const fetchSubsteps = useCallback(async () => {
-    const data = await ipc.getSubsteps(taskId);
-    setSubsteps(data);
-    // Remove suggestions that now exist as substeps
-    const existingTexts = new Set(data.map((s) => s.text.toLowerCase()));
-    setSuggestions((prev) => prev.filter((s) => !existingTexts.has(s.toLowerCase())));
+    setSubsteps(await ipc.getSubsteps(taskId));
   }, [taskId]);
 
   useEffect(() => {
     fetchSubsteps();
   }, [fetchSubsteps]);
-
-  // Listen for substep suggestions from Claude — only for this task
-  useEffect(() => {
-    const unsub = ipc.onSubstepSuggestions((data) => {
-      if (data.taskId && data.taskId !== taskId) return;
-      // Filter out suggestions that already exist as substeps
-      const existingTexts = new Set(substeps.map((s) => s.text.toLowerCase()));
-      const filtered = data.suggestions.filter((s) => !existingTexts.has(s.toLowerCase()));
-      setSuggestions(filtered);
-    });
-    return unsub;
-  }, [taskId, substeps]);
-
-  // Clear suggestions when task changes
-  useEffect(() => {
-    setSuggestions([]);
-  }, [taskId]);
 
   // Listen for data-changed events to refresh substeps
   useEffect(() => {
@@ -228,12 +206,6 @@ export function SubstepList({ taskId }: SubstepListProps) {
     setNewText('');
     fetchSubsteps();
     newInputRef.current?.focus();
-  };
-
-  const handleAcceptSuggestion = async (text: string) => {
-    await ipc.createSubstep(taskId, text);
-    setSuggestions((prev) => prev.filter((s) => s !== text));
-    fetchSubsteps();
   };
 
   const handleDragEnd = async (event: DragEndEvent) => {
@@ -303,31 +275,6 @@ export function SubstepList({ taskId }: SubstepListProps) {
         />
       </div>
 
-      {/* Suggested substeps from Claude */}
-      {suggestions.length > 0 && (
-        <div className="mt-2 space-y-0.5">
-          {suggestions.map((text, idx) => (
-            <div
-              key={idx}
-              className="group flex items-start gap-2.5 px-3 py-1.5 rounded-md border border-dashed border-slate-300 bg-slate-50 dark:border-white/10 dark:bg-white/[0.01]"
-            >
-              <button
-                onClick={() => handleAcceptSuggestion(text)}
-                className="mt-0.5 w-4 h-4 rounded border flex-shrink-0 flex items-center justify-center transition-colors border-slate-600 hover:border-accent-green hover:text-accent-green text-slate-600"
-                style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
-                title="Accept suggestion"
-              >
-                <svg className="w-2.5 h-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
-                </svg>
-              </button>
-              <span className="flex-1 text-sm text-slate-500 italic">
-                {text}
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
     </div>
   );
 }

@@ -84,6 +84,11 @@ console.log('[build-e2e] Building overlay renderer...');
 await build({
   root: path.join(root, 'src/overlay'),
   configFile: false,
+  // Assets must be referenced relatively: the packaged app loads index.html
+  // over file://, where an absolute /assets/ path resolves to the filesystem
+  // root and 404s, leaving #root empty. Forge's Vite plugin sets this for real
+  // builds; replicating it here is the whole point of this script.
+  base: './',
   build: {
     outDir: path.join(root, '.vite/renderer/overlay_window'),
     emptyOutDir: true,
@@ -103,6 +108,11 @@ console.log('[build-e2e] Building app renderer...');
 await build({
   root: path.join(root, 'src/app'),
   configFile: false,
+  // Assets must be referenced relatively: the packaged app loads index.html
+  // over file://, where an absolute /assets/ path resolves to the filesystem
+  // root and 404s, leaving #root empty. Forge's Vite plugin sets this for real
+  // builds; replicating it here is the whole point of this script.
+  base: './',
   build: {
     outDir: path.join(root, '.vite/renderer/app_window'),
     emptyOutDir: true,
@@ -122,6 +132,11 @@ console.log('[build-e2e] Building pill renderer...');
 await build({
   root: path.join(root, 'src/pill'),
   configFile: false,
+  // Assets must be referenced relatively: the packaged app loads index.html
+  // over file://, where an absolute /assets/ path resolves to the filesystem
+  // root and 404s, leaving #root empty. Forge's Vite plugin sets this for real
+  // builds; replicating it here is the whole point of this script.
+  base: './',
   build: {
     outDir: path.join(root, '.vite/renderer/pill_window'),
     emptyOutDir: true,

@@ -58,6 +58,28 @@ export const nativeImage = {
   createFromDataURL: () => ({ setTemplateImage: () => {} }),
 };
 
+// Stand-in for the OS keychain. Defaults to unavailable so existing tests keep
+// exercising the plaintext fallback; secure-store tests flip it on explicitly.
+let encryptionAvailable = false;
+
+export const safeStorage = {
+  isEncryptionAvailable: () => encryptionAvailable,
+  // Not real crypto — but it must not leave the plaintext readable, otherwise
+  // tests asserting "the secret isn't on disk in the clear" would pass against
+  // a fake that never obscured anything.
+  encryptString: (plain: string) =>
+    Buffer.from(`enc:${Buffer.from(plain, 'utf-8').toString('base64')}`, 'utf-8'),
+  decryptString: (encrypted: Buffer) => {
+    const raw = encrypted.toString('utf-8');
+    if (!raw.startsWith('enc:')) throw new Error('Ciphertext not valid');
+    return Buffer.from(raw.slice(4), 'base64').toString('utf-8');
+  },
+  /** Test-only control, not part of Electron's real API. */
+  __setEncryptionAvailable: (value: boolean) => {
+    encryptionAvailable = value;
+  },
+};
+
 export default {
   app,
   BrowserWindow,
@@ -67,4 +89,5 @@ export default {
   Menu,
   Tray,
   nativeImage,
+  safeStorage,
 };

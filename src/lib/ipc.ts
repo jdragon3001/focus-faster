@@ -37,6 +37,37 @@ export const ipc = {
     return window.electronAPI.deleteGroup(id);
   },
 
+  confirmDestructive(opts: {
+    message: string;
+    detail?: string;
+    confirmLabel: string;
+  }): Promise<boolean> {
+    return window.electronAPI.confirmDestructive(opts);
+  },
+
+  getGroupDeleteImpact(id: string): Promise<{ tasks: number; logs: number }> {
+    return window.electronAPI.getGroupDeleteImpact(id);
+  },
+
+  // Deleting a group destroys every task in it and their voice recordings, which
+  // cannot be recreated. The dialog states the exact counts rather than a vague
+  // warning, so the cost is visible before the click.
+  async confirmDeleteGroup(groupId: string, groupName: string): Promise<boolean> {
+    const { tasks, logs } = await window.electronAPI.getGroupDeleteImpact(groupId);
+
+    const detail = tasks === 0
+      ? 'This group is empty.'
+      : `This permanently deletes ${tasks} task${tasks === 1 ? '' : 's'}` +
+        (logs > 0 ? ` and ${logs} voice log entr${logs === 1 ? 'y' : 'ies'}` : '') +
+        '. This cannot be undone.';
+
+    return window.electronAPI.confirmDestructive({
+      message: `Delete the group “${groupName}”?`,
+      detail,
+      confirmLabel: 'Delete Group',
+    });
+  },
+
   setActiveGroup(groupId: string | null): Promise<void> {
     return window.electronAPI.setActiveGroup(groupId);
   },
@@ -166,10 +197,6 @@ export const ipc = {
     callback: (data: { substepId: string; substepText: string }) => void
   ): () => void {
     return window.electronAPI.onCompletionSuggestion(callback);
-  },
-
-  onSubstepSuggestions(callback: (data: { taskId?: string; suggestions: string[] }) => void): () => void {
-    return window.electronAPI.onSubstepSuggestions(callback);
   },
 
   onStopRecording(callback: () => void): () => void {

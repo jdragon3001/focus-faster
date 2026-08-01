@@ -257,6 +257,13 @@ export function TaskRail({ selectedTaskId, onSelectTask, onShowSettings, onShowR
 
   const handleDeleteTask = async (taskId: string) => {
     setContextMenu(null);
+    const title = tasks.find((t) => t.id === taskId)?.title;
+    const confirmed = await ipc.confirmDestructive({
+      message: title ? `Delete “${title}”?` : 'Delete this task?',
+      detail: 'Its voice log entries and sub-steps are deleted too. This cannot be undone.',
+      confirmLabel: 'Delete',
+    });
+    if (!confirmed) return;
     await ipc.deleteTask(taskId);
     if (selectedTaskId === taskId) {
       // Select another task or clear selection — read tasks after delete so the
@@ -283,6 +290,13 @@ export function TaskRail({ selectedTaskId, onSelectTask, onShowSettings, onShowR
 
   const handleDeleteSelected = async () => {
     const idsToDelete = [...selectedIds];
+    if (idsToDelete.length === 0) return;
+    const confirmed = await ipc.confirmDestructive({
+      message: `Delete ${idsToDelete.length} ${idsToDelete.length === 1 ? 'task' : 'tasks'}?`,
+      detail: 'Their voice log entries and sub-steps are deleted too. This cannot be undone.',
+      confirmLabel: 'Delete',
+    });
+    if (!confirmed) return;
     for (const id of idsToDelete) {
       await ipc.deleteTask(id);
     }
@@ -302,6 +316,13 @@ export function TaskRail({ selectedTaskId, onSelectTask, onShowSettings, onShowR
 
   const handleDeleteAllVisible = async () => {
     const ids = visibleTasks.map((t) => t.id);
+    if (ids.length === 0) return;
+    const confirmed = await ipc.confirmDestructive({
+      message: `Delete all ${ids.length} ${showCompleted ? 'completed' : 'active'} ${ids.length === 1 ? 'task' : 'tasks'}?`,
+      detail: 'Their voice log entries and sub-steps are deleted too. This cannot be undone.',
+      confirmLabel: 'Delete All',
+    });
+    if (!confirmed) return;
     for (const id of ids) {
       await ipc.deleteTask(id);
     }
@@ -439,15 +460,19 @@ export function TaskRail({ selectedTaskId, onSelectTask, onShowSettings, onShowR
                         <path strokeLinecap="round" strokeLinejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
                       </svg>
                     </button>
+                    {/* aria-label because the visible content is only "✕",
+                        giving every group's delete button the same name. */}
                     <button
                       onClick={async (e) => {
                         e.stopPropagation();
+                        if (!(await ipc.confirmDeleteGroup(g.id, g.name))) return;
                         await ipc.deleteGroup(g.id);
                       }}
                       className="opacity-0 group-hover/gitem:opacity-100 text-slate-400 hover:text-red-400 text-xs transition-opacity ml-1 flex-shrink-0"
+                      aria-label={`Delete group ${g.name}`}
                       title="Delete group"
                     >
-                      {'✕'}
+                      <span aria-hidden="true">{'✕'}</span>
                     </button>
                   </div>
                 ))}
@@ -662,17 +687,26 @@ export function TaskRail({ selectedTaskId, onSelectTask, onShowSettings, onShowR
                       toggleSelect(task.id);
                     }}
                   >
-                    {/* Checkbox — visible on hover or when selected */}
+                    {/* Checkbox — visible on hover or when selected.
+                        onChange does the toggling so keyboard users can select
+                        (it was a no-op, leaving the control inert unless clicked);
+                        the click is stopped so the wrapper's handler doesn't
+                        toggle a second time and cancel it out. */}
                     <input
                       type="checkbox"
                       checked={selectedIds.has(task.id)}
-                      onChange={() => {}}
+                      aria-label={`Select ${task.title}`}
+                      onClick={(e) => e.stopPropagation()}
+                      onChange={() => toggleSelect(task.id)}
                       className={`absolute inset-0 m-auto w-3 h-3 accent-slate-500 cursor-pointer transition-opacity ${
                         selectedIds.has(task.id) ? 'opacity-100' : 'opacity-0 group-hover/task:opacity-100'
                       }`}
                     />
-                    {/* Status icon — hidden on hover or when selected */}
-                    <span className={`transition-opacity ${
+                    {/* Status icon — hidden on hover or when selected. Decorative,
+                        and stacked over the checkbox: without pointer-events-none
+                        it swallowed every click aimed at the checkbox, because
+                        opacity-0 hides an element without disabling hit-testing. */}
+                    <span className={`pointer-events-none transition-opacity ${
                       selectedIds.has(task.id) ? 'opacity-0' : 'group-hover/task:opacity-0'
                     }`}>
                       {isCompleted ? (

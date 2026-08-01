@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
-const SUPABASE_URL = 'https://YOUR-PROJECT-REF.supabase.co';
+export const SUPABASE_URL = 'https://YOUR-PROJECT-REF.supabase.co';
 const SUPABASE_ANON_KEY = 'YOUR_SUPABASE_ANON_KEY';
 
 let client: SupabaseClient | null = null;
@@ -32,6 +32,11 @@ export function initSupabaseClient(): SupabaseClient {
       autoRefreshToken: true,
       persistSession: true,
       detectSessionInUrl: false,
+      // Required: the OAuth redirect lands on the `focus-app://` custom scheme,
+      // which any other locally installed app can also claim. PKCE means an
+      // intercepted redirect is useless without the verifier held in this
+      // process. handleAuthCallback rejects implicit-flow tokens outright.
+      flowType: 'pkce',
     },
   });
 

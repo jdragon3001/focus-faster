@@ -62,54 +62,50 @@ export async function startOAuthFlow(provider: 'google' | 'github' = 'google'): 
   });
 }
 
+/**
+ * Completes an OAuth sign-in from the `focus-app://` deep link.
+ *
+ * PKCE only, deliberately. Custom URL schemes are not exclusive on macOS or
+ * Windows — any other locally installed app can also register `focus-app://` and
+ * win the race for the redirect. Accepting `access_token`/`refresh_token`
+ * straight out of that URL therefore handed whoever won the race a live session
+ * (full account takeover). With PKCE, intercepting the redirect is not enough:
+ * the `code` is worthless without the verifier held in this process.
+ */
 export async function handleAuthCallback(url: string): Promise<AuthUser | null> {
+  const settle = (user: AuthUser | null): AuthUser | null => {
+    pendingAuthResolve?.(user);
+    pendingAuthResolve = null;
+    return user;
+  };
+
   try {
     const parsed = new URL(url);
     const params = new URLSearchParams(parsed.hash.slice(1) || parsed.search);
 
-    const accessToken = params.get('access_token');
-    const refreshToken = params.get('refresh_token');
+    if (params.get('access_token') || params.get('refresh_token')) {
+      console.warn(
+        '[auth] Ignoring implicit-flow tokens in callback URL; only PKCE is accepted.',
+      );
+    }
 
-    if (!accessToken || !refreshToken) {
-      const code = params.get('code');
-      if (code) {
-        const client = initSupabaseClient();
-        const { data, error } = await client.auth.exchangeCodeForSession(code);
-        if (error || !data.user) {
-          console.error('[auth] Code exchange failed:', error);
-          pendingAuthResolve?.(null);
-          pendingAuthResolve = null;
-          return null;
-        }
-        const user: AuthUser = { id: data.user.id, email: data.user.email ?? '' };
-        pendingAuthResolve?.(user);
-        pendingAuthResolve = null;
-        return user;
-      }
-      pendingAuthResolve?.(null);
-      pendingAuthResolve = null;
-      return null;
+    const code = params.get('code');
+    if (!code) {
+      console.error('[auth] Callback contained no authorization code.');
+      return settle(null);
     }
 
     const client = initSupabaseClient();
-    const { data, error } = await client.auth.setSession({ access_token: accessToken, refresh_token: refreshToken });
-
+    const { data, error } = await client.auth.exchangeCodeForSession(code);
     if (error || !data.user) {
-      console.error('[auth] setSession failed:', error);
-      pendingAuthResolve?.(null);
-      pendingAuthResolve = null;
-      return null;
+      console.error('[auth] Code exchange failed:', error);
+      return settle(null);
     }
 
-    const user: AuthUser = { id: data.user.id, email: data.user.email ?? '' };
-    pendingAuthResolve?.(user);
-    pendingAuthResolve = null;
-    return user;
+    return settle({ id: data.user.id, email: data.user.email ?? '' });
   } catch (err) {
     console.error('[auth] handleAuthCallback error:', err);
-    pendingAuthResolve?.(null);
-    pendingAuthResolve = null;
-    return null;
+    return settle(null);
   }
 }
 

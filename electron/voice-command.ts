@@ -557,6 +557,7 @@ export function executeOperations(
 }
 
 import { getToolsByName } from '../supabase/functions/_shared/voice-tools';
+import { CLAUDE_MODEL } from './claude';
 
 const TOOLS = getToolsByName([
   'create_task', 'complete_task', 'move_task', 'rename_task',
@@ -597,7 +598,7 @@ export async function executeVoiceCommand(
 
   const client = new Anthropic({ apiKey: anthropicKey });
   const response = await client.messages.create({
-    model: 'claude-sonnet-4-20250514',
+    model: CLAUDE_MODEL,
     max_tokens: 1024,
     tools: TOOLS,
     tool_choice: { type: 'any' },

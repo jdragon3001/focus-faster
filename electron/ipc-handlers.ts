@@ -1,4 +1,4 @@
-import { ipcMain, BrowserWindow } from 'electron';
+import { ipcMain, BrowserWindow, dialog } from 'electron';
 import { getState, updateState, broadcastState, setTasksFetcher, getSettings, updateSettings, resetSettings } from './state';
 import type { Settings } from '../src/shared/types';
 import * as db from './db';
@@ -211,22 +211,60 @@ export function registerIpcHandlers(): void {
     return group;
   });
 
+  // Native sheet rather than a React modal: macOS-correct look, keyboard and
+  // VoiceOver handling for free, and it works identically from the overlay
+  // window where an in-page modal would be clipped by the frameless bounds.
+  ipcMain.handle('confirm-destructive', async (
+    event,
+    opts: { message: string; detail?: string; confirmLabel: string },
+  ) => {
+    const window = BrowserWindow.fromWebContents(event.sender);
+    const options: Electron.MessageBoxOptions = {
+      type: 'warning',
+      buttons: [opts.confirmLabel, 'Cancel'],
+      defaultId: 1,
+      cancelId: 1,
+      message: opts.message,
+      detail: opts.detail,
+    };
+    const { response } = window
+      ? await dialog.showMessageBox(window, options)
+      : await dialog.showMessageBox(options);
+    return response === 0;
+  });
+
   ipcMain.handle('delete-group', (_event, id: string) => {
+    const group = db.getAllGroups().find((g) => g.id === id);
+    if (!group || group.is_default) return;
+
+    // Capture the ids before the delete so the correct rows can be pushed as
+    // deletions upstream; afterwards they no longer exist to enumerate.
+    const doomedTaskIds = db.getAllTasks(id).map((t) => t.id);
+    db.deleteGroup(id);
+
     if (getSyncMode() === 'synced') {
-      // Push task updates for tasks being moved to default group
-      const tasksInGroup = db.getAllTasks(id);
-      for (const t of tasksInGroup) {
-        pushChange('tasks', t.id, 'upsert', { ...t, group_id: null } as unknown as Record<string, unknown>).catch(() => {});
+      // Only the group delete has to be pushed: the server FK on tasks.group_id
+      // is ON DELETE CASCADE, so Postgres removes the tasks, sub-steps and log
+      // entries itself. The task deletes are pushed anyway so a client that
+      // already pulled them converges even if the cascade races the realtime
+      // feed; deleting an already-deleted row is a no-op.
+      for (const taskId of doomedTaskIds) {
+        pushChange('tasks', taskId, 'delete').catch(() => {});
       }
       pushChange('groups', id, 'delete').catch(() => {});
     }
-    db.deleteGroup(id);
+
     const state = getState();
-    const updates: Partial<import('../src/shared/types').AppState> = { groups: db.getAllGroups() };
-    if (state.activeGroupId === id) {
-      updates.activeGroupId = null;
-    }
-    updateState(updates);
+    const nextActiveGroupId = state.activeGroupId === id ? null : state.activeGroupId;
+    updateState({
+      groups: db.getAllGroups(),
+      activeGroupId: nextActiveGroupId,
+      tasks: db.getAllTasks(nextActiveGroupId),
+    });
+  });
+
+  ipcMain.handle('get-group-delete-impact', (_event, id: string) => {
+    return db.getGroupDeleteImpact(id);
   });
 
   ipcMain.handle('set-active-group', (_event, groupId: string | null) => {
@@ -928,32 +966,67 @@ export function registerIpcHandlers(): void {
 
   // ─── Auth & Sync ──────────────────────────────────────────────────
 
+  /**
+   * Completes sign-in without ever destroying local work.
+   *
+   * This previously wiped SQLite and then pulled. If the pull failed the data was
+   * already gone, and the renderer's "upload your local data first?" prompt ran
+   * *after* the wipe, so it could never save anything. Now: if local content
+   * exists we leave it alone and report `hasLocalData`, letting the renderer ask
+   * the user to either upload it or explicitly discard it.
+   */
+  async function completeSignIn(user: NonNullable<Awaited<ReturnType<typeof startEmailAuth>>['user']>) {
+    const hasLocalData = db.hasLocalUserData();
+    setSyncMode('synced');
+    updateState({ syncMode: 'synced', authUser: user, syncStatus: 'syncing' });
+
+    try {
+      if (!hasLocalData) {
+        db.wipeSqliteData();
+        await pullAll();
+      }
+      subscribeToChanges(user.id);
+      updateState({ syncStatus: 'idle', groups: db.getAllGroups() });
+    } catch (err) {
+      console.error('[auth] Post-sign-in sync failed:', err);
+      updateState({ syncStatus: 'error', groups: db.getAllGroups() });
+    }
+
+    return hasLocalData;
+  }
+
   ipcMain.handle('sign-in-email', async (_event, email: string, password: string) => {
     initSupabaseClient();
     const result = await startEmailAuth(email, password);
-    if (result.user) {
-      setSyncMode('synced');
-      updateState({ syncMode: 'synced', authUser: result.user, syncStatus: 'syncing' });
-      db.wipeSqliteData();
-      await pullAll();
-      subscribeToChanges(result.user.id);
-      updateState({ syncStatus: 'idle', groups: db.getAllGroups() });
-    }
-    return result;
+    if (!result.user) return { ...result, hasLocalData: false };
+    const hasLocalData = await completeSignIn(result.user);
+    return { ...result, hasLocalData };
   });
 
   ipcMain.handle('sign-up-email', async (_event, email: string, password: string) => {
     initSupabaseClient();
     const result = await startEmailSignUp(email, password);
-    if (result.user) {
-      setSyncMode('synced');
-      updateState({ syncMode: 'synced', authUser: result.user, syncStatus: 'syncing' });
+    if (!result.user) return { ...result, hasLocalData: false };
+    const hasLocalData = await completeSignIn(result.user);
+    return { ...result, hasLocalData };
+  });
+
+  /**
+   * User explicitly chose to abandon local data in favour of the cloud account.
+   * This is the only path that may destroy local rows.
+   */
+  ipcMain.handle('discard-local-data', async () => {
+    updateState({ syncStatus: 'syncing' });
+    try {
       db.wipeSqliteData();
       await pullAll();
-      subscribeToChanges(result.user.id);
       updateState({ syncStatus: 'idle', groups: db.getAllGroups() });
+      return { error: null };
+    } catch (err) {
+      console.error('[sync] discard-local-data failed:', err);
+      updateState({ syncStatus: 'error', groups: db.getAllGroups() });
+      return { error: err instanceof Error ? err.message : 'Sync failed' };
     }
-    return result;
   });
 
   ipcMain.handle('sign-out', async () => {
@@ -977,9 +1050,16 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('sync-now', async () => {
     updateState({ syncStatus: 'syncing' });
-    db.wipeSqliteData();
-    await pullAll();
-    await processQueue();
-    updateState({ syncStatus: 'idle', groups: db.getAllGroups() });
+    try {
+      // Push first: this used to wipe (which deletes _sync_queue) and only then
+      // call processQueue, so every edit made while offline was discarded rather
+      // than sent. pullAll is cursor-driven and idempotent, so no wipe is needed.
+      await processQueue();
+      await pullAll();
+      updateState({ syncStatus: 'idle', groups: db.getAllGroups() });
+    } catch (err) {
+      console.error('[sync] sync-now failed:', err);
+      updateState({ syncStatus: 'error', groups: db.getAllGroups() });
+    }
   });
 }

@@ -14,6 +14,15 @@ export interface ElectronAPI {
   deleteGroup(id: string): Promise<void>;
   setActiveGroup(groupId: string | null): Promise<void>;
 
+  getGroupDeleteImpact(id: string): Promise<{ tasks: number; logs: number }>;
+
+  // Native confirmation sheet. Resolves true only if the user confirms.
+  confirmDestructive(opts: {
+    message: string;
+    detail?: string;
+    confirmLabel: string;
+  }): Promise<boolean>;
+
   // Tasks
   createTask(title: string, groupId?: string): Promise<Task | null>;
   updateTask(
@@ -72,7 +81,6 @@ export interface ElectronAPI {
   onCompletionSuggestion(
     callback: (data: { substepId: string; substepText: string }) => void
   ): () => void;
-  onSubstepSuggestions(callback: (data: { taskId?: string; suggestions: string[] }) => void): () => void;
   onStopRecording(callback: () => void): () => void;
   onAutoRecord(callback: () => void): () => void;
   onStartVoiceRecording(callback: () => void): () => void;

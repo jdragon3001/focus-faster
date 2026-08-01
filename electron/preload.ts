@@ -33,6 +33,15 @@ contextBridge.exposeInMainWorld('electronAPI', {
   deleteGroup: (id: string): Promise<void> =>
     ipcRenderer.invoke('delete-group', id),
 
+  getGroupDeleteImpact: (id: string): Promise<{ tasks: number; logs: number }> =>
+    ipcRenderer.invoke('get-group-delete-impact', id),
+
+  confirmDestructive: (opts: {
+    message: string;
+    detail?: string;
+    confirmLabel: string;
+  }): Promise<boolean> => ipcRenderer.invoke('confirm-destructive', opts),
+
   setActiveGroup: (groupId: string | null): Promise<void> =>
     ipcRenderer.invoke('set-active-group', groupId),
 
@@ -169,19 +178,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     };
   },
 
-  onSubstepSuggestions: (
-    callback: (data: { taskId?: string; suggestions: string[] }) => void
-  ): (() => void) => {
-    const listener = (
-      _event: Electron.IpcRendererEvent,
-      data: { taskId?: string; suggestions: string[] }
-    ) => callback(data);
-    ipcRenderer.on('substep-suggestions', listener);
-    return () => {
-      ipcRenderer.removeListener('substep-suggestions', listener);
-    };
-  },
-
   onStopRecording: (callback: () => void): (() => void) => {
     const handler = () => callback();
     ipcRenderer.on('stop-recording', handler);
@@ -254,11 +250,21 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   // ─── Auth & Sync ──────────────────────────────────────────────────
 
-  signInEmail: (email: string, password: string): Promise<{ user: AuthUser | null; error: string | null }> =>
+  signInEmail: (
+    email: string,
+    password: string,
+  ): Promise<{ user: AuthUser | null; error: string | null; hasLocalData: boolean }> =>
     ipcRenderer.invoke('sign-in-email', email, password),
 
-  signUpEmail: (email: string, password: string): Promise<{ user: AuthUser | null; error: string | null }> =>
+  signUpEmail: (
+    email: string,
+    password: string,
+  ): Promise<{ user: AuthUser | null; error: string | null; hasLocalData: boolean }> =>
     ipcRenderer.invoke('sign-up-email', email, password),
+
+  /** Destroys local rows in favour of the signed-in account's cloud data. */
+  discardLocalData: (): Promise<{ error: string | null }> =>
+    ipcRenderer.invoke('discard-local-data'),
 
   signOut: (): Promise<void> =>
     ipcRenderer.invoke('sign-out'),

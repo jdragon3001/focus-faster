@@ -1,3 +1,6 @@
+// Signing credentials live in the root .env. Without this the vars below are
+// always undefined here and every build silently falls back to ad-hoc signing.
+import 'dotenv/config';
 import type { ForgeConfig } from '@electron-forge/shared-types';
 import { MakerSquirrel } from '@electron-forge/maker-squirrel';
 import { MakerZIP } from '@electron-forge/maker-zip';
@@ -20,10 +23,45 @@ function copyModuleRecursive(srcRoot: string, destRoot: string, moduleName: stri
   fs.cpSync(src, dest, { recursive: true });
 }
 
+// Real signing only happens when credentials are present, so `npm start` and
+// local `npm run make` still work on a machine with no certificates. CI/release
+// builds set these; see README "Releasing".
+const APPLE_IDENTITY = process.env.APPLE_SIGNING_IDENTITY;
+const APPLE_ID = process.env.APPLE_ID;
+const APPLE_PASSWORD = process.env.APPLE_APP_SPECIFIC_PASSWORD;
+const APPLE_TEAM_ID = process.env.APPLE_TEAM_ID;
+
+const canSignMac = Boolean(APPLE_IDENTITY);
+const canNotarize = Boolean(APPLE_ID && APPLE_PASSWORD && APPLE_TEAM_ID);
+
+// macOS ships as two per-arch builds, not one universal binary. `--arch=universal`
+// fails to stitch: better-sqlite3 carries a `bin/darwin-x64-*` prebuild that has
+// no arm64 counterpart, so @electron/universal sees mismatched mach-o counts and
+// aborts. Per-arch is also what the updater already expects — the feed is keyed
+// on `darwin/<arch>/latest.json` (see electron/updater.ts) — and it gives users a
+// ~110MB download instead of ~225MB. Build both with `npm run make:mac`.
+
 const config: ForgeConfig = {
   packagerConfig: {
     icon: './assets/icon',
     appBundleId: 'com.focusfaster.app.desktop',
+    ...(canSignMac && {
+      osxSign: {
+        identity: APPLE_IDENTITY,
+        optionsForFile: () => ({
+          hardenedRuntime: true,
+          entitlements: 'build/entitlements.mac.plist',
+          entitlementsInherit: 'build/entitlements.mac.inherit.plist',
+        }),
+      },
+    }),
+    ...(canNotarize && {
+      osxNotarize: {
+        appleId: APPLE_ID!,
+        appleIdPassword: APPLE_PASSWORD!,
+        teamId: APPLE_TEAM_ID!,
+      },
+    }),
     asar: {
       unpack: '**/{better-sqlite3,bindings,file-uri-to-path,prebuild-install}/**/*.node',
     },
@@ -50,22 +88,32 @@ const config: ForgeConfig = {
       }
     },
     postPackage: async (_config, packageResult) => {
-      // Ad-hoc sign the app so macOS TCC properly associates Helper processes
-      // with the main bundle for microphone/camera permission dialogs
-      if (process.platform === 'darwin') {
-        for (const outputPath of packageResult.outputPaths) {
-          const appPath = path.join(outputPath, 'Focus.app');
-          if (fs.existsSync(appPath)) {
-            console.log(`[sign] Ad-hoc signing ${appPath}`);
-            execSync(`codesign --deep --force --sign - "${appPath}"`, { stdio: 'inherit' });
-          }
+      // Dev-only fallback: ad-hoc signing makes macOS TCC attribute the
+      // microphone prompt to the main bundle rather than a Helper process.
+      // Skipped when a real identity is configured — osxSign has already signed
+      // properly by this point, and re-signing ad-hoc would destroy that
+      // signature and fail notarization.
+      if (process.platform !== 'darwin' || canSignMac) return;
+
+      for (const outputPath of packageResult.outputPaths) {
+        const appPath = path.join(outputPath, 'Focus.app');
+        if (fs.existsSync(appPath)) {
+          console.log(`[sign] Ad-hoc signing (development build) ${appPath}`);
+          execSync(`codesign --deep --force --sign - "${appPath}"`, { stdio: 'inherit' });
         }
       }
     },
   },
   rebuildConfig: {},
   makers: [
-    new MakerSquirrel({}),
+    // Windows signing is handled by DigiCert tooling via these env vars; without
+    // them the installer is produced unsigned for local testing.
+    new MakerSquirrel({
+      ...(process.env.WINDOWS_CERTIFICATE_FILE && {
+        certificateFile: process.env.WINDOWS_CERTIFICATE_FILE,
+        certificatePassword: process.env.WINDOWS_CERTIFICATE_PASSWORD,
+      }),
+    }),
     new MakerZIP({}, ['darwin']),
     new MakerDMG({}),
     new MakerRpm({}),

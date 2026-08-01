@@ -25,7 +25,6 @@ export function TaskOverlay() {
   const [viewState, setViewState] = useState<ViewState>('idle');
   const [doneText, setDoneText] = useState('');
   const [isAnalyzing, setIsAnalyzing] = useState(false);
-  const [suggestions, setSuggestions] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [editTitle, setEditTitle] = useState('');
@@ -74,7 +73,6 @@ export function TaskOverlay() {
 
   const handleStopRecording = useCallback(async () => {
     setError(null);
-    setSuggestions([]);
     await ipc.setRecording(false);
     try {
       const recording = await stopRecording();
@@ -195,7 +193,6 @@ export function TaskOverlay() {
   const handleDismiss = useCallback(() => {
     setViewState('idle');
     setDoneText('');
-    setSuggestions([]);
     setIsAnalyzing(false);
     ipc.setOverlayMode('hidden');
   }, []);
@@ -247,8 +244,7 @@ export function TaskOverlay() {
         dismissTimerRef.current = undefined;
         setViewState('idle');
         setDoneText('');
-        setSuggestions([]);
-        setIsAnalyzing(false);
+            setIsAnalyzing(false);
         ipc.setOverlayMode('hidden');
       }, ms);
     });
@@ -283,12 +279,6 @@ export function TaskOverlay() {
     }, 3000);
     return () => clearTimeout(timer);
   }, [viewState]);
-
-  const handleAcceptSuggestion = useCallback(async (text: string) => {
-    if (!selectedTaskId) return;
-    await ipc.createSubstep(selectedTaskId, text);
-    setSuggestions((prev) => prev.filter((s) => s !== text));
-  }, [selectedTaskId]);
 
   const handleTitleClick = useCallback(() => {
     if (!task) return;
@@ -332,17 +322,6 @@ export function TaskOverlay() {
     });
     return unsub;
   }, [selectedTaskId, isAnalyzing]);
-
-  // Listen for substep suggestions
-  useEffect(() => {
-    if (!selectedTaskId) return;
-    const unsub = ipc.onSubstepSuggestions((data) => {
-      if (data.taskId && data.taskId !== selectedTaskId) return;
-      setSuggestions(data.suggestions);
-      setIsAnalyzing(false);
-    });
-    return unsub;
-  }, [selectedTaskId]);
 
   // ─── No task: quick-log or task picker ─────────────────────────────
   if (!selectedTaskId || !task) {
@@ -630,27 +609,6 @@ export function TaskOverlay() {
             <div className="flex items-center gap-1.5 mt-2">
               <div className="w-3 h-3 rounded-full border border-t-transparent animate-spin border-slate-400 dark:border-[#666]" />
               <span className="text-[10px] text-slate-400 dark:text-[#666]">Analyzing...</span>
-            </div>
-          )}
-
-          {suggestions.length > 0 && (
-            <div className="mt-2 pt-2 border-t border-black/[0.04] dark:border-white/[0.04]">
-              <p className="text-[10px] mb-1.5 text-slate-400 dark:text-[#666]">Suggested next steps</p>
-              <div className="flex flex-col gap-1">
-                {suggestions.map((s, i) => (
-                  <div key={i} className="flex items-center gap-2 group">
-                    <span className="w-1 h-1 rounded-full flex-shrink-0 bg-slate-400 dark:bg-[#555]" />
-                    <span className="text-[11px] flex-1 text-slate-500 dark:text-[#999]">{s}</span>
-                    <button
-                      onClick={() => handleAcceptSuggestion(s)}
-                      className="text-[10px] opacity-60 hover:opacity-100 transition-opacity cursor-pointer text-emerald-500 dark:text-[#6ee7b7]"
-                      style={{ background: 'none', border: 'none' }}
-                    >
-                      + Add
-                    </button>
-                  </div>
-                ))}
-              </div>
             </div>
           )}
 

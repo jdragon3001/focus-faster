@@ -10,6 +10,16 @@ let db: Database.Database;
 // ---------- Lifecycle ----------
 
 export function initDatabase(customDbPath?: string): void {
+  // Re-initialising (sign-out does this) previously orphaned the old handle,
+  // leaking a WAL-mode file descriptor per sign-out cycle.
+  if (db) {
+    try {
+      db.close();
+    } catch {
+      // Already closed; nothing to do.
+    }
+  }
+
   let dbPath: string;
   if (customDbPath) {
     dbPath = customDbPath;
@@ -461,14 +471,39 @@ export function updateGroup(id: string, fields: Partial<Pick<Group, 'name' | 'co
   return row ? mapGroup(row) : undefined;
 }
 
+/// Deleting a group deletes everything in it, matching the server's
+/// ON DELETE CASCADE on tasks.group_id. Done explicitly because the local
+/// SQLite schema declares `group_id TEXT REFERENCES groups(id)` with no
+/// ON DELETE clause while `foreign_keys = ON`, so a bare group DELETE would
+/// fail with a constraint violation rather than cascade.
 export function deleteGroup(id: string): void {
   const group = db.prepare('SELECT is_default FROM groups WHERE id = ?').get(id) as { is_default: number } | undefined;
-  if (!group || group.is_default) return; // Can't delete default group
+  if (!group || group.is_default) return; // Can't delete the default group
 
-  // Move tasks to default group
-  const defaultGroup = db.prepare('SELECT id FROM groups WHERE is_default = 1').get() as { id: string };
-  db.prepare('UPDATE tasks SET group_id = ? WHERE group_id = ?').run(defaultGroup.id, id);
-  db.prepare('DELETE FROM groups WHERE id = ?').run(id);
+  const txn = db.transaction(() => {
+    db.prepare(`
+      DELETE FROM log_entries
+      WHERE task_id IN (SELECT id FROM tasks WHERE group_id = ?)
+    `).run(id);
+    db.prepare(`
+      DELETE FROM substeps
+      WHERE task_id IN (SELECT id FROM tasks WHERE group_id = ?)
+    `).run(id);
+    db.prepare('DELETE FROM tasks WHERE group_id = ?').run(id);
+    db.prepare('DELETE FROM groups WHERE id = ?').run(id);
+  });
+  txn();
+}
+
+/// What a group delete would destroy, for the confirmation dialog.
+export function getGroupDeleteImpact(id: string): { tasks: number; logs: number } {
+  const row = db.prepare(`
+    SELECT
+      (SELECT count(*) FROM tasks WHERE group_id = ?) AS tasks,
+      (SELECT count(*) FROM log_entries
+        WHERE task_id IN (SELECT id FROM tasks WHERE group_id = ?)) AS logs
+  `).get(id, id) as { tasks: number; logs: number };
+  return { tasks: row.tasks, logs: row.logs };
 }
 
 // ---------- Reports ----------
@@ -566,6 +601,19 @@ export function getSyncMeta(tableName: string): string | null {
 
 export function setSyncMeta(tableName: string, lastPulledAt: string): void {
   db.prepare('INSERT OR REPLACE INTO _sync_meta (table_name, last_pulled_at) VALUES (?, ?)').run(tableName, lastPulledAt);
+}
+
+/**
+ * True when this machine holds user-created content locally.
+ *
+ * A brand-new local database is seeded with a single default group and nothing
+ * else, so "more than one group, or any task" means the user has actually put
+ * work in here that would be destroyed by adopting a cloud account's data.
+ */
+export function hasLocalUserData(): boolean {
+  const groups = db.prepare('SELECT COUNT(*) AS n FROM groups').get() as { n: number };
+  const tasks = db.prepare('SELECT COUNT(*) AS n FROM tasks').get() as { n: number };
+  return tasks.n > 0 || groups.n > 1;
 }
 
 export function wipeSqliteData(): void {

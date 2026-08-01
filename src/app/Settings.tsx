@@ -133,6 +133,8 @@ export function Settings({ onClose }: SettingsProps) {
   const [authError, setAuthError] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
   const [showUploadPrompt, setShowUploadPrompt] = useState(false);
+  const [uploadBusy, setUploadBusy] = useState(false);
+  const [uploadPromptError, setUploadPromptError] = useState<string | null>(null);
   const [uploadResult, setUploadResult] = useState<string | null>(null);
 
   const fetchData = useCallback(async () => {
@@ -147,9 +149,10 @@ export function Settings({ onClose }: SettingsProps) {
   }, [fetchData]);
 
   const api = (window as unknown as { electronAPI: {
-    signInEmail: (e: string, p: string) => Promise<{ user: AuthUser | null; error: string | null }>;
-    signUpEmail: (e: string, p: string) => Promise<{ user: AuthUser | null; error: string | null }>;
+    signInEmail: (e: string, p: string) => Promise<{ user: AuthUser | null; error: string | null; hasLocalData: boolean }>;
+    signUpEmail: (e: string, p: string) => Promise<{ user: AuthUser | null; error: string | null; hasLocalData: boolean }>;
     uploadLocalData: () => Promise<{ uploaded: number; error: string | null }>;
+    discardLocalData: () => Promise<{ error: string | null }>;
   } }).electronAPI;
 
   const handleSignIn = async () => {
@@ -162,10 +165,9 @@ export function Settings({ onClose }: SettingsProps) {
     } else {
       setAuthEmail('');
       setAuthPassword('');
-      // Check if local data exists to offer upload
-      if (storeGroups.length > 1 || useStore.getState().tasks.length > 0) {
-        setShowUploadPrompt(true);
-      }
+      // The main process reports this from *before* it touched anything, and it
+      // leaves local rows in place until the user answers.
+      if (result.hasLocalData) setShowUploadPrompt(true);
     }
   };
 
@@ -179,9 +181,7 @@ export function Settings({ onClose }: SettingsProps) {
     } else {
       setAuthEmail('');
       setAuthPassword('');
-      if (storeGroups.length > 1 || useStore.getState().tasks.length > 0) {
-        setShowUploadPrompt(true);
-      }
+      if (result.hasLocalData) setShowUploadPrompt(true);
     }
   };
 
@@ -477,7 +477,7 @@ export function Settings({ onClose }: SettingsProps) {
                   />
                 ) : (
                   <span className={`flex-1 text-sm ${g.is_default ? 'text-text-muted' : 'text-slate-700 dark:text-slate-300'}`}>
-                    {g.name}
+                    <span>{g.name}</span>
                     {g.is_default && <span className="ml-1 text-[10px] text-text-muted">(default)</span>}
                   </span>
                 )}
@@ -486,6 +486,7 @@ export function Settings({ onClose }: SettingsProps) {
                     <button
                       onClick={() => { setEditingGroupId(g.id); setEditGroupName(g.name); }}
                       className="opacity-0 group-hover/group:opacity-100 text-slate-400 hover:text-accent-blue text-xs transition-opacity"
+                      aria-label={`Rename group ${g.name}`}
                       title="Rename"
                     >
                       <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -493,10 +494,15 @@ export function Settings({ onClose }: SettingsProps) {
                       </svg>
                     </button>
                     <button
-                      onClick={() => ipc.deleteGroup(g.id)}
+                      onClick={async () => {
+                        if (!(await ipc.confirmDeleteGroup(g.id, g.name))) return;
+                        await ipc.deleteGroup(g.id);
+                      }}
                       className="opacity-0 group-hover/group:opacity-100 text-slate-400 hover:text-red-400 text-xs transition-opacity"
+                      aria-label={`Delete group ${g.name}`}
+                      title="Delete group"
                     >
-                      {'\u2715'}
+                      <span aria-hidden="true">{'\u2715'}</span>
                     </button>
                   </>
                 )}
@@ -668,6 +674,64 @@ export function Settings({ onClose }: SettingsProps) {
         </section>
 
       </div>
+
+      {showUploadPrompt && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4">
+          <div
+            className="w-full max-w-md rounded-lg border border-slate-200 bg-white p-5 shadow-xl dark:border-slate-700 dark:bg-slate-800"
+            style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+          >
+            <h3 className="mb-2 text-base font-semibold text-slate-900 dark:text-slate-100">
+              You have work saved on this Mac
+            </h3>
+            <p className="mb-4 text-sm text-slate-600 dark:text-slate-400">
+              Upload it to your account to keep it, or discard it and use the data already in
+              your account. Discarding cannot be undone.
+            </p>
+            {uploadPromptError && (
+              <p className="mb-3 text-sm text-red-500">{uploadPromptError}</p>
+            )}
+            <div className="flex justify-end gap-2">
+              <button
+                disabled={uploadBusy}
+                onClick={async () => {
+                  setUploadBusy(true);
+                  setUploadPromptError(null);
+                  const res = await api.discardLocalData();
+                  setUploadBusy(false);
+                  if (res.error) {
+                    setUploadPromptError(res.error);
+                    return;
+                  }
+                  setShowUploadPrompt(false);
+                  fetchData();
+                }}
+                className="rounded-md px-3 py-1.5 text-sm text-slate-600 transition-colors hover:bg-slate-100 disabled:opacity-50 dark:text-slate-300 dark:hover:bg-slate-700"
+              >
+                Discard local data
+              </button>
+              <button
+                disabled={uploadBusy}
+                onClick={async () => {
+                  setUploadBusy(true);
+                  setUploadPromptError(null);
+                  const res = await api.uploadLocalData();
+                  setUploadBusy(false);
+                  if (res.error) {
+                    setUploadPromptError(res.error);
+                    return;
+                  }
+                  setShowUploadPrompt(false);
+                  fetchData();
+                }}
+                className="rounded-md bg-accent-blue px-3 py-1.5 text-sm font-medium text-slate-900 transition-opacity hover:opacity-90 disabled:opacity-50"
+              >
+                {uploadBusy ? 'Working…' : 'Upload to my account'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -5,6 +5,7 @@ import started from 'electron-squirrel-startup';
 import { config } from 'dotenv';
 import { initDatabase, closeDatabase, updateTask, getAllTasks, deleteTask, getAllGroups } from './db';
 import { initState, getState, updateState, getSettings } from './state';
+import { initAutoUpdater } from './updater';
 import { registerIpcHandlers, setShortcutRegistrar, setDismissTimerClearer, setBlurSuppressionSetter, setOverlayHider, setPillController, setVcPhase, getVcPhase } from './ipc-handlers';
 import { initSyncMode, getSyncMode, setTokenStore, initSupabaseClient, refreshSession, handleAuthCallback, tokenStore, pullAll, subscribeToChanges } from './sync';
 
@@ -580,6 +581,7 @@ app.on('ready', () => {
   });
 
   registerGlobalShortcuts();
+  initAutoUpdater();
 
   console.log('[main] Focus app ready');
 });
