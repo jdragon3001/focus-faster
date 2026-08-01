@@ -13,7 +13,7 @@ Focus is a macOS menu bar app that helps you stay accountable to what you're wor
 | Shell | Electron (via Electron Forge + Vite) | Global shortcuts, tray icon, frameless windows, native module support, cross-platform path later |
 | UI | React + Tailwind | Fast iteration, component-based |
 | Transcription | OpenAI Whisper API | Reliable, no local model needed |
-| AI | Claude API (claude-sonnet-4) | Transcript cleanup, sub-step suggestions, completion detection, summaries |
+| AI | Claude API (claude-sonnet-4-5) | Transcript cleanup, sub-step suggestions, completion detection, summaries |
 | Storage | SQLite (via better-sqlite3) | Local-first, zero setup, fast. Schema designed for easy migration to Supabase later |
 | Audio capture | Web Audio API + MediaRecorder | Built into Electron renderer |
 
@@ -334,10 +334,21 @@ When the app opens with no tasks:
 - Input: task title + all sub-steps (with IDs) + last 5 log entries + new raw transcript
 - Output handling:
   - `cleaned_text` → saved to `log_entries.cleaned_text`, updates in UI
-  - `completed_substep_ids` → for each, show a **toast**: "It sounds like you completed '[step]' — mark it done?" with Accept/Dismiss. Never auto-check.
-  - `suggested_substeps` → shown as ghost/suggested items at the bottom of the sub-steps list in the main panel (not auto-added — user clicks `+` to accept)
+  - `completed_substep_ids` → sub-steps at or above the confidence threshold (0.85) are
+    marked complete automatically. Below the threshold, Electron shows a confirmation
+    toast; the shared Edge Function path used by web and iOS discards them.
+  - `suggested_substeps` → inserted directly as new incomplete sub-steps
 
 - Accuracy is critical for completion detection — false positives erode trust. When in doubt, Claude should not suggest completion.
+
+> **Implementation note (2026-07-25):** this section previously specified
+> "never auto-check" completion toasts and ghost sub-steps accepted via `+`.
+> Neither was ever wired up: the suggestion UI existed on web and Electron but was
+> fed by an event nothing emitted, and both backends auto-applied results. The spec
+> has been corrected to describe actual behaviour, and the dead suggestion UI was
+> removed. If confirm-before-apply is wanted later it needs: a suggestion path in
+> `supabase/functions/transcribe`, which currently drops sub-threshold matches, and
+> an actionable toast on iOS, which today cannot render buttons.
 
 ### 3. End-of-Session Summary (Claude)
 - Triggered when user clicks "End Session"
