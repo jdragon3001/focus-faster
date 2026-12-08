@@ -1,5 +1,5 @@
 import { app, autoUpdater, dialog } from 'electron';
-import { SUPABASE_URL } from './sync/supabase-client';
+import { getSupabaseUrl } from './sync/supabase-client';
 
 // Electron's built-in autoUpdater (Squirrel) rather than electron-updater: Forge
 // already produces exactly the artifacts Squirrel wants — a signed .zip for
@@ -9,7 +9,7 @@ import { SUPABASE_URL } from './sync/supabase-client';
 // Layout in the bucket:
 //   darwin/<arch>/latest.json   { "version": "1.0.1", "url": "<...>.zip", "notes": "" }
 //   win32/<arch>/RELEASES       (plus the .nupkg files it references)
-const FEED_BASE = `${SUPABASE_URL}/storage/v1/object/public/app-releases`;
+const feedBase = (): string => `${getSupabaseUrl()}/storage/v1/object/public/app-releases`;
 
 const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const FETCH_TIMEOUT_MS = 10_000;
@@ -67,7 +67,7 @@ async function check(): Promise<void> {
       // file host always answers 200, which Squirrel.Mac reads as "update
       // available" — so latching the gate meant each later interval re-downloaded
       // the running version and re-prompted someone who had chosen "Later".
-      const feedUrl = `${FEED_BASE}/darwin/${process.arch}/latest.json`;
+      const feedUrl = `${feedBase()}/darwin/${process.arch}/latest.json`;
       const feed = await fetchDarwinFeed(feedUrl);
       if (!feed) return;
 
@@ -87,7 +87,7 @@ async function check(): Promise<void> {
     } else if (!winFeedConfigured) {
       // Squirrel.Windows reads the RELEASES manifest in this directory and does
       // its own version comparison, so no pre-flight check is needed.
-      autoUpdater.setFeedURL({ url: `${FEED_BASE}/win32/${process.arch}` });
+      autoUpdater.setFeedURL({ url: `${feedBase()}/win32/${process.arch}` });
       winFeedConfigured = true;
     }
 

@@ -1,7 +1,19 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
-export const SUPABASE_URL = 'https://YOUR-PROJECT-REF.supabase.co';
-const SUPABASE_ANON_KEY = 'YOUR_SUPABASE_ANON_KEY';
+// Configured through SUPABASE_URL and SUPABASE_ANON_KEY (loaded from .env or
+// ~/.focus-faster.env). Read lazily so dotenv has run first. The anon key is a
+// public client key; Row Level Security is what protects the data.
+export function getSupabaseUrl(): string {
+  const url = process.env.SUPABASE_URL;
+  if (!url) throw new Error('SUPABASE_URL is not set (see .env.example)');
+  return url;
+}
+
+function getSupabaseAnonKey(): string {
+  const key = process.env.SUPABASE_ANON_KEY;
+  if (!key) throw new Error('SUPABASE_ANON_KEY is not set (see .env.example)');
+  return key;
+}
 
 let client: SupabaseClient | null = null;
 
@@ -26,7 +38,7 @@ export function initSupabaseClient(): SupabaseClient {
     removeItem: (key) => tokenStore?.removeItem(key),
   };
 
-  client = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+  client = createClient(getSupabaseUrl(), getSupabaseAnonKey(), {
     auth: {
       storage,
       autoRefreshToken: true,

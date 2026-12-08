@@ -30,3 +30,14 @@ ios/build/
 # Local tool index
 web/.codegraph/
 .codegraph/
+
+# Never commit (removed from history before release)
+.claude/
+.cursor/
+PLAN.md
+.DS_Store
+**/.DS_Store
+coverage/
+*.tsbuildinfo
+.env.*
+!.env.example
